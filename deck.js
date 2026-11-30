@@ -9,10 +9,11 @@
 
   const ACTS = [
     ['media', '🎵 وسائط وصوت'], ['key', '⌨️ اختصار كيبورد'], ['text', '✍️ اكتب نص'], ['launch', '🎮 شغّل لعبة أو برنامج من مكتبتي'],
-    ['url', '🌐 افتح رابط'], ['open', '📂 افتح ملف أو مجلد'], ['pc', '💻 أوامر الجهاز'], ['mic', '🎙️ اكتم / شغّل المايك'],
+    ['url', '🌐 افتح رابط'], ['open', '📂 افتح ملف أو مجلد'], ['pc', '💻 أوامر الجهاز'], ['mic', '🎙️ اكتم / شغّل المايك'], ['kairos', '🎬 كايروس (لقطة، مقطع، تسجيل)'],
     ['appmute', '🔇 اكتم برنامج معيّن'], ['page', '📄 روح لصفحة ثانية'],
   ];
   const MEDIA = [['playpause', '⏯ تشغيل / إيقاف'], ['next', '⏭ التالي'], ['prev', '⏮ السابق'], ['stop', '⏹ إيقاف'], ['volup', '🔊 علّي الصوت'], ['voldown', '🔉 وطّي الصوت'], ['mute', '🔇 كتم الصوت']];
+  const KAIROS = [['screenshot', '📸 لقطة شاشة'], ['save', '🎞️ احفظ مقطع (آخر ثواني)'], ['record', '⏺ ابدأ / وقّف التسجيل'], ['pauseRecord', '⏸ إيقاف مؤقت للتسجيل'], ['toggleBuffer', '🌀 شغّل / طفّ التسجيل الدائم'], ['quick', '⚡ لقطة سريعة']];
   const PC = [['lock', '🔒 قفل الجهاز'], ['sleep', '😴 سكون'], ['monoff', '🌑 طفّ الشاشة'], ['closeall', '🧹 سكّر كل النوافذ'], ['kill', '✖ سكّر اللعبة']];
   const COLORS = ['#3a4152', '#e8c26a', '#d9443a', '#b3402e', '#3e7bfa', '#2b3a55', '#5865f2', '#5a3fa0', '#107c10', '#1db954', '#0f9d9a', '#e66b2e', '#c2185b', '#7a2e3a', '#111318'];
   const EMOJI = ['⏯', '⏭', '⏮', '🔊', '🔉', '🔇', '🎙️', '🎧', '📸', '⏺', '🎞️', '🎮', '🕹️', '💬', '🎵', '🖥️', '🔒', '🧹', '🌐', '📂', '⭐', '🔥', '❤️', '😂', '👋', '🚀', '⚡', '🎬', '📺', '🟢', '🔴', '🏆'];
@@ -51,6 +52,7 @@
     else if (a.t === 'url') fields = `<input data-f="u" value="${esc(a.u || '')}" placeholder="https://… أو steam://…" dir="ltr">`;
     else if (a.t === 'open') fields = `<div class="dke-rec"><input data-f="p" value="${esc(a.p || '')}" placeholder="C:\\…" dir="ltr"><button type="button" class="btn ghost sm" data-pickp>📂</button></div>`;
     else if (a.t === 'pc') fields = `<select data-f="a">${opt(PC, a.a)}</select>`;
+    else if (a.t === 'kairos') fields = `<select data-f="k">${opt(KAIROS, a.k)}</select><p class="hint">يضغط نفس الاختصار اللي حاطه في إعدادات كايروس، فلو غيّرته هناك الزر يمشي معه.</p>`;
     else if (a.t === 'appmute') fields = `<input data-f="name" value="${esc(a.name || '')}" placeholder="مثلاً discord أو spotify"><p class="hint">اسم البرنامج (أو جزء منه). الزر يكتمه ويرجّع صوته.</p>`;
     else if (a.t === 'page') fields = `<select data-f="to">${D.pages.map((p) => `<option value="${esc(p.id)}"${p.id === a.to ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select>`;
     side.innerHTML = `
@@ -69,7 +71,7 @@
     const t = e.target;
     if (t.dataset.b) { b[t.dataset.b] = t.value; if (t.dataset.b === 'icon' && t.value) b.img = ''; refreshTile(b); save(); }
     else if (t.dataset.f) { b.act = { ...(b.act || {}), [t.dataset.f]: t.value }; if (t.dataset.f === 'id') { const it = allItems().find((i) => i.id === t.value); b.act.name = it?.name || ''; if (it && !b.img) { const src = [it.icon, it.image, it.target].find((x) => x && !/^(https?|data|steam|com\.epicgames):/i.test(x)); if (src) api.deckImg?.(String(src).replace(/^file:\/\/\/?/, '')).then((u) => { if (u && !b.img) { b.img = u; refreshTile(b); save(); } }); } if (!b.label || b.label === 'زر جديد') { b.label = it?.name || b.label; $('[data-b=label]', dlg).value = b.label; refreshTile(b); } } save(); }
-    else if (t.hasAttribute('data-t')) { b.act = { t: t.value, ...(t.value === 'media' ? { k: 'playpause' } : t.value === 'pc' ? { a: 'lock' } : t.value === 'page' ? { to: D.pages[0].id } : {}) }; save(); drawSide(); }
+    else if (t.hasAttribute('data-t')) { b.act = { t: t.value, ...(t.value === 'media' ? { k: 'playpause' } : t.value === 'pc' ? { a: 'lock' } : t.value === 'kairos' ? { k: 'screenshot' } : t.value === 'page' ? { to: D.pages[0].id } : {}) }; save(); drawSide(); }
     else if (t.classList.contains('dke-q')) { const q = t.value.trim().toLowerCase(); for (const o of $('.dke-items', dlg).options) o.hidden = q && !o.textContent.toLowerCase().includes(q); }
     else if (t.classList.contains('dke-pname')) { page().name = t.value.slice(0, 24) || 'صفحة'; $(`.dke-pg[data-pg="${pg}"]`, dlg).textContent = page().name; save(); }
     else if (t.classList.contains('dke-cols')) { D.cols = Number(t.value) || 4; $('.dke-grid', dlg).style.setProperty('--cols', D.cols); save(); }
@@ -175,4 +177,62 @@
   @media (max-width:860px){.dke-main{grid-template-columns:1fr}.dke-side{position:static}}`;
 
   window.DeckEditor = { open };
+
+  // ---------- 🎚️ Mixer settings: which apps the phone shows, their names and order (plus live volume here too) ----------
+  let mdlg = null, mcfg = null, mt = 0, mdrag = '';
+  async function mixOpen() {
+    mcfg = await api.mixerCfg?.() || { hide: [], names: {}, order: [] };
+    if (!mdlg) {
+      mdlg = document.createElement('dialog'); mdlg.id = 'mixEditor';
+      mdlg.innerHTML = `<h2>🎚️ الميكسر</h2><p class="hint">كل برنامج يطلع منه صوت الحين. اختر وش يطلع في الجوال، وغيّر الأسماء، ورتّبها بالأسهم. الصوت تقدر تغيّره من هنا بعد.</p>
+        <div class="mxe-list"></div><div class="actions"><button type="button" class="btn primary" data-close>تم</button></div>`;
+      document.body.appendChild(mdlg);
+      const st = document.createElement('style'); st.textContent = `
+        #mixEditor{width:min(760px,94vw);max-height:90vh;overflow:auto;padding:22px}
+        .mxe-row{display:grid;grid-template-columns:auto 36px minmax(120px,1fr) minmax(140px,1.4fr) 44px auto auto;gap:10px;align-items:center;padding:8px 6px;border-bottom:1px solid #ffffff10}
+        .mxe-row.off{opacity:.45}.mxe-row img,.mxe-row .mi{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;font-size:20px}
+        .mxe-row input[type=text]{width:100%}.mxe-row input[type=range]{width:100%;accent-color:var(--accent,#e8c26a)}.mxe-row .pct{font-variant-numeric:tabular-nums;font-weight:700;text-align:center}
+        .mxe-row .ord{display:flex;flex-direction:column;gap:2px}.mxe-row .ord button{padding:0 6px;line-height:1.1;font-size:11px}.mxe-row label{display:flex;gap:6px;align-items:center;margin:0;white-space:nowrap;font-size:13px}
+        .mxe-row .mute.on{background:#b3402e;color:#fff}`;
+      document.head.appendChild(st);
+      mdlg.addEventListener('close', () => clearTimeout(mt));
+      mdlg.addEventListener('click', async (e) => {
+        const t = e.target.closest('button'); if (!t) return;
+        if (t.hasAttribute('data-close')) return mdlg.close();
+        const row = t.closest('.mxe-row'), key = row?.dataset.key;
+        if (t.dataset.mv && key && key !== '@master') { const keys = [...mdlg.querySelectorAll('.mxe-row[data-key]:not([data-key="@master"])')].map((r) => r.dataset.key); const i = keys.indexOf(key), j = i + Number(t.dataset.mv); if (j < 0 || j >= keys.length) return; [keys[i], keys[j]] = [keys[j], keys[i]]; mcfg.order = keys; await api.mixerCfg?.(mcfg); refresh(true); }
+        if (t.classList.contains('mute') && key) { const on = !t.classList.contains('on'); t.classList.toggle('on', on); t.textContent = on ? '🔇' : '🔈'; await api.mixerCall?.(key === '@master' ? { a: 'mmute', on } : { a: 'mute', key, on }); }
+      });
+      mdlg.addEventListener('input', (e) => {
+        const t = e.target, row = t.closest('.mxe-row'), key = row?.dataset.key; if (!key) return;
+        if (t.type === 'range') { mdrag = key; row.querySelector('.pct').textContent = t.value + '%'; clearTimeout(t._t); t._t = setTimeout(() => api.mixerCall?.(key === '@master' ? { a: 'mvol', v: t.value / 100 } : { a: 'vol', key, v: t.value / 100 }), 60); }
+        else if (t.type === 'text') { clearTimeout(t._t); t._t = setTimeout(() => { if (t.value.trim()) mcfg.names[key] = t.value.trim(); else delete mcfg.names[key]; api.mixerCfg?.(mcfg); }, 500); }
+        else if (t.type === 'checkbox') { mcfg.hide = mcfg.hide.filter((k) => k !== key); if (!t.checked) mcfg.hide.push(key); row.classList.toggle('off', !t.checked); api.mixerCfg?.(mcfg); }
+      });
+      mdlg.addEventListener('change', (e) => { if (e.target.type === 'range') setTimeout(() => { mdrag = ''; }, 800); });
+    }
+    mdlg.querySelector('.mxe-list').innerHTML = '<p class="hint">يجيب أصوات البرامج…</p>';
+    mdlg.showModal(); refresh(true);
+  }
+  async function refresh(full) {
+    clearTimeout(mt); if (!mdlg?.open) return;
+    const r = await api.mixerCall?.({}).catch(() => null);
+    const list = mdlg.querySelector('.mxe-list');
+    if (!r?.ok) { list.innerHTML = '<p class="hint">ما قدرت أوصل لأصوات الجهاز.</p>'; mt = setTimeout(refresh, 3000); return; }
+    const rows = [{ key: '@master', name: 'الصوت العام', vol: r.master.vol, mute: r.master.mute, master: true }, ...r.apps];
+    const have = [...list.querySelectorAll('.mxe-row')].map((x) => x.dataset.key).join('|');
+    if (full || have !== rows.map((x) => x.key).join('|')) {
+      list.innerHTML = rows.map((a) => `<div class="mxe-row${a.hidden ? ' off' : ''}" data-key="${esc(a.key)}">
+        <div class="ord">${a.master ? '' : '<button type="button" class="btn ghost sm" data-mv="-1">▲</button><button type="button" class="btn ghost sm" data-mv="1">▼</button>'}</div>
+        ${a.master ? '<span class="mi">🔊</span>' : a.ico ? `<img src="${esc(a.ico)}" alt="">` : `<span class="mi">${a.key === 'system' ? '🔔' : '🎵'}</span>`}
+        ${a.master ? `<b>${esc(a.name)}</b>` : `<input type="text" value="${esc(a.name)}" maxlength="40" title="الاسم اللي يطلع في الجوال">`}
+        <input type="range" dir="ltr" min="0" max="100" value="${Math.round(a.vol * 100)}"><span class="pct">${Math.round(a.vol * 100)}%</span>
+        <button type="button" class="btn ghost sm mute${a.mute ? ' on' : ''}">${a.mute ? '🔇' : '🔈'}</button>
+        ${a.master ? '<span></span>' : `<label><input type="checkbox"${a.hidden ? '' : ' checked'}> يطلع بالجوال</label>`}</div>`).join('');
+    } else {
+      for (const a of rows) { const row = list.querySelector(`.mxe-row[data-key="${CSS.escape(a.key)}"]`); if (!row || mdrag === a.key) continue; const rg = row.querySelector('input[type=range]'); if (document.activeElement !== rg) { rg.value = Math.round(a.vol * 100); row.querySelector('.pct').textContent = rg.value + '%'; } const m = row.querySelector('.mute'); m.classList.toggle('on', !!a.mute); m.textContent = a.mute ? '🔇' : '🔈'; }
+    }
+    mt = setTimeout(refresh, 1500);
+  }
+  window.MixerEditor = { open: mixOpen };
 })();

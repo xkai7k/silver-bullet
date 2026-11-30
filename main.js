@@ -1965,12 +1965,12 @@ function deckDefault() {
   return { cols: 4, pages: [
     { id: 'p1', name: 'عام', btns: [
       B('⏯', 'تشغيل / إيقاف', '#e8c26a', { t: 'media', k: 'playpause' }), B('⏮', 'السابق', '#3a4152', { t: 'media', k: 'prev' }), B('⏭', 'التالي', '#3a4152', { t: 'media', k: 'next' }), B('🔇', 'كتم الصوت', '#3a4152', { t: 'media', k: 'mute' }),
-      B('🔉', 'وطّي', '#2b3a55', { t: 'media', k: 'voldown' }), B('🔊', 'علّي', '#2b3a55', { t: 'media', k: 'volup' }), B('🎙️', 'المايك', '#b3402e', { t: 'mic' }), B('📸', 'لقطة شاشة', '#3e7bfa', { t: 'key', k: 'win+shift+s' }),
+      B('🔉', 'وطّي', '#2b3a55', { t: 'media', k: 'voldown' }), B('🔊', 'علّي', '#2b3a55', { t: 'media', k: 'volup' }), B('🎙️', 'المايك', '#b3402e', { t: 'mic' }), B('📸', 'لقطة (كايروس)', '#3e7bfa', { t: 'kairos', k: 'screenshot' }),
       B('🖥️', 'سطح المكتب', '#3a4152', { t: 'key', k: 'win+d' }), B('📊', 'مدير المهام', '#3a4152', { t: 'key', k: 'ctrl+shift+esc' }), B('🔒', 'قفل الجهاز', '#5a3fa0', { t: 'pc', a: 'lock' }), B('🧹', 'سكّر النوافذ', '#7a2e3a', { t: 'pc', a: 'closeall' }),
     ] },
     { id: 'p2', name: 'ستريم', btns: [
-      B('🎧', 'ديسكورد: كتم المايك', '#5865f2', { t: 'key', k: 'ctrl+shift+m' }), B('🔕', 'ديسكورد: كتم الكل', '#5865f2', { t: 'key', k: 'ctrl+shift+d' }), B('⏺', 'سجّل (Game Bar)', '#d9443a', { t: 'key', k: 'win+alt+r' }), B('🎞️', 'آخر ٣٠ ثانية', '#d9443a', { t: 'key', k: 'win+alt+g' }),
-      B('🖼️', 'لقطة لعبة', '#3e7bfa', { t: 'key', k: 'win+alt+prtsc' }), B('🎮', 'Game Bar', '#107c10', { t: 'key', k: 'win+g' }), B('💬', 'اكتم ديسكورد', '#3a4152', { t: 'appmute', name: 'discord' }), B('🎵', 'اكتم سبوتيفاي', '#1db954', { t: 'appmute', name: 'spotify' }),
+      B('🎧', 'ديسكورد: كتم المايك', '#5865f2', { t: 'key', k: 'ctrl+shift+m' }), B('🔕', 'ديسكورد: كتم الكل', '#5865f2', { t: 'key', k: 'ctrl+shift+d' }), B('⏺', 'كايروس: سجّل', '#d9443a', { t: 'kairos', k: 'record' }), B('🎞️', 'كايروس: احفظ مقطع', '#d9443a', { t: 'kairos', k: 'save' }),
+      B('⏸', 'كايروس: إيقاف مؤقت', '#7a2e3a', { t: 'kairos', k: 'pauseRecord' }), B('🌀', 'كايروس: التسجيل الدائم', '#5a3fa0', { t: 'kairos', k: 'toggleBuffer' }), B('💬', 'اكتم ديسكورد', '#3a4152', { t: 'appmute', name: 'discord' }), B('🎵', 'اكتم سبوتيفاي', '#1db954', { t: 'appmute', name: 'spotify' }),
     ] },
   ] };
 }
@@ -1978,6 +1978,8 @@ let deckCache = null;
 function deckCfg() {
   if (deckCache) return deckCache;
   try { const j = JSON.parse(fs.readFileSync(deckFile(), 'utf8')); if (Array.isArray(j?.pages) && j.pages.length) deckCache = j; } catch {}
+  // you asked for Kairos instead of the Windows Game Bar: buttons saved before that switch over once
+  if (deckCache && !deckCache.kairos) { const map = { 'win+shift+s': ['screenshot', 'لقطة (كايروس)'], 'win+alt+prtsc': ['screenshot', 'لقطة (كايروس)'], 'win+alt+r': ['record', 'كايروس: سجّل'], 'win+alt+g': ['save', 'كايروس: احفظ مقطع'] }; for (const p of deckCache.pages) for (const b of p.btns) { const m = b.act?.t === 'key' && map[b.act.k]; if (m) { b.act = { t: 'kairos', k: m[0] }; b.label = m[1]; } } deckCache.kairos = 1; try { fs.writeFileSync(deckFile(), JSON.stringify(deckCache)); } catch {} }
   if (!deckCache) deckCache = deckDefault();
   deckCache.v ||= Date.now();
   return deckCache;
@@ -1994,6 +1996,7 @@ function deckClean(d) {
     if (t === 'open') return a.p ? { t, p: str(a.p, 500) } : null;
     if (t === 'pc') return /^(lock|sleep|monoff|closeall|kill)$/.test(a.a) ? { t, a: a.a } : null;
     if (t === 'mic') return { t };
+    if (t === 'kairos') return /^(save|quick|toggleBuffer|record|pauseRecord|screenshot)$/.test(a.k) ? { t, k: a.k } : null;
     if (t === 'appmute') return a.name ? { t, name: str(a.name, 60) } : null;
     if (t === 'page') return { t, to: str(a.to, 20) };
     return null;
@@ -2002,7 +2005,7 @@ function deckClean(d) {
     id: str(p.id || 'p' + i, 20), name: str(p.name || 'صفحة ' + (i + 1), 24),
     btns: (Array.isArray(p.btns) ? p.btns : []).slice(0, 40).map((b) => ({ id: str(b.id || Math.random().toString(36).slice(2, 9), 20), icon: str(b.icon, 16), img: /^data:image\/(png|jpeg|webp|gif);base64,/.test(b.img || '') && b.img.length < 300000 ? b.img : '', label: str(b.label, 40), color: /^#[0-9a-f]{3,8}$/i.test(b.color || '') ? b.color : '#3a4152', act: okAct(b.act) })).filter((b) => b.act),
   })).filter((p) => p.name);
-  return { cols: Math.max(2, Math.min(8, Math.round(Number(d?.cols) || 4))), pages: pages.length ? pages : deckDefault().pages, v: Date.now() };
+  return { cols: Math.max(2, Math.min(8, Math.round(Number(d?.cols) || 4))), pages: pages.length ? pages : deckDefault().pages, v: Date.now(), kairos: 1 };
 }
 ipcMain.handle('deck:get', () => deckCfg());
 // a picture for a button: picked here, made small (the phone only needs a little one)
@@ -2043,6 +2046,12 @@ async function mixIcon(file) {
   let u = ''; try { const img = await app.getFileIcon(file, { size: 'normal' }); u = img.isEmpty() ? '' : img.toDataURL(); } catch {}
   mixIcons.set(file, u); return u;
 }
+// how the phone's mixer looks: apps you hid, your own names, your order (set in the app on the PC)
+const mixFile = () => path.join(app.getPath('userData'), 'mixer.json');
+let mixCfgCache = null;
+function mixCfg() { if (!mixCfgCache) { try { mixCfgCache = JSON.parse(fs.readFileSync(mixFile(), 'utf8')); } catch { mixCfgCache = {}; } } mixCfgCache.hide ||= []; mixCfgCache.names ||= {}; mixCfgCache.order ||= []; return mixCfgCache; }
+ipcMain.handle('mixer:cfg', (_e, d) => { if (d && typeof d === 'object') { mixCfgCache = { hide: (d.hide || []).map(String).slice(0, 200), names: Object.fromEntries(Object.entries(d.names || {}).slice(0, 200).map(([k, v]) => [String(k), String(v).slice(0, 40)]).filter(([, v]) => v.trim())), order: (d.order || []).map(String).slice(0, 200) }; try { fs.writeFileSync(mixFile(), JSON.stringify(mixCfgCache)); } catch {} } return mixCfg(); });
+ipcMain.handle('mixer:call', (_e, c) => mixer({ ...(c || {}), all: true }));
 async function mixer(c = {}) {
   const v = (x) => Math.max(0, Math.min(1, Number(x) || 0)).toFixed(3);
   if (c.a === 'mvol') return audioCmd('mvol ' + v(c.v));
@@ -2053,6 +2062,11 @@ async function mixer(c = {}) {
   const r = await audioCmd('list'); if (!r?.ok) return r || { ok: false };
   const have = new Set(Array.isArray(c.have) ? c.have.map(String) : []);
   r.apps = r.apps || [];
+  const mc = mixCfg();
+  for (const a of r.apps) { if (mc.names[a.key]) a.name = mc.names[a.key]; if (mc.hide.includes(a.key)) a.hidden = true; }
+  if (!c.all) r.apps = r.apps.filter((a) => !a.hidden);
+  const ord = (k) => { const i = mc.order.indexOf(k); return i < 0 ? 1e6 : i; };
+  r.apps.sort((a, b) => ord(a.key) - ord(b.key));
   for (const a of r.apps) { if (a.name === '@system') a.name = 'أصوات النظام'; if (!have.has(a.key) && a.path) a.ico = await mixIcon(a.path); delete a.path; }
   return r;
 }
@@ -2808,7 +2822,7 @@ app.whenReady().then(() => {
   try { require('./deals')({ ipcMain, app, net, log, shell, phoneNote: (t, m) => remoteApi?.notifyPhone?.(t, m) }); } catch (e) { log('deals setup failed', e.message); }
   ipcMain.handle('phone:note', (_e, t, m) => remoteApi?.notifyPhone?.(String(t).slice(0, 80), String(m).slice(0, 400)));
   // the phone page works even if the torrent part failed to start
-  try { remoteApi = require('./remote')({ ipcMain, app, net, log, wakeHelper, getWin: () => mainWin, mediaAsk, mediaKey: mediaKeyPress, setVolume: setAppVolume, torAdd: (w) => tor?.add?.(w) || { ok: false }, lanAddress, qrSvgOf, pcAction, pcInfo, steamInstall: steamRemoteInstall, steamDl: () => steamDlList, steamAct, steamUpdates: () => steamUpdates, steamUpdateNow, pcInput, mixer, deckGet: () => deckCfg(), screenFrame, playInfo, setPlayLimit, shareFile, sharedList, sharedDel, phoneVersion, phoneSmall, phoneClip, clipMeta, videoFrame, steamClear: () => { for (const [id, t] of steamTracked) if (t.doneAt) steamTracked.delete(id); steamDlList = steamDlList.filter((x) => x.st !== 'done'); } }); } catch (e) { log('phone remote failed', e.message); }
+  try { remoteApi = require('./remote')({ ipcMain, app, net, log, wakeHelper, getWin: () => mainWin, mediaAsk, mediaKey: mediaKeyPress, setVolume: setAppVolume, torAdd: (w) => tor?.add?.(w) || { ok: false }, lanAddress, qrSvgOf, pcAction, pcInfo, steamInstall: steamRemoteInstall, steamDl: () => steamDlList, steamAct, steamUpdates: () => steamUpdates, steamUpdateNow, pcInput, mixer, deckGet: () => deckCfg(), deckSet: (d) => { deckCache = { ...deckClean(d), kairos: 1 }; fs.writeFileSync(deckFile(), JSON.stringify(deckCache)); try { mainWin?.webContents.send('deck:changed'); } catch {} return deckCache; }, screenFrame, playInfo, setPlayLimit, shareFile, sharedList, sharedDel, phoneVersion, phoneSmall, phoneClip, clipMeta, videoFrame, steamClear: () => { for (const [id, t] of steamTracked) if (t.doneAt) steamTracked.delete(id); steamDlList = steamDlList.filter((x) => x.st !== 'done'); } }); } catch (e) { log('phone remote failed', e.message); }
   unpackTools();
   // Block common ad / pop-up networks inside the in-app web tabs (movie sites are full of them)
   const AD_RE = /(^|\.)(doubleclick\.net|googlesyndication\.com|googleadservices\.com|adservice\.google\.[a-z.]+|popads\.net|popcash\.net|propellerads\.com|exoclick\.com|exosrv\.com|juicyads\.com|adsterra\.com|a-ads\.com|hilltopads\.net|adcash\.com|onclickads\.net|clickadu\.com|trafficjunky\.net|mgid\.com|revcontent\.com|taboola\.com|outbrain\.com|adnxs\.com|rubiconproject\.com|pubmatic\.com|criteo\.com|zedo\.com|yllix\.com|monetag\.com|highperformanceformat\.com|bidgear\.com)$/i;

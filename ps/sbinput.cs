@@ -71,6 +71,7 @@ class SbInput {
   static byte Vk(string k) {
     byte v;
     if (Keys.TryGetValue(k, out v)) return v;
+    if (k.Length == 4 && k.StartsWith("vk", StringComparison.OrdinalIgnoreCase)) { int hx; if (int.TryParse(k.Substring(2), System.Globalization.NumberStyles.HexNumber, null, out hx) && hx > 0 && hx < 255) return (byte)hx; } // vkDF = any key by its Windows number
     int fn; if (k.Length >= 2 && (k[0] == 'f' || k[0] == 'F') && int.TryParse(k.Substring(1), out fn) && fn >= 1 && fn <= 24) return (byte)(0x6F + fn);
     if (k.Length >= 4 && k.StartsWith("num", StringComparison.OrdinalIgnoreCase) && char.IsDigit(k[3]) && k.Length == 4) return (byte)(0x60 + (k[3] - '0'));
     if (k.Length == 1) { char c = char.ToUpperInvariant(k[0]); if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) return (byte)c; }

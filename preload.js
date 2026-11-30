@@ -86,6 +86,8 @@ contextBridge.exposeInMainWorld('api', {
   deckSet: (d) => ipcRenderer.invoke('deck:set', d),
   deckImg: (f) => ipcRenderer.invoke('deck:img', f),
   deckTest: (id) => ipcRenderer.invoke('deck:test', id),
+  mixerCfg: (d) => ipcRenderer.invoke('mixer:cfg', d),
+  mixerCall: (c) => ipcRenderer.invoke('mixer:call', c),
   phoneNote: (t, m) => ipcRenderer.invoke('phone:note', t, m),
   dealsGet: (refresh) => ipcRenderer.invoke('deals:get', refresh),
   steamInstalled: () => ipcRenderer.invoke('steam:installed'),

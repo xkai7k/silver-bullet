@@ -915,6 +915,9 @@ function renderDrawer() {
     <button data-nav="mods"><span>🧩</span>المودات والتعريبات<small>اسحبها هنا</small></button>
     <button data-nav="keys"><span>🔑</span>المفاتيح والبايوس<small>السويتش وغيره</small></button>
     <div class="nav-sep">أكثر</div>
+    <div class="nav-sep">الجوال والآيباد</div>
+    <button data-nav="deck"><span>🎛️</span>ستريم ديك<small>خصّص الأزرار</small></button>
+    <button data-nav="mixer"><span>🎚️</span>الميكسر<small>صوت كل برنامج</small></button>
     <button data-nav="plugins"><span>🔌</span>الإضافات<small>شغّل أو طفّي</small></button>
     <button data-nav="newpage"><span>＋</span>صفحة جديدة</button>
     <div class="dr-end"><button data-nav="restart"><span>🔄</span>إعادة تشغيل البرنامج</button><button data-nav="quit" class="danger"><span>⏻</span>إغلاق البرنامج</button></div>`;
@@ -931,6 +934,8 @@ function renderDrawer() {
       else if (v === 'quit') window.close();
       else if (v === 'keys') openSettings('keys');
       else if (v === 'plugins') openSettings('plugins');
+      else if (v === 'deck') window.DeckEditor?.open();
+      else if (v === 'mixer') window.MixerEditor?.open();
       else if (v === 'gamesdir') pv.romsFolder('games');
       else if (v === 'theme') openThemePicker();
       else if (v === 'settings') openSettings();
