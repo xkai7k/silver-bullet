@@ -1253,6 +1253,7 @@ $('#emuPlatform').onchange = () => {
   emuForm.exts.value = pr.exts; emuForm.args.value = pr.args;
 };
 // ---------- Console games: files found in Downloads / Emulators\Games, played without opening an emulator ----------
+const BACKUP_CAT = 'احتياط (بدون محاكي هنا)'; // games kept for another device: nothing on this PC plays them
 function addRomGame(r, quiet) {
   const g = page('games') || data.pages.find((p) => p.type === 'games');
   if (!g || !r?.file) return false;
@@ -1269,9 +1270,9 @@ function addRomGame(r, quiet) {
   if (data.removed?.['rom:' + r.file.toLowerCase()]) return false;
   const name = cleanRomName(r.raw);
   g.items.push({ id: uid(), name, target: r.file, rom: r.file, console: r.console, platform: r.console, platformLabel: r.label,
-    image: r.thumbs ? libretroCover(r.thumbs, r.raw) : '', categories: [r.label], voice: '' });
+    image: r.thumbs ? libretroCover(r.thumbs, r.raw) : '', categories: r.noEmu ? [BACKUP_CAT, r.label] : [r.label], voice: '', ...(r.noEmu ? { noEmu: true } : {}) });
   save();
-  if (!r.thumbs) { const it = g.items[g.items.length - 1]; pv.findCover(name).then((a) => { if (a?.image) { it.image = a.image; save(); if (currentPageId === g.id) renderPage(); } }); }
+  if (!r.thumbs && !/^[\d\s._-]+$/.test(name)) { const it = g.items[g.items.length - 1]; pv.findCover(name).then((a) => { if (a?.image) { it.image = a.image; save(); if (currentPageId === g.id) renderPage(); } }); }
   if (!quiet) toast(`🎮 انضافت ${name} (${r.label}) — جاهزة، افتحها من الألعاب`);
   if (currentPageId === g.id || !currentPageId) render();
   return true;
@@ -1587,6 +1588,10 @@ async function launchItemNow(item) {
     if (t && confirm(`${item.name} مو محمّلة. أنزّلها من التورنت المحفوظ؟`)) { const r = await pv.torAdd(t.file); if (r.ok) { t.state = 'downloading'; t.pct = 0; save(); toast('🔎 جاري البحث عن مصادر…'); } else toast('ما قدرت: ' + r.error); return; }
   }
   if (item.owned && !item.target) { toast(`${item.name} مو مثبتة، أفتح لك صفحتها في ستيم`); return pv.launch(`https://store.steampowered.com/search/?term=${encodeURIComponent(item.name)}`); }
+  if (item.rom && item.noEmu) { // a backup copy for another device: show where the file is
+    toast(`📦 ${item.name} (${item.platformLabel || 'جهاز ثاني'}) محفوظة احتياط، ما لها محاكي بهالجهاز. فتحت لك مكان الملف`);
+    return pv.showCard?.(item.rom);
+  }
   if (item.rom) { // console game: straight into the right emulator
     toast(`🎮 جاري تشغيل ${item.name}…`);
     const e2 = await pv.romLaunch(item.id, item.rom, item.console, item.emuPref || '');

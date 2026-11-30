@@ -1048,6 +1048,31 @@ function setupRoms(ctx) {
     })(dir, 0);
     return n;
   }
+  function retroExtras() {
+    const out = [];
+    const SKIP = /\.(rpsa\w*|dll|exe|txt|nfo|pdf|epub|mp3|mp4|jpg|jpeg|png|webp|json|xml|ini|cfg|sav|srm|log|db|url|lnk|torrent|part|crdownload|tmp)$/i;
+    for (const root of RETRO_ROOTS) {
+      let ents = []; try { ents = fs.readdirSync(root, { withFileTypes: true }); } catch { continue; }
+      for (const e of ents) {
+        if (!e.isDirectory() || RETRO_SKIP.test(e.name)) continue;
+        (function walk(dd, depth) {
+          let xs = []; try { xs = fs.readdirSync(dd, { withFileTypes: true }); } catch { return; }
+          if (xs.some((x) => x.isDirectory() && /^PS3_GAME$/i.test(x.name))) return; // a PS3 game folder: its EBOOT is the game
+          for (const x of xs) {
+            const f = path.join(dd, x.name);
+            if (x.isDirectory()) { if (depth < 1) walk(f, depth + 1); continue; }
+            if (SKIP.test(x.name) || ROM_EXT.test(x.name) || /\.(bin|img|cue)$/i.test(x.name)) continue;
+            let size = 0; try { size = fs.statSync(f).size; } catch {}
+            if (size < 30e6) continue;
+            let raw = path.basename(f).replace(/\.[^.]+$/, '');
+            if (/^[\d\s._-]+$/.test(raw)) raw = switchName(f) || raw; // a Switch-style package may still carry its title id
+            out.push({ file: f, console: 'other', label: e.name, thumbs: '', raw, noEmu: true });
+          }
+        })(path.join(root, e.name), 0);
+      }
+    }
+    return out;
+  }
   function retroFiles() {
     const all = [];
     for (const root of RETRO_ROOTS) {
@@ -1085,6 +1110,10 @@ function setupRoms(ctx) {
       for (const x of ents) { const f = path.join(d, x.name); if (x.isDirectory()) { if (depth < 4 && !x.name.startsWith('_')) walk(f, depth + 1); } else all.push(f); }
     })(GAMES, 0);
     const list = [...mainFiles(all), ...retroFiles()].map(report).filter(Boolean);
+    // files in Retro Project's console folders that nothing on this PC can play (a Switch 2 game, a console with no
+    // emulator here): listed anyway, as a backup, so they're there to copy to the device that can
+    const known = new Set(list.map((x) => x.file.toLowerCase()));
+    for (const x of retroExtras()) if (!known.has(x.file.toLowerCase())) list.push(x);
     for (const x of list) knownRoms.add(x.file.toLowerCase());
     return { games: GAMES, bios: BIOS, list };
   });
