@@ -868,10 +868,12 @@ ipcMain.handle('emu:scan', (_e, romDir, exts) => {
 
 // Steam's store answers "Access Denied" when asked too much at once: one request at a time, a short gap between
 let steamChain = Promise.resolve();
+// a request that never answers would hold up every picture search after it: give up after 15s
+const tfetch = (url, opts = {}, ms = 15000) => net.fetch(url, { ...opts, signal: AbortSignal.timeout(ms) });
 function steamJson(url) {
   const job = steamChain.then(async () => {
     for (let i = 0; i < 3; i++) {
-      const t = await (await net.fetch(url)).text();
+      const t = await (await tfetch(url)).text();
       await new Promise((r) => setTimeout(r, 350));
       if (t.trim().startsWith('{') || t.trim().startsWith('[')) return JSON.parse(t);
       await new Promise((r) => setTimeout(r, 4000 * (i + 1)));
@@ -883,7 +885,7 @@ function steamJson(url) {
 }
 const coverMemo = new Map();
 // ---------- Auto cover art: Steam store -> Wikipedia -> web image search ----------
-const coverClean = (name) => String(name).replace(/[™®©*]/g, '').replace(/\s*[([].*?[)\]]/g, '').replace(/\b(launcher|demo|playtest|beta|early access)\b/gi, '').replace(/\s+/g, ' ').trim();
+const coverClean = (name) => String(name).replace(/[™®©*]/g, '').replace(/\s*[([].*?[)\]]/g, '').replace(/\b(launcher|demo|playtest|beta|early access)\b/gi, '').replace(/\s+(pc|pc edition|windows edition)$/i, '').replace(/\s+/g, ' ').trim();
 async function steamCover(name) {
   const norm = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
   for (const term of [...new Set([coverClean(name), name.replace(/[™®©]/g, '').trim()])]) {
@@ -944,24 +946,24 @@ ipcMain.handle('cover:find', async (_e, name, noSteam) => {
 async function wikiCover(name) {
   const clean = coverClean(name);
   const H = { headers: { 'User-Agent': 'SilverBullet/1.0' } };
-  const sr = await (await net.fetch(`https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=5&srsearch=${encodeURIComponent(clean + ' video game')}`, H)).json();
+  const sr = await (await tfetch(`https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=5&srsearch=${encodeURIComponent(clean + ' video game')}`, H)).json();
   const norm = (x) => x.toLowerCase().replace(/\(.*?\)/g, '').replace(/[^a-z0-9]/g, '');
   const want = norm(clean);
   // the article must be the game itself: same title (a "(video game)" ending is fine), not "X Legends" or "X Corporation"
   const hits = [{ title: `${clean} (video game)` }, { title: clean }, ...(sr.query?.search || []).filter((h) => want && norm(h.title) === want)];
   for (const h of hits) { // only an article about a game counts (not a word that happens to match)
-    const sum = await (await net.fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(h.title.replace(/ /g, '_'))}?redirect=true`, H)).json().catch(() => ({}));
+    const sum = await (await tfetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(h.title.replace(/ /g, '_'))}?redirect=true`, H)).json().catch(() => ({}));
     if (!sum.title || sum.type === 'disambiguation' || norm(sum.title) !== want) continue;
     if (!/video game|videogame|game platform|online game|\bgame\b/i.test(sum.description || '') && !/is a .{0,60}(video game|game)/i.test(String(sum.extract || '').slice(0, 200))) continue;
     // the article's main picture (usually the box art); an .svg logo comes as a .png thumbnail
     let img = (sum.originalimage?.source && !/\.svg/i.test(sum.originalimage.source)) ? sum.originalimage.source : sum.thumbnail?.source;
     if (!img) { // box art is usually a "non-free" file, which the summary leaves out: ask for the article's infobox picture directly
-      const wt = await (await net.fetch(`https://en.wikipedia.org/w/api.php?action=parse&format=json&prop=wikitext&section=0&redirects=1&page=${encodeURIComponent(sum.title)}`, H)).json().catch(() => ({}));
+      const wt = await (await tfetch(`https://en.wikipedia.org/w/api.php?action=parse&format=json&prop=wikitext&section=0&redirects=1&page=${encodeURIComponent(sum.title)}`, H)).json().catch(() => ({}));
       const text = wt.parse?.wikitext?.['*'] || '';
       const m = /\|\s*(?:image|cover)\s*=\s*(?:\[\[)?(?:File:|Image:)?([^|\]\n]+?\.(?:jpe?g|png|webp|svg))/i.exec(text);
       const file = m && m[1].trim();
       if (file) {
-        const ii = await (await net.fetch(`https://en.wikipedia.org/w/api.php?action=query&format=json&prop=imageinfo&iiprop=url&iiurlwidth=600&titles=${encodeURIComponent('File:' + file)}`, H)).json().catch(() => ({}));
+        const ii = await (await tfetch(`https://en.wikipedia.org/w/api.php?action=query&format=json&prop=imageinfo&iiprop=url&iiurlwidth=600&titles=${encodeURIComponent('File:' + file)}`, H)).json().catch(() => ({}));
         const info = Object.values(ii.query?.pages || {})[0]?.imageinfo?.[0];
         img = info ? (/\.svg/i.test(info.url) ? info.thumburl : info.url) : null;
       }
@@ -975,7 +977,7 @@ async function wikiCover(name) {
 // Last resort: a picture search (Bing images), preferring tall box-art shaped pictures
 async function webCover(name) {
   const q = `${coverClean(name)} video game cover art`;
-  const html = await (await net.fetch(`https://www.bing.com/images/search?q=${encodeURIComponent(q)}&form=HDRSC2&first=1`, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36', 'Accept-Language': 'en-US,en;q=0.9' } })).text();
+  const html = await (await tfetch(`https://www.bing.com/images/search?q=${encodeURIComponent(q)}&form=HDRSC2&first=1`, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36', 'Accept-Language': 'en-US,en;q=0.9' } })).text();
   const res = [];
   for (const m of html.matchAll(/class="iusc"[^>]*\sm="([^"]+)"/g)) {
     try { const j = JSON.parse(m[1].replace(/&quot;/g, '"').replace(/&amp;/g, '&')); if (j.murl && /^https:/.test(j.murl) && !/\.svg|\.gif/i.test(j.murl)) res.push(j); } catch {}

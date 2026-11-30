@@ -1,6 +1,7 @@
 # Silver Bullet: games you downloaded with Retro Project (a game library built on Playnite).
-# Its PC games sit in numbered folders ("PC Game\02477"); the same number names its cover in "Playnite\retrolibrary"
-# (002477C.jpg). For each folder: the game's own .exe, its real name (from the exe, else its _Data folder), and the cover.
+# Its PC games sit in numbered folders ("PC Game\02477"). Their covers in "Playnite\retrolibrary" use OTHER numbers,
+# so no cover is taken from there: the app finds the real one by the game's name (Steam store, then Wikipedia)
+# For each folder: the game's own .exe and its real name (from the exe, else its _Data folder).
 # Only reads; nothing is changed. Prints a JSON list for Silver Bullet's import.
 $ErrorActionPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
@@ -28,9 +29,7 @@ foreach ($root in $roots) {
     if ($name -notmatch '\s') { $name = ($name -creplace '([a-z0-9])([A-Z])', '$1 $2') -creplace '([A-Z])([A-Z][a-z])', '$1 $2' }
     $name = ($name -replace '_', ' ').Trim()
     $num = $g.Name.TrimStart('0'); if (-not $num) { $num = '0' }
-    $cover = ''
-    foreach ($c in @(('{0:D6}C.jpg' -f [int]$num), ('{0:D6}C.png' -f [int]$num))) { $p = Join-Path $root "Playnite\retrolibrary\$c"; if (Test-Path -LiteralPath $p) { $cover = $p; break } }
-    [void]$out.Add([ordered]@{ name = $name; target = $pick.FullName; image = $cover; source = 'Retro Project' })
+    [void]$out.Add([ordered]@{ name = $name; target = $pick.FullName; image = ''; source = 'Retro Project' })
   }
 }
 $out | ConvertTo-Json -Depth 3 -Compress

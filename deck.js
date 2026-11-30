@@ -172,6 +172,13 @@
   .dke-rec{display:flex;gap:6px;align-items:center}.dke-rec input{flex:1}.dke-emo{max-width:90px;font-size:20px;text-align:center}
   .dke-emos{display:flex;flex-wrap:wrap;gap:4px}.dke-emos button{width:32px;height:32px;border-radius:8px;border:0;background:#ffffff0d;cursor:pointer;font-size:17px}.dke-emos button:hover{background:#ffffff20}
   .dke-colors{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.dke-colors button{width:26px;height:26px;border-radius:50%;border:2px solid #ffffff25;cursor:pointer}.dke-colors button.on{border-color:#fff;transform:scale(1.15)}.dke-colors input[type=color]{width:34px;height:28px;padding:0;border:0;background:none}
+  /* every field is light text on a dark box (the list of games was dark grey on near-black) */
+  #deckEditor input,#deckEditor select,#deckEditor textarea,#mixEditor input[type=text]{color:#eef2f8;background:#10141c;border:1px solid #ffffff22}
+  #deckEditor input::placeholder,#mixEditor input::placeholder{color:#ffffff70}
+  #deckEditor option{background:#151a24;color:#eef2f8}
+  #deckEditor .dke-items{padding:4px}#deckEditor .dke-items option{padding:6px 10px;border-radius:7px;font-size:14px}
+  #deckEditor .dke-items option:checked{background:#e8c26a linear-gradient(#e8c26a,#e8c26a);color:#1a1408;font-weight:700}
+  #deckEditor .dke-b.add{color:#ffffffcc;border-color:#ffffff55}
   .dke-items{width:100%}.dke-row{display:flex;gap:6px;flex-wrap:wrap}.dke-row .danger{color:#ff8a8a}
   .dke-fields{display:flex;flex-direction:column;gap:6px}
   @media (max-width:860px){.dke-main{grid-template-columns:1fr}.dke-side{position:static}}`;
@@ -230,7 +237,7 @@
         <button type="button" class="btn ghost sm mute${a.mute ? ' on' : ''}">${a.mute ? '🔇' : '🔈'}</button>
         ${a.master ? '<span></span>' : `<label><input type="checkbox"${a.hidden ? '' : ' checked'}> يطلع بالجوال</label>`}</div>`).join('');
     } else {
-      for (const a of rows) { const row = list.querySelector(`.mxe-row[data-key="${CSS.escape(a.key)}"]`); if (!row || mdrag === a.key) continue; const rg = row.querySelector('input[type=range]'); if (document.activeElement !== rg) { rg.value = Math.round(a.vol * 100); row.querySelector('.pct').textContent = rg.value + '%'; } const m = row.querySelector('.mute'); m.classList.toggle('on', !!a.mute); m.textContent = a.mute ? '🔇' : '🔈'; }
+      for (const a of rows) { const row = list.querySelector(`.mxe-row[data-key="${window.CSS.escape(a.key)}"]`); if (!row || mdrag === a.key) continue; const rg = row.querySelector('input[type=range]'); if (document.activeElement !== rg) { rg.value = Math.round(a.vol * 100); row.querySelector('.pct').textContent = rg.value + '%'; } const m = row.querySelector('.mute'); m.classList.toggle('on', !!a.mute); m.textContent = a.mute ? '🔇' : '🔈'; }
     }
     mt = setTimeout(refresh, 1500);
   }

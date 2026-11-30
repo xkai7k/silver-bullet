@@ -182,8 +182,9 @@ function wireImages(root) {
       const id = img.closest('[data-item]')?.dataset.item; // read before the picture leaves the page
       img.remove();
       const it = id && findItem(id)?.item;
-      const m = it && /^steam:\/\/(?:rungameid|install)\/(\d+)/.exec(it.target || '');
-      if (it && !it.artTried && !it.rom) pv.log(`art: ${it.name} has no Steam picture, looking elsewhere (${it.target})`);
+      // a Steam game, or a picture from Steam's store (newer games keep theirs at another address the store API knows)
+      const m = it && (/^steam:\/\/(?:rungameid|install)\/(\d+)/.exec(it.target || '') || /steamstatic\.com\/steam\/apps\/(\d+)\//.exec(it.image || ''));
+      if (it && !it.artTried && !it.artTried2 && !it.rom) pv.log(`art: ${it.name} has no Steam picture, looking elsewhere (${it.target})`);
       if (!it || it.rom) return;
       const use = (a) => { if (!a?.image || a.image === it.image) return false; it.image = a.image; if (a.hero) it.hero = a.hero; save(); if (currentPageId) renderPage(); else renderHome(); return true; };
       if (m && !it.artTried) {
@@ -1132,7 +1133,8 @@ async function runImport(kind, target = null, quiet = false) {
   let added = 0, updated = 0;
   const needCovers = [];
   for (const g of res.games) {
-    const existing = allItems().find((i) => i.target === g.target && JSON.stringify(i.args || null) === JSON.stringify(g.args || null));
+    const tk = (t) => String(t || '').toLowerCase().replace(/\.rpsa(\w+)$/, '.$1'); // Retro Project's hidden "x.rpsaexe" is the same game as "x.exe"
+    const existing = allItems().find((i) => tk(i.target) === tk(g.target) && JSON.stringify(i.args || null) === JSON.stringify(g.args || null));
     if (existing) {
       if (g.steamMinutes !== undefined) {
         const grew = g.steamMinutes - (existing.steamMinutes ?? g.steamMinutes);
@@ -2942,6 +2944,7 @@ window.addEventListener('unhandledrejection', (e) => { if (/ERR_ABORTED|\(-3\)/.
           pv.log(`artdiag ${it.name}: ${res.join(' | ')}`);
         }
       })();
+      else if (k === 'artpass') window.__artPass?.();
       else if (k === 'retroimport') runImport('retro', page('games')).then((n) => pv.log('retro import added ' + n));
       else if (k === 'battery') pv.btBattery().then((r) => pv.log('battery dbg ' + JSON.stringify(r)));
       else if (k === 'pad') window.openPadCenter?.();
@@ -3034,18 +3037,40 @@ window.addEventListener('unhandledrejection', (e) => { if (/ERR_ABORTED|\(-3\)/.
   }
   if (!data.artV9) { const g = page('games'); if (g) g.items = g.items.filter((i) => !(i.owned && /\b(playtest|demo|beta)\b/i.test(i.name))); allItems().forEach((i) => { delete i.artTried; delete i.artTried2; }); data.artV9 = true; save(); }
   if (!data.artV10) { allItems().forEach((i) => { delete i.artTried; delete i.artTried2; if (/linecad\.com|Shrimp_Jesus/i.test(i.image || '') || (/^(steam|com\.epicgames)/.test(i.target || '') && /^https?:/.test(i.image || '') && !/steamstatic|steampowered|akamaihd|wikimedia|epicgames|unrealengine/.test(i.image))) i.image = ''; }); data.artV10 = true; save(); }
+  // Retro Project on this PC: its downloaded PC games come in by themselves, at start and every 20 minutes (its console games
+  // already come in through the Retro folder watch). A game you deleted stays deleted.
+  if (inElectron) {
+    const autoRetro = async () => { const g = page('games'); if (!g) return; const n = await runImport('retro', g, true).catch(() => 0); if (n) { pv.log('retro auto import added ' + n); toast(`🎮 انضافت ${n} لعبة من Retro Project`); pushRemote(); } };
+    setTimeout(autoRetro, 40000); setInterval(autoRetro, 20 * 60 * 1000);
+  }
   // every start: games still without a picture get one more search (one at a time, in the background)
-  if (inElectron) setTimeout(async () => {
-    for (const i of (page('games')?.items || []).filter((x) => !x.image && !x.rom && !x.artTried2 && !x.noArt && !x.store)) {
+  if (inElectron) setTimeout(artPass, 30000);
+  async function artPass() {
+    const todo = (page('games')?.items || []).filter((x) => !x.image && !x.rom && !x.artTried2 && !x.noArt && !x.store);
+    pv.log(`art pass: ${todo.length} games without a picture`);
+    const capped = (pr) => Promise.race([pr.catch(() => null), new Promise((r) => setTimeout(() => r(null), 40000))]);
+    for (const i of todo) {
       i.artTried2 = true;
       const m = /^steam:\/\/(?:rungameid|install)\/(\d+)/.exec(i.target || '');
-      let a = m ? await pv.steamApp(m[1]).catch(() => null) : null;
-      if (!a?.image) a = await pv.findCover(i.name).catch(() => null);
+      let a = m ? await capped(pv.steamApp(m[1])) : null;
+      if (!a?.image) a = await capped(pv.findCover(i.name));
       pv.log(`art pass: ${i.name} -> ${a?.image || 'none'}`);
       if (a?.image) { i.image = a.image; if (a.hero) i.hero = a.hero; if (currentPageId === 'games') renderPage(); }
       save();
     }
-  }, 30000);
+  }
+  window.__artPass = artPass;
+  // Retro Project's cover numbers aren't its folder numbers: the pictures taken by number were other games' covers.
+  // Drop them (a cover you dragged in yourself stays) and look again by name; a name read wrongly ("PokÃ©mon") is fixed too.
+  if (!data.retroArtV1) {
+    for (const i of allItems()) {
+      if (/Ã.|Â/.test(i.name || '')) { try { i.name = decodeURIComponent(escape(i.name)); } catch {} }
+      if (/[\\/]PC Game[\\/]/i.test(i.target || '') && /retrolibrary/i.test(i.image || '')) { i.image = ''; delete i.hero; delete i.artTried; delete i.artTried2; }
+    }
+    data.retroArtV1 = true; save();
+  }
+  // the wrong Retro pictures you took off: they get the right one now (by the game's name)
+  if (!data.retroArtV2) { for (const i of allItems()) if (/[\\/]PC Game[\\/]/i.test(i.target || '') && !i.image && i.noArt) { delete i.noArt; delete i.artTried2; } data.retroArtV2 = true; save(); }
   if (!data.artV12) { (page('games')?.items || []).forEach((i) => { if (!i.rom && /^https?:/.test(i.image || '') && !/steamstatic|steampowered|akamaihd|wikimedia|wikipedia|epicgames|unrealengine|libretro|githubusercontent/.test(i.image)) { i.image = ''; delete i.artTried2; } }); data.artV12 = true; save(); }
   if (!data.appsV3) { const ap = page('apps'); if (ap) { ap.items = ap.items.filter((i) => !/reset|skinned|updater|safe mode|for business/i.test(i.name)); ap.items.forEach((i) => { if (i.image && !i.noArt) i.image = ''; if (/\.lnk$/i.test(i.target || '')) delete i.icon; }); } data.appsV3 = true; save(); setTimeout(async () => { for (const i of page('apps')?.items || []) if (!i.icon && !/^shell:/i.test(i.target)) { try { i.icon = await pv.fileIcon(i.target); } catch {} } save(); if (currentPageId === 'apps') renderPage(); }, 5000); }
   if (!data.appsArtV1) { (page('apps')?.items || []).forEach((i) => { if (/wikimedia|wikipedia/.test(i.image || '')) i.image = ''; }); allItems().forEach((i) => { if (i.store) i.image = ''; }); data.appsArtV1 = true; save(); }
