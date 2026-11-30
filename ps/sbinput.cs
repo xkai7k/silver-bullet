@@ -63,13 +63,16 @@ class SbInput {
     {"ctrl",0x11},{"alt",0x12},{"shift",0x10},{"win",0x5B},{"enter",0x0D},{"back",0x08},{"esc",0x1B},{"tab",0x09},
     {"space",0x20},{"up",0x26},{"down",0x28},{"left",0x25},{"right",0x27},{"del",0x2E},{"home",0x24},{"end",0x23},
     {"pgup",0x21},{"pgdn",0x22},{"f11",0x7A},{"f5",0x74},{"volup",0xAF},{"voldown",0xAE},{"mute",0xAD},{"playpause",0xB3},
-    {"next",0xB0},{"prev",0xB1}
+    {"next",0xB0},{"prev",0xB1},{"stop",0xB2},{"prtsc",0x2C},{"ins",0x2D},{"caps",0x14},{"menu",0x5D},{"pause",0x13},
+    {"minus",0xBD},{"plus",0xBB},{"comma",0xBC},{"period",0xBE},{"slash",0xBF},{"backtick",0xC0},{"lbracket",0xDB},{"rbracket",0xDD},{"backslash",0xDC},{"semicolon",0xBA},{"quote",0xDE}
   };
-  static readonly HashSet<byte> Extended = new HashSet<byte> { 0x26, 0x28, 0x25, 0x27, 0x2E, 0x24, 0x23, 0x21, 0x22, 0x5B };
+  static readonly HashSet<byte> Extended = new HashSet<byte> { 0x26, 0x28, 0x25, 0x27, 0x2E, 0x24, 0x23, 0x21, 0x22, 0x5B, 0x2D, 0x2C, 0x5D };
 
   static byte Vk(string k) {
     byte v;
     if (Keys.TryGetValue(k, out v)) return v;
+    int fn; if (k.Length >= 2 && (k[0] == 'f' || k[0] == 'F') && int.TryParse(k.Substring(1), out fn) && fn >= 1 && fn <= 24) return (byte)(0x6F + fn);
+    if (k.Length >= 4 && k.StartsWith("num", StringComparison.OrdinalIgnoreCase) && char.IsDigit(k[3]) && k.Length == 4) return (byte)(0x60 + (k[3] - '0'));
     if (k.Length == 1) { char c = char.ToUpperInvariant(k[0]); if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) return (byte)c; }
     return 0;
   }

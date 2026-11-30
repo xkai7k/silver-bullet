@@ -40,6 +40,22 @@
   @keyframes d { 0%{content:''} 25%{content:'.'} 50%{content:'..'} 75%{content:'...'} }
   a.open { display:inline-block; text-decoration:none; background:var(--accent); color:#1a1408; padding:12px 18px; border-radius:12px; font-weight:700; }
   [hidden] { display:none !important; }
+  /* 💬 chat: messages float over the video for a few seconds; quick emoji fly up */
+  .cmsgs { position:absolute; right:12px; bottom:12px; left:22%; display:flex; flex-direction:column; align-items:flex-start; gap:6px; z-index:5; pointer-events:none; }
+  .cm { background:#0d0f14c9; -webkit-backdrop-filter:blur(10px); backdrop-filter:blur(10px); border:1px solid #ffffff1a; padding:6px 11px; border-radius:13px; font-size:14px; line-height:1.4; max-width:100%; word-break:break-word; animation:cin .25s ease-out; transition:opacity .6s, transform .6s; }
+  .cm b { color:var(--accent); } .cm.me b { color:#8fd3ff; } .cm.host b { color:#ffb36b; } .cm.out { opacity:0; transform:translateY(-6px); }
+  .cfx { position:absolute; inset:0; z-index:6; pointer-events:none; overflow:hidden; }
+  .cr { position:absolute; left:var(--x); bottom:10px; font-size:38px; display:flex; flex-direction:column; align-items:center; animation:cup var(--d) ease-out forwards; filter:drop-shadow(0 4px 10px #0008); }
+  .cr small { font-size:10px; background:#0009; padding:1px 6px; border-radius:6px; font-weight:700; }
+  @keyframes cin { from { opacity:0; transform:translateY(8px); } }
+  @keyframes cup { 0% { opacity:0; transform:translateY(20px) scale(.6); } 15% { opacity:1; transform:translateY(0) scale(1.1); } 100% { opacity:0; transform:translateY(-70%) scale(1); } }
+  .stage.nochat .cmsgs, .stage.nochat .cfx { display:none; }
+  .chat { display:flex; flex-direction:column; gap:10px; }
+  .emos { display:flex; gap:6px; justify-content:space-between; }
+  .emos button { flex:1; font-size:22px; padding:8px 0; background:#222735; border-radius:12px; transition:transform .1s; }
+  .emos button:active { transform:scale(.88); }
+  .send { display:flex; gap:8px; } .send input { flex:1; padding:12px; font-size:16px; } .send button { padding:12px 16px; }
+  .chk { display:flex; gap:8px; align-items:center; color:var(--dim); font-size:14px; } .chk input { width:20px; height:20px; }
 </style>
 </head>
 <body>
@@ -57,6 +73,7 @@
       <video id="vid" playsinline autoplay hidden></video>
       <div id="yt" hidden></div>
       <div class="msg" id="msg"><div>يتصل<span class="dots"></span></div></div>
+      <div class="cfx" id="cfx"></div><div class="cmsgs" id="cmsgs"></div>
     </div>
 
     <div class="tabs" id="tabs" hidden>
@@ -75,6 +92,11 @@
       <button class="ghost" id="rBack">⏪ اطلب يرجّع شوي</button>
     </div>
     <div class="sent" id="sent"></div>
+    <div class="card chat">
+      <div class="emos" id="emos"></div>
+      <div class="send"><input id="msgIn" maxlength="200" placeholder="اكتب رسالة…" enterkeyhint="send"><button id="msgGo">إرسال</button></div>
+      <label class="chk"><input type="checkbox" id="chatHide"> 🙈 اخفِ الشات من فوق الفيديو</label>
+    </div>
     <button class="ghost" id="unmute" hidden>🔊 شغّل الصوت</button>
     <button class="ghost" id="full">⛶ شاشة كاملة</button>
     <div class="who" id="who"></div>
@@ -143,7 +165,7 @@
     setTimeout(() => { if (!state && !ended) lost('ما رد. تأكد إن "تابع معي" شغّال عنده والبرنامج مفتوح.'); }, 20000);
   }
   function relay(m) { try { ws?.readyState === 1 && ws.send(JSON.stringify({ type: 'CANDIDATE', dst: host, payload: { type: 'data', candidate: { candidate: '', sdpMid: '0', sdpMLineIndex: 0 }, sb: m, connectionId: 'sb' } })); } catch {} }
-  function onMsg(m) { if (!m || !m.t) return; if (m.t === 'state' && !m.at) return; if (m.t === 'state') { lastState = Date.now(); onState(m); } if (m.t === 'restart') { lastState = 0; lost('البرنامج عنده يعيد التشغيل… أرجع أتصل لحالي'); } if (m.t === 'answer') { $('#sent').textContent = m.yes ? '✓ وافق على طلبك' : '✕ ما وافق هالمرة'; setTimeout(() => { $('#sent').textContent = ''; }, 4000); } if (m.t === 'end') { ended = true; lost('خلّص "تابع معي". شكراً إنك تابعت 👋'); } }
+  function onMsg(m) { if (!m || !m.t) return; if (m.t === 'state' && !m.at) return; if (m.t === 'state') { lastState = Date.now(); onState(m); } if (m.t === 'restart') { lastState = 0; lost('البرنامج عنده يعيد التشغيل… أرجع أتصل لحالي'); } if (m.t === 'answer') { $('#sent').textContent = m.yes ? '✓ وافق على طلبك' : '✕ ما وافق هالمرة'; setTimeout(() => { $('#sent').textContent = ''; }, 4000); } if (m.t === 'end') { ended = true; lost('خلّص "تابع معي". شكراً إنك تابعت 👋'); } if (m.t === 'chat') showMsg(m.from, m.text, m.host ? 'host' : ''); if (m.t === 'react') floatReact(m.e, m.from); }
 
   function lost(t) {
     setStatus(t, false);
@@ -222,6 +244,32 @@
   $('#rBack').onclick = () => req('back', 'يرجّع شوي');
   $('#full').onclick = () => { const v = $('#vid'), st = $('#stage'); if (mode === 'screen' && v.webkitEnterFullscreen && !st.requestFullscreen) return v.webkitEnterFullscreen(); (st.requestFullscreen || st.webkitRequestFullscreen || (() => v.webkitEnterFullscreen?.())).call(st); };
   $('#unmute').onclick = () => { const v = $('#vid'); v.muted = false; v.play().then(() => { $('#unmute').hidden = true; }).catch(() => {}); };
+  // ---- 💬 chat ----
+  const QUICK = ['😂', '😭', '❤️', '🔥', '😮', '👏', '💀', '😡'];
+  let lastChat = 0;
+  $('#emos').innerHTML = QUICK.map((e) => `<button class="ghost" data-e="${e}">${e}</button>`).join('');
+  try { if (localStorage.getItem('sb-nochat') === '1') { $('#chatHide').checked = true; $('#stage').classList.add('nochat'); } } catch {}
+  $('#chatHide').onchange = (e) => { $('#stage').classList.toggle('nochat', e.target.checked); try { localStorage.setItem('sb-nochat', e.target.checked ? '1' : '0'); } catch {} };
+  function chatSend(m) {
+    if (Date.now() - lastChat < 700) return false; lastChat = Date.now();
+    if (dc?.readyState === 'open') dc.send(JSON.stringify(m)); else relay(m);
+    return true;
+  }
+  const myName = () => { try { return localStorage.getItem('sb-name') || 'أنا'; } catch { return 'أنا'; } };
+  $('#emos').onclick = (e) => { const b = e.target.closest('[data-e]'); if (!b) return; if (chatSend({ t: 'react', e: b.dataset.e })) { floatReact(b.dataset.e, myName()); try { navigator.vibrate && navigator.vibrate(10); } catch {} } };
+  const go = () => { const v = $('#msgIn').value.trim(); if (!v) return; if (chatSend({ t: 'chat', text: v })) { showMsg(myName(), v, 'me'); $('#msgIn').value = ''; } };
+  $('#msgGo').onclick = go; $('#msgIn').onkeydown = (e) => { if (e.key === 'Enter') go(); };
+  function showMsg(from, text, cls) {
+    const box = $('#cmsgs'); const el = document.createElement('div'); el.className = 'cm ' + (cls || '');
+    el.innerHTML = `<b>${esc(from)}</b> ${esc(text)}`; box.appendChild(el);
+    while (box.children.length > 4) box.firstElementChild.remove();
+    setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 600); }, 7000);
+  }
+  function floatReact(e, from) {
+    if (!QUICK.includes(e)) return;
+    const el = document.createElement('div'); el.className = 'cr'; el.style.setProperty('--x', (8 + Math.random() * 70) + '%'); el.style.setProperty('--d', (2.4 + Math.random()) + 's');
+    el.innerHTML = `${e}<small>${esc(from || '')}</small>`; $('#cfx').appendChild(el); setTimeout(() => el.remove(), 3800);
+  }
   setInterval(() => { if (state?.dur) $('#clock').textContent = `${fmt(now())} / ${fmt(state.dur)}${state.playing ? '' : ' ⏸'}`; if (mode === 'sync') syncYT(); }, 1000);
 })();
 </script>

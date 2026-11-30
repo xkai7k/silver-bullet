@@ -793,6 +793,7 @@ async function renderSpace(seg, p) {
   });
 }
 // keep the library's progress in step with the downloader
+const torLive = new Map(); // id → { done, total, speed } for the phone (not saved)
 function torLibProgress(items) {
   if (!data) return; // a message that came in before the library loaded
   let changed = false;
@@ -801,6 +802,7 @@ function torLibProgress(items) {
     const x = items.find((i) => i.name === t.name); if (!x) continue;
     t.seenAt = Date.now(); if (t.gid !== x.gid) { t.gid = x.gid; changed = true; } t.paused = x.status === 'paused';
     const pct = x.total ? Math.floor((x.done / x.total) * 100) : 0;
+    torLive.set(t.id, { done: x.done || 0, total: x.total || 0, speed: x.speed || 0 });
     if (x.status === 'complete') { t.state = 'done'; t.pct = 100; t.doneAt = Date.now(); changed = true; }
     else if (pct !== t.pct) { t.pct = pct; changed = true; }
   }
@@ -3050,6 +3052,7 @@ const drawDevs = (r) => { const el = $('#remoteDevs'); if (!el) return; const ds
   el.innerHTML = ds.length ? `<p class="hint">📱 الأجهزة اللي استخدمت الرابط (🏠 من البيت، 🌍 من برا):</p>${ds.map((d) => `<div class="hint">${d.via === 'wifi' ? '🏠' : '🌍'} <b dir="auto">${esc(d.name)}</b> — آخر مرة ${ago(d.last)}</div>`).join('')}` : ''; };
 const drawPin = (r) => { const el = $('#remotePinState'); drawDevs(r); if (el) el.textContent = r?.pinSet ? '✓ فيه رمز محفوظ. اكتب رمز جديد وتغيّره، أو خلها فاضية واحفظ عشان تشيله.' : '⚠ ما فيه رمز، فالتحكم من الجوال مقفول لين تحط واحد.'; };
 pv.remoteInfo?.().then(drawPin).catch(() => {});
+$('#deckOpen') && ($('#deckOpen').onclick = () => window.DeckEditor?.open());
 $('#remotePinGo') && ($('#remotePinGo').onclick = async () => { const r = await pv.remotePin?.($('#remotePin').value.trim()); if (r?.error) { toast(r.error); return; } $('#remotePin').value = ''; drawPin(r); toast(r?.pinSet ? '🔒 انحفظ الرمز' : 'انشال الرمز'); });
 $('#remoteNtfy') && ($('#remoteNtfy').onchange = async () => { const r = await pv.remoteNtfy?.($('#remoteNtfy').checked); if (r) drawNtfy(r); });
 // ⚡ direct line to the phone for big files (WebRTC): the relay only carries the hello; the file then goes straight
@@ -3133,7 +3136,7 @@ async function pushRemote() {
     || /^(ryujinx|eden|yuzu|citron|sudachi|suyu|torzu|lichii|retroarch|dolphin|pcsx2|duckstation|rpcs3|ppsspp|cemu|xemu|xenia|azahar|melonds|mgba|flycast)$/i.test(i.name.trim())
     || /setup|install|unins/i.test(String(i.target || '').split(/[\\/]/).pop()) || isWeb(i.target);
   const gone = new Set(data.missing || []);
-  const games = allItems().filter((i) => isGameItem(i) && !i.owned && !i.store && !notGame(i) && !gone.has(i.id)).slice(0, 400).map((i) => ({ id: i.id, name: i.name, img: pic(i) }));
+  const games = allItems().filter((i) => isGameItem(i) && !i.owned && !i.store && !notGame(i) && !gone.has(i.id)).slice(0, 400).map((i) => ({ id: i.id, name: i.name, img: pic(i), sid: /^steam:\/\/rungameid\/(\d+)/.exec(i.target || '')?.[1] || '' }));
   const lib = [
     ...(data.torLib || []).filter((t) => t.state !== 'done').map((t) => ({ id: t.id, name: t.title, img: t.image || '', tor: true, state: t.state, pct: t.pct })),
     ...allItems().filter((i) => isGameItem(i) && i.owned && !notGame(i)).slice(0, 300).map((i) => ({ id: i.id, name: i.name, img: pic(i), owned: true, sid: /^steam:\/\/(?:install|rungameid)\/(\d+)/.exec(i.target || '')?.[1] || '' })),
@@ -3151,7 +3154,7 @@ async function pushRemote() {
   }
   const shows = remoteShows.map((sh) => ({ dir: sh.dir, name: sh.name, poster: sh.poster || '', eps: sh.episodes.slice(0, 300).map((e) => { const p = Series.progOf(e.file); return { file: e.file, name: e.name.replace(/\.[^.]+$/, ''), t: p?.t || 0, d: p?.d || 0 }; }) }));
   // only real downloads: running now (the downloader saw it in the last 2 minutes), or finished/failed in the last day, and not cleared
-  const torrents = (data.torLib || []).filter((t) => !t.cleared && (t.state === 'downloading' ? Date.now() - (t.seenAt || 0) < 120000 : (t.state === 'done' || t.state === 'dead') && Date.now() - (t.doneAt || t.seenAt || 0) < 864e5)).slice(0, 20).map((t) => ({ id: t.id, title: t.title, state: t.state, pct: t.pct, paused: !!t.paused }));
+  const torrents = (data.torLib || []).filter((t) => !t.cleared && (t.state === 'downloading' ? Date.now() - (t.seenAt || 0) < 120000 : (t.state === 'done' || t.state === 'dead') && Date.now() - (t.doneAt || t.seenAt || 0) < 864e5)).slice(0, 20).map((t) => ({ id: t.id, title: t.title, state: t.state, pct: t.pct, paused: !!t.paused, ...(torLive.get(t.id) || {}) }));
   const shots = window.Shots?.recent?.(300) || [];
   pv.remoteState({ games, lib, watch, shows, shots, torrents, name: data.user?.name || '', lang: data.settings.lang || 'ar' });
 }

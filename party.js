@@ -1,6 +1,7 @@
 // "تابع معي" (watch with me): friends open a link / scan a code and watch along from anywhere.
 // They either see this window live (screen + sound), or play the same thing on their own account in sync (YouTube plays right in their page).
-// They can ask you to pause/play or go back a bit; you decide. No chat.
+// They can ask you to pause/play or go back a bit; you decide. And a light chat: short messages and quick emoji
+// that float over the video for a few seconds and go (can be hidden).
 // Connection: WebRTC straight between the two devices; the free PeerJS server only introduces them.
 (() => {
   // githack keeps an old copy of a branch link for hours, so the link names the commit that last changed the page
@@ -52,6 +53,7 @@
       sendTo(g, stateMsg || '{"t":"state"}');
     } else if (m.t === 'req' && g) { g.seen = Date.now(); api.log?.(`party request from ${g.name} (relay): ${m.what}`); try { ask(g, m.what); } catch (e) { api.log?.('party ask failed: ' + e.message); } }
     else if (m.t === 'bye' && g) dropGuest(src);
+    else if ((m.t === 'chat' || m.t === 'react') && g) { g.seen = Date.now(); chatIn(g, m); }
   }
   const isOpen = (g) => g.dc?.readyState === 'open' || (g.relay && Date.now() - (g.seen || 0) < 20000);
   function sendTo(g, msg) {
@@ -73,7 +75,7 @@
     pc.ondatachannel = (e) => {
       g.dc = e.channel;
       g.dc.onopen = () => { api.log?.('party guest joined (direct): ' + g.name); if (!g.joined) toastP(`👀 ${g.name} دخل يتابع معك`); g.joined = true; drawViewers(); pushState(); };
-      g.dc.onmessage = (ev) => { let m; try { m = JSON.parse(ev.data); } catch { return; } if (m.t === 'req') { api.log?.(`party request from ${g.name}: ${m.what}`); try { ask(g, m.what); } catch (e) { api.log?.('party ask failed: ' + e.message); toastP(`🙋 ${g.name} ${WHAT[m.what] || ''}`); } } };
+      g.dc.onmessage = (ev) => { let m; try { m = JSON.parse(ev.data); } catch { return; } if (m.t === 'chat' || m.t === 'react') { chatIn(g, m); return; } if (m.t === 'req') { api.log?.(`party request from ${g.name}: ${m.what}`); try { ask(g, m.what); } catch (e) { api.log?.('party ask failed: ' + e.message); toastP(`🙋 ${g.name} ${WHAT[m.what] || ''}`); } } };
       g.dc.onclose = () => { if (!g.relay || Date.now() - (g.seen || 0) > 20000) dropGuest(src); };
     };
     await pc.setRemoteDescription({ type: 'offer', sdp: typeof p.sdp === 'string' ? p.sdp : p.sdp.sdp });
@@ -160,6 +162,63 @@
     drawAsk();
   }
 
+  // ---- 💬 chat: messages and quick emoji, passed on to everyone watching ----
+  const QUICK = ['😂', '😭', '❤️', '🔥', '😮', '👏', '💀', '😡'];
+  let chatHidden = false; try { chatHidden = !!data.settings.partyChatOff; } catch {}
+  const lastFrom = new Map();
+  function chatIn(g, m) {
+    const now = Date.now(), k = g.id + m.t; if (now - (lastFrom.get(k) || 0) < 500) return; lastFrom.set(k, now); // no flooding
+    if (m.t === 'react') { const e = String(m.e || '').slice(0, 8); if (!QUICK.includes(e)) return; floatReact(e, g.name); broadcast({ t: 'react', from: g.name, e }, g.id); }
+    else { const text = String(m.text || '').replace(/\s+/g, ' ').trim().slice(0, 200); if (!text) return; showMsg(g.name, text); broadcast({ t: 'chat', from: g.name, text }, g.id); }
+  }
+  function broadcast(msg, except) { if (!party) return; const s = JSON.stringify(msg); for (const g of party.guests.values()) if (g.id !== except && isOpen(g)) sendTo(g, s); }
+  function chatOut(kind, v) {
+    if (!party) return; const me = (typeof data !== 'undefined' && data.user?.name) || 'أنا';
+    if (kind === 'react') { floatReact(v, me); broadcast({ t: 'react', from: me, e: v, host: true }); }
+    else { const text = String(v || '').trim().slice(0, 200); if (!text) return; showMsg(me, text, true); broadcast({ t: 'chat', from: me, text, host: true }); }
+  }
+  // the floating layer: on top of everything, even a full-screen video
+  function layer() {
+    let L = $('#partyChat');
+    if (!L) {
+      L = document.createElement('div'); L.id = 'partyChat'; L.setAttribute('popover', 'manual');
+      L.innerHTML = '<div class="pc-msgs"></div><div class="pc-fx"></div>';
+      document.body.appendChild(L);
+      document.addEventListener('fullscreenchange', () => { if (L.matches(':popover-open')) { try { L.hidePopover(); L.showPopover(); } catch {} } }); // stay above whatever just went full screen
+    }
+    if (!chatHidden && !L.matches(':popover-open')) { try { L.showPopover(); } catch {} }
+    return L;
+  }
+  function showMsg(from, text, mine) {
+    if (chatHidden) { drawChatLog(from, text); return; }
+    const L = layer(), box = L.querySelector('.pc-msgs');
+    const el = document.createElement('div'); el.className = 'pc-m' + (mine ? ' me' : '');
+    el.innerHTML = `<b>${esc(from)}</b> <span>${esc(text)}</span>`;
+    box.appendChild(el); while (box.children.length > 5) box.firstElementChild.remove();
+    setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 600); }, 7000);
+    drawChatLog(from, text);
+  }
+  function floatReact(e, from) {
+    if (chatHidden) return;
+    const L = layer(), fx = L.querySelector('.pc-fx');
+    const el = document.createElement('div'); el.className = 'pc-r'; el.style.setProperty('--x', (10 + Math.random() * 25) + 'vw'); el.style.setProperty('--d', (2.6 + Math.random()) + 's');
+    el.innerHTML = `${esc(e)}<small>${esc(from)}</small>`; fx.appendChild(el); setTimeout(() => el.remove(), 4000);
+  }
+  const chatLog = [];
+  function drawChatLog(from, text) { if (from) { chatLog.push({ from, text, at: Date.now() }); if (chatLog.length > 40) chatLog.shift(); } const box = $('#partyPanel .pp-log'); if (box) { box.innerHTML = chatLog.slice(-12).map((x) => `<div><b>${esc(x.from)}:</b> ${esc(x.text)}</div>`).join('') || '<i>ما فيه رسايل للحين</i>'; box.scrollTop = box.scrollHeight; } }
+  function setChatHidden(off) { chatHidden = !!off; try { data.settings.partyChatOff = chatHidden; save(); } catch {} const L = $('#partyChat'); if (L && chatHidden) { try { L.hidePopover(); } catch {} } }
+  const chatCss = document.createElement('style'); chatCss.textContent = `
+    #partyChat{inset:auto auto 0 0;margin:0;padding:0 0 28px 24px;border:0;background:transparent;width:min(440px,60vw);height:70vh;overflow:visible;pointer-events:none;color:#fff}
+    #partyChat .pc-msgs{position:absolute;left:24px;bottom:28px;display:flex;flex-direction:column;gap:6px;align-items:flex-start;max-width:100%}
+    #partyChat .pc-m{background:#0d0f14cc;backdrop-filter:blur(10px);border:1px solid #ffffff1a;padding:7px 12px;border-radius:14px;font-size:15px;line-height:1.4;max-width:100%;word-break:break-word;animation:pcIn .25s ease-out;transition:opacity .6s,transform .6s;box-shadow:0 6px 20px #0006}
+    #partyChat .pc-m b{color:var(--accent,#e8c26a)}#partyChat .pc-m.me b{color:#8fd3ff}#partyChat .pc-m.out{opacity:0;transform:translateY(-6px)}
+    #partyChat .pc-fx{position:absolute;inset:0}#partyChat .pc-r{position:absolute;left:var(--x);bottom:20px;font-size:42px;display:flex;flex-direction:column;align-items:center;animation:pcUp var(--d) ease-out forwards;filter:drop-shadow(0 4px 10px #0008)}
+    #partyChat .pc-r small{font-size:11px;background:#0009;padding:1px 6px;border-radius:6px;margin-top:2px;font-weight:700}
+    @keyframes pcIn{from{opacity:0;transform:translateY(8px)}}@keyframes pcUp{0%{opacity:0;transform:translateY(20px) scale(.6)}15%{opacity:1;transform:translateY(0) scale(1.1)}100%{opacity:0;transform:translateY(-55vh) scale(1)}}
+    #partyPanel .pp-chat{display:flex;flex-direction:column;gap:8px;margin:10px 0}#partyPanel .pp-emo{display:flex;gap:4px;flex-wrap:wrap}#partyPanel .pp-emo button{font-size:20px;width:38px;height:38px;border-radius:10px;border:0;background:#ffffff10;cursor:pointer}#partyPanel .pp-emo button:hover{background:#ffffff22;transform:scale(1.08)}
+    #partyPanel .pp-send{display:flex;gap:6px}#partyPanel .pp-send input{flex:1}#partyPanel .pp-log{max-height:120px;overflow:auto;font-size:13px;line-height:1.5;opacity:.85}`;
+  document.head.appendChild(chatCss);
+
   // ---- your side: the panel and the "watching with you" strip ----
   function toastP(m) { try { window.toast ? window.toast(m) : null; } catch {} const t = $('#toast'); if (t && !window.toast) { t.textContent = m; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 2600); } }
   function drawViewers() {
@@ -172,6 +231,7 @@
   }
   function drawPanel() {
     const p = $('#partyPanel'); if (!p || !party) return;
+    const oldIn = p.querySelector('.pp-in'), keepTxt = oldIn?.value || '', keepFocus = document.activeElement === oldIn;
     const names = [...party.guests.values()].filter(isOpen).map((g) => g.name);
     p.innerHTML = `
       <div class="pp-head"><b>👥 تابع معي</b><button class="btn ghost icon pp-x" title="سكّر">✕</button></div>
@@ -181,10 +241,19 @@
       <label class="pp-row"><input type="checkbox" class="pp-share" ${party.sharing ? 'checked' : ''}> 📺 شارك شاشتي (الصورة والصوت)</label>
       <p class="pp-hint">${party.sharing ? 'يشوفون شاشة البرنامج نفسها مع الصوت.' : 'بدون مشاركة: يشوفون وش تتابع ووين وصلت، ويشغلونه على حسابهم متزامن معك (يوتيوب يشتغل عندهم مباشرة).'}</p>
       <div class="pp-who">${names.length ? names.map((n) => `<span>👤 ${esc(n)}</span>`).join('') : '<i>محد دخل للحين</i>'}</div>
+      <div class="pp-chat"><b>💬 الشات</b><div class="pp-log"></div>
+        <div class="pp-emo">${QUICK.map((e) => `<button type="button" data-re="${e}">${e}</button>`).join('')}</div>
+        <div class="pp-send"><input class="pp-in" maxlength="200" placeholder="اكتب رسالة…"><button class="btn small pp-go">إرسال</button></div>
+        <label class="pp-row"><input type="checkbox" class="pp-hide" ${chatHidden ? 'checked' : ''}> 🙈 اخفِ الشات من فوق الفيديو</label></div>
       <button class="btn ghost pp-stop">⏹ إنهاء المتابعة</button>`;
     p.querySelector('.pp-x').onclick = () => p.remove();
     p.querySelector('.pp-copy').onclick = async () => { const ok = api.copyText ? await api.copyText(party.link) : await navigator.clipboard.writeText(party.link).then(() => true, () => false); toastP(ok ? 'نسخت الرابط: أرسله لهم' : 'ما قدرت أنسخ'); };
     p.querySelector('.pp-share').onchange = (e) => shareScreen(e.target.checked);
+    p.querySelectorAll('[data-re]').forEach((b) => b.onclick = () => chatOut('react', b.dataset.re));
+    const inp = p.querySelector('.pp-in'), go = () => { chatOut('chat', inp.value); inp.value = ''; inp.focus(); };
+    p.querySelector('.pp-go').onclick = go; inp.onkeydown = (e) => { if (e.key === 'Enter') go(); e.stopPropagation(); };
+    p.querySelector('.pp-hide').onchange = (e) => setChatHidden(e.target.checked);
+    drawChatLog(); if (keepTxt) inp.value = keepTxt; if (keepFocus) inp.focus();
     p.querySelector('.pp-stop').onclick = () => { stop(); p.remove(); };
   }
   function openPanel() {
@@ -220,6 +289,7 @@
     p.stream?.getTracks().forEach((t) => t.stop());
     try { p.ws.onclose = null; p.ws.close(); } catch {}
     drawViewers(); $('#partyPanel')?.remove(); const rq = $('#partyReqs'); if (rq) rq.innerHTML = '';
+    try { $('#partyChat')?.hidePopover(); } catch {} chatLog.length = 0;
   }
 
   // the app is closing / reloading: tell the friends, so their page reconnects instead of waiting

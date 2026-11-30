@@ -1958,10 +1958,109 @@ async function inputHelper() {
   log('input helper running');
   return inputProc;
 }
-async function pcInput(c) {
+// 🎛️ Stream Deck: buttons you set up here (on the PC) and press on the phone / iPad
+const deckFile = () => path.join(app.getPath('userData'), 'deck.json');
+const B = (icon, label, color, act) => ({ id: Math.random().toString(36).slice(2, 9), icon, label, color, act });
+function deckDefault() {
+  return { cols: 4, pages: [
+    { id: 'p1', name: 'عام', btns: [
+      B('⏯', 'تشغيل / إيقاف', '#e8c26a', { t: 'media', k: 'playpause' }), B('⏮', 'السابق', '#3a4152', { t: 'media', k: 'prev' }), B('⏭', 'التالي', '#3a4152', { t: 'media', k: 'next' }), B('🔇', 'كتم الصوت', '#3a4152', { t: 'media', k: 'mute' }),
+      B('🔉', 'وطّي', '#2b3a55', { t: 'media', k: 'voldown' }), B('🔊', 'علّي', '#2b3a55', { t: 'media', k: 'volup' }), B('🎙️', 'المايك', '#b3402e', { t: 'mic' }), B('📸', 'لقطة شاشة', '#3e7bfa', { t: 'key', k: 'win+shift+s' }),
+      B('🖥️', 'سطح المكتب', '#3a4152', { t: 'key', k: 'win+d' }), B('📊', 'مدير المهام', '#3a4152', { t: 'key', k: 'ctrl+shift+esc' }), B('🔒', 'قفل الجهاز', '#5a3fa0', { t: 'pc', a: 'lock' }), B('🧹', 'سكّر النوافذ', '#7a2e3a', { t: 'pc', a: 'closeall' }),
+    ] },
+    { id: 'p2', name: 'ستريم', btns: [
+      B('🎧', 'ديسكورد: كتم المايك', '#5865f2', { t: 'key', k: 'ctrl+shift+m' }), B('🔕', 'ديسكورد: كتم الكل', '#5865f2', { t: 'key', k: 'ctrl+shift+d' }), B('⏺', 'سجّل (Game Bar)', '#d9443a', { t: 'key', k: 'win+alt+r' }), B('🎞️', 'آخر ٣٠ ثانية', '#d9443a', { t: 'key', k: 'win+alt+g' }),
+      B('🖼️', 'لقطة لعبة', '#3e7bfa', { t: 'key', k: 'win+alt+prtsc' }), B('🎮', 'Game Bar', '#107c10', { t: 'key', k: 'win+g' }), B('💬', 'اكتم ديسكورد', '#3a4152', { t: 'appmute', name: 'discord' }), B('🎵', 'اكتم سبوتيفاي', '#1db954', { t: 'appmute', name: 'spotify' }),
+    ] },
+  ] };
+}
+let deckCache = null;
+function deckCfg() {
+  if (deckCache) return deckCache;
+  try { const j = JSON.parse(fs.readFileSync(deckFile(), 'utf8')); if (Array.isArray(j?.pages) && j.pages.length) deckCache = j; } catch {}
+  if (!deckCache) deckCache = deckDefault();
+  deckCache.v ||= Date.now();
+  return deckCache;
+}
+function deckClean(d) {
+  const str = (x, n) => String(x ?? '').slice(0, n);
+  const okAct = (a) => {
+    a = a || {}; const t = str(a.t, 12);
+    if (t === 'media') return /^(playpause|next|prev|stop|volup|voldown|mute)$/.test(a.k) ? { t, k: a.k } : null;
+    if (t === 'key') { const k = str(a.k, 60).toLowerCase().replace(/\s+/g, ''); return /^[a-z0-9]+(\+[a-z0-9]+)*$/.test(k) ? { t, k } : null; }
+    if (t === 'text') return { t, s: str(a.s, 500) };
+    if (t === 'launch') return a.id ? { t, id: str(a.id, 80), name: str(a.name, 80) } : null;
+    if (t === 'url') return /^(https?|steam|discord|spotify|ms-[a-z-]+):/i.test(a.u || '') ? { t, u: str(a.u, 1000) } : null;
+    if (t === 'open') return a.p ? { t, p: str(a.p, 500) } : null;
+    if (t === 'pc') return /^(lock|sleep|monoff|closeall|kill)$/.test(a.a) ? { t, a: a.a } : null;
+    if (t === 'mic') return { t };
+    if (t === 'appmute') return a.name ? { t, name: str(a.name, 60) } : null;
+    if (t === 'page') return { t, to: str(a.to, 20) };
+    return null;
+  };
+  const pages = (Array.isArray(d?.pages) ? d.pages : []).slice(0, 12).map((p, i) => ({
+    id: str(p.id || 'p' + i, 20), name: str(p.name || 'صفحة ' + (i + 1), 24),
+    btns: (Array.isArray(p.btns) ? p.btns : []).slice(0, 40).map((b) => ({ id: str(b.id || Math.random().toString(36).slice(2, 9), 20), icon: str(b.icon, 16), img: /^data:image\/(png|jpeg|webp|gif);base64,/.test(b.img || '') && b.img.length < 300000 ? b.img : '', label: str(b.label, 40), color: /^#[0-9a-f]{3,8}$/i.test(b.color || '') ? b.color : '#3a4152', act: okAct(b.act) })).filter((b) => b.act),
+  })).filter((p) => p.name);
+  return { cols: Math.max(2, Math.min(8, Math.round(Number(d?.cols) || 4))), pages: pages.length ? pages : deckDefault().pages, v: Date.now() };
+}
+ipcMain.handle('deck:get', () => deckCfg());
+// a picture for a button: picked here, made small (the phone only needs a little one)
+ipcMain.handle('deck:img', async (_e, file) => {
+  if (!file) { const r = await dialog.showOpenDialog({ properties: ['openFile'], filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'ico', 'exe'] }] }); if (r.canceled) return ''; file = r.filePaths[0]; }
+  try {
+    let img = /\.(exe|lnk)$/i.test(file) ? await app.getFileIcon(file, { size: 'large' }) : require('electron').nativeImage.createFromPath(file);
+    if (img.isEmpty()) return '';
+    const { width, height } = img.getSize(); const k = 160 / Math.max(width, height); if (k < 1) img = img.resize({ width: Math.round(width * k), height: Math.round(height * k), quality: 'best' });
+    return img.toDataURL();
+  } catch { return ''; }
+});
+ipcMain.handle('deck:set', (_e, d) => { deckCache = d === 'reset' ? { ...deckDefault(), v: Date.now() } : deckClean(d); try { fs.writeFileSync(deckFile(), JSON.stringify(deckCache)); } catch (e) { return { ok: false, msg: e.message }; } return { ok: true, deck: deckCache }; });
+
+// 🎚️ the phone's mixer: a small helper speaks to Windows' own volume controls (only while the mixer is open on a phone)
+let audioProc = null, audioBuf = '', audioWait = [], audioIdle = null;
+async function audioHelper() {
+  if (audioProc && audioProc.exitCode === null && !audioProc.killed) return audioProc;
+  const exe = await helperExe('sbaudio'); if (!exe) return null;
+  audioProc = spawn(exe, [], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+  audioBuf = ''; audioWait = [];
+  audioProc.stdout.setEncoding('utf8');
+  audioProc.stdout.on('data', (d) => { audioBuf += d; let i; while ((i = audioBuf.indexOf('\n')) >= 0) { const line = audioBuf.slice(0, i).trim(); audioBuf = audioBuf.slice(i + 1); const w = audioWait.shift(); if (w) { clearTimeout(w.t); try { w.res(JSON.parse(line)); } catch { w.res({ ok: false }); } } } });
+  audioProc.on('exit', () => { audioProc = null; for (const w of audioWait.splice(0)) w.res({ ok: false }); });
+  audioProc.stdin.on('error', () => {});
+  log('mixer helper running');
+  return audioProc;
+}
+async function audioCmd(line) {
+  const p = await audioHelper(); if (!p) return { ok: false, msg: 'ما قدرت أشغّل أداة الصوت' };
+  clearTimeout(audioIdle); audioIdle = setTimeout(() => { try { audioProc?.kill(); } catch {} audioProc = null; }, 5 * 60000); // nobody used the mixer for 5 minutes: the helper goes away
+  return new Promise((res) => { const w = { res, t: setTimeout(() => { audioWait = audioWait.filter((x) => x !== w); res({ ok: false }); }, 4000) }; audioWait.push(w); try { p.stdin.write(line.replace(/[\r\n]/g, ' ') + '\n'); } catch { res({ ok: false }); } });
+}
+const mixIcons = new Map(); // program path → small picture (made once)
+async function mixIcon(file) {
+  if (!file) return '';
+  if (mixIcons.has(file)) return mixIcons.get(file);
+  let u = ''; try { const img = await app.getFileIcon(file, { size: 'normal' }); u = img.isEmpty() ? '' : img.toDataURL(); } catch {}
+  mixIcons.set(file, u); return u;
+}
+async function mixer(c = {}) {
+  const v = (x) => Math.max(0, Math.min(1, Number(x) || 0)).toFixed(3);
+  if (c.a === 'mvol') return audioCmd('mvol ' + v(c.v));
+  if (c.a === 'mmute') return audioCmd('mmute ' + (c.on ? 1 : 0));
+  if (c.a === 'mic') return audioCmd('mic ' + (c.on === undefined ? 't' : c.on ? 1 : 0));
+  if (c.a === 'vol' && c.key) return audioCmd('vol ' + String(c.key) + ' ' + v(c.v));
+  if (c.a === 'mute' && c.key) return audioCmd('mute ' + String(c.key) + ' ' + (c.on ? 1 : 0));
+  const r = await audioCmd('list'); if (!r?.ok) return r || { ok: false };
+  const have = new Set(Array.isArray(c.have) ? c.have.map(String) : []);
+  r.apps = r.apps || [];
+  for (const a of r.apps) { if (a.name === '@system') a.name = 'أصوات النظام'; if (!have.has(a.key) && a.path) a.ico = await mixIcon(a.path); delete a.path; }
+  return r;
+}
+async function pcInput(c, fromDeck) {
   const p = await inputHelper(); if (!p) return { ok: false, msg: 'ما قدرت أشغّل أداة التحكم' };
   // whoever holds the real mouse wins: the phone waits until it has been still for 3 seconds
-  if (Date.now() - realMouseAt < 3000) return { ok: false, busy: true, msg: '🖱 أحد يستخدم الماوس في الجهاز الحين' };
+  // (a Stream Deck button is the exception: it's pressed on purpose, often by the one at the PC)
+  if (!fromDeck && Date.now() - realMouseAt < 3000) return { ok: false, busy: true, msg: '🖱 أحد يستخدم الماوس في الجهاز الحين' };
   const n = (v, lo, hi) => Math.max(lo, Math.min(hi, Number(v) || 0));
   let line = '';
   switch (c.a) {
@@ -2300,7 +2399,7 @@ async function steamUpdateNow(ids) {
   let n = 0;
   for (const l of libs) for (const id of want) {
     const man = path.join(l, 'steamapps', `appmanifest_${id}.acf`); const t = readText(man); if (!t) continue;
-    try { fs.writeFileSync(man, t.replace(/("AutoUpdateBehavior"\s+")\d+(")/, '$12$2')); n++; const u = steamUpdates.find((x) => x.id === id); steamTracked.set(id, { name: u?.name || id, doneAt: 0 }); } catch (e) { log('update mark failed', id, e.message); }
+    try { fs.writeFileSync(man, t.replace(/("AutoUpdateBehavior"\s+")\d+(")/, '$12$2')); n++; const u = steamUpdates.find((x) => x.id === id); steamTracked.set(id, { name: u?.name || (/"name"\s+"([^"]+)"/i.exec(t) || [])[1] || id, doneAt: 0 }); } catch (e) { log('update mark failed', id, e.message); }
   }
   steamPaused = false; steamStart(root);
   log('steam update now', n, 'games');
@@ -2339,7 +2438,7 @@ function steamDlScan() {
       // Steam writes its own count into the manifest only now and then: what already landed in its download folder is the live number
       let got = Math.max(done, Number(getCI(a, 'BytesStaged') || 0));
       if (total) { got = Math.max(got, dirSize(path.join(l, 'steamapps', 'downloading', id))); got = Math.min(got, total); }
-      const st = (flags & 1048576) || (flags & 1024) ? 'dl' : total ? 'paused' : 'queued';
+      const st = (flags & 1048576) || (flags & 1024) ? 'dl' : 'queued'; // not moving yet = waiting its turn in Steam (a pause from the phone stops this scan, and shows ⏸ itself)
       out.push({ id, name: tr?.name || String(getCI(a, 'name') || id), st, pct: total ? Math.min(99, Math.floor((got / total) * 100)) : 0, done: got, total });
     }
   }
@@ -2667,6 +2766,7 @@ function watchSnapRequests() {
         }
         app.relaunch(fs.existsSync(INSTALLED_EXE) ? { execPath: INSTALLED_EXE, args: [] } : undefined); app.exit(0); return; }
       if (/^emutest\b/.test(cmd)) { emuSelfTest(); cmd = ''; }
+      if (cmd === 'mixer') { mixer({}).then((r) => log('mixer test', JSON.stringify({ ok: r?.ok, err: r?.err, msg: r?.msg, master: r?.master, apps: (r?.apps || []).map((x) => x.name + ' ' + Math.round(x.vol * 100) + '%' + (x.mute ? ' muted' : '') + (x.ico ? ' +icon' : '')) }))); cmd = ''; }
       if (/^ps:/.test(cmd)) { const f = path.join(SRC_DIR, 'ps', cmd.slice(3).trim().replace(/[^\w.-]/g, '') + '.ps1'); execFile('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', f], { windowsHide: true, timeout: /gitpush/.test(f) ? 300000 : 60000, maxBuffer: 4e6 }, (err, out, er) => log('ps result', path.basename(f), String(out || '').slice(0, 6000), String(er || (err && err.message) || '').slice(0, 1500))); cmd = ''; }
       if (/^emulog:/.test(cmd)) { emuLogTail(cmd.slice(7).trim()); cmd = ''; }
       if (/^playrom:/.test(cmd)) { const f = cmd.slice(8).trim(); roms?.launchFile?.(f).then((r) => log('playrom result:', r || 'started')); cmd = ''; }
@@ -2703,7 +2803,7 @@ app.whenReady().then(() => {
   try { require('./deals')({ ipcMain, app, net, log, shell, phoneNote: (t, m) => remoteApi?.notifyPhone?.(t, m) }); } catch (e) { log('deals setup failed', e.message); }
   ipcMain.handle('phone:note', (_e, t, m) => remoteApi?.notifyPhone?.(String(t).slice(0, 80), String(m).slice(0, 400)));
   // the phone page works even if the torrent part failed to start
-  try { remoteApi = require('./remote')({ ipcMain, app, net, log, wakeHelper, getWin: () => mainWin, mediaAsk, mediaKey: mediaKeyPress, setVolume: setAppVolume, torAdd: (w) => tor?.add?.(w) || { ok: false }, lanAddress, qrSvgOf, pcAction, pcInfo, steamInstall: steamRemoteInstall, steamDl: () => steamDlList, steamAct, steamUpdates: () => steamUpdates, steamUpdateNow, pcInput, screenFrame, playInfo, setPlayLimit, shareFile, sharedList, sharedDel, phoneVersion, phoneSmall, phoneClip, clipMeta, videoFrame, steamClear: () => { for (const [id, t] of steamTracked) if (t.doneAt) steamTracked.delete(id); steamDlList = steamDlList.filter((x) => x.st !== 'done'); } }); } catch (e) { log('phone remote failed', e.message); }
+  try { remoteApi = require('./remote')({ ipcMain, app, net, log, wakeHelper, getWin: () => mainWin, mediaAsk, mediaKey: mediaKeyPress, setVolume: setAppVolume, torAdd: (w) => tor?.add?.(w) || { ok: false }, lanAddress, qrSvgOf, pcAction, pcInfo, steamInstall: steamRemoteInstall, steamDl: () => steamDlList, steamAct, steamUpdates: () => steamUpdates, steamUpdateNow, pcInput, mixer, deckGet: () => deckCfg(), screenFrame, playInfo, setPlayLimit, shareFile, sharedList, sharedDel, phoneVersion, phoneSmall, phoneClip, clipMeta, videoFrame, steamClear: () => { for (const [id, t] of steamTracked) if (t.doneAt) steamTracked.delete(id); steamDlList = steamDlList.filter((x) => x.st !== 'done'); } }); } catch (e) { log('phone remote failed', e.message); }
   unpackTools();
   // Block common ad / pop-up networks inside the in-app web tabs (movie sites are full of them)
   const AD_RE = /(^|\.)(doubleclick\.net|googlesyndication\.com|googleadservices\.com|adservice\.google\.[a-z.]+|popads\.net|popcash\.net|propellerads\.com|exoclick\.com|exosrv\.com|juicyads\.com|adsterra\.com|a-ads\.com|hilltopads\.net|adcash\.com|onclickads\.net|clickadu\.com|trafficjunky\.net|mgid\.com|revcontent\.com|taboola\.com|outbrain\.com|adnxs\.com|rubiconproject\.com|pubmatic\.com|criteo\.com|zedo\.com|yllix\.com|monetag\.com|highperformanceformat\.com|bidgear\.com)$/i;
