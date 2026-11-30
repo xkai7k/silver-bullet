@@ -2435,11 +2435,16 @@ function steamDlScan() {
       }
       if (!tr && !(flags & (1048576 | 1024))) continue; // only what's downloading right now, or what you asked for from the phone
       if (out.some((x) => x.id === id)) continue;
-      // Steam writes its own count into the manifest only now and then: what already landed in its download folder is the live number
-      let got = Math.max(done, Number(getCI(a, 'BytesStaged') || 0));
-      if (total) { got = Math.max(got, dirSize(path.join(l, 'steamapps', 'downloading', id))); got = Math.min(got, total); }
-      const st = (flags & 1048576) || (flags & 1024) ? 'dl' : 'queued'; // not moving yet = waiting its turn in Steam (a pause from the phone stops this scan, and shows ⏸ itself)
-      out.push({ id, name: tr?.name || String(getCI(a, 'name') || id), st, pct: total ? Math.min(99, Math.floor((got / total) * 100)) : 0, done: got, total });
+      // Steam works in two steps, like its own downloads page: first it downloads (BytesDownloaded of BytesToDownload),
+      // then it puts the files in place (BytesStaged of BytesToStage). Each step is shown on its own, with Steam's numbers.
+      const sTot = Number(getCI(a, 'BytesToStage') || 0), sDone = Number(getCI(a, 'BytesStaged') || 0);
+      let got = Math.min(done, total || done), phase = 'dl';
+      // a new game: the manifest is written only now and then, so what already landed in its download folder is the live number
+      // (not for an update: that folder also holds the old files being patched, which would show far too much)
+      if (total && !(flags & 4) && got < total) got = Math.min(total, Math.max(got, dirSize(path.join(l, 'steamapps', 'downloading', id))));
+      let shownDone = got, shownTot = total;
+      if (total && done >= total && sTot && sDone < sTot) { phase = 'stage'; shownDone = sDone; shownTot = sTot; }
+      out.push({ id, name: tr?.name || String(getCI(a, 'name') || id), st, phase, upd: !!(flags & 4), pct: shownTot ? Math.min(99, Math.floor((shownDone / shownTot) * 100)) : 0, done: shownDone, total: shownTot });
     }
   }
   steamDlList = out;
