@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('api', {
   copyText: (t) => ipcRenderer.invoke('clip:write', t),
   copyImage: (src) => ipcRenderer.invoke('clip:image', src),
   dropSniff: (p) => ipcRenderer.invoke('drop:sniff', p),
+  playniteFind: (n) => ipcRenderer.invoke('playnite:find', n),
   pathForFile: (f) => { try { return webUtils.getPathForFile(f); } catch { return ''; } },
   paths: () => ipcRenderer.invoke('paths'),
   importSteam: () => ipcRenderer.invoke('import:steam'),

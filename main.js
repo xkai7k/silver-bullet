@@ -348,6 +348,47 @@ ipcMain.handle('scan:file', async (_e, file) => {
 });
 // what a dropped thing really is, so it lands in the right place: a shortcut is followed to what it opens,
 // an internet shortcut gives its link, and a program's folder tells a game (Unity / Unreal / Steam files…) from an app
+// a game dragged out of Playnite arrives as just its cover picture (no path, no name): its picture lives in
+// Playnite's library under the game's id, so the id gives the game back: its name from the library, started by Playnite
+let playniteDirs = null;
+async function findPlaynite() {
+  if (playniteDirs) return playniteDirs;
+  const cands = new Set([path.join(process.env.APPDATA || '', 'Playnite'), path.join(process.env.LOCALAPPDATA || '', 'Playnite'), 'C:\\Playnite', 'C:\\Program Files\\Playnite', 'C:\\Retro Project\\Playnite']);
+  // a portable Playnite that's open right now (it may be renamed, like "Retro Project")
+  const running = await new Promise((r) => execFile('powershell', ['-NoProfile', '-NonInteractive', '-Command', "Get-Process | Where-Object { $_.Path } | ForEach-Object { $_.Path }"], { windowsHide: true, timeout: 15000, maxBuffer: 4e6 }, (_e, o) => r(String(o || '').split(/\r?\n/))));
+  for (const p of running) { const d = path.dirname(p.trim()); if (d && fs.existsSync(path.join(d, 'library', 'files'))) cands.add(d); }
+  playniteDirs = [...cands].filter((d) => { try { return fs.existsSync(path.join(d, 'library', 'files')); } catch { return false; } });
+  log('playnite libraries:', playniteDirs.join(' | ') || 'none');
+  return playniteDirs;
+}
+function guidBytes(g) { const h = g.replace(/-/g, ''); const b = Buffer.from(h, 'hex'); return Buffer.concat([Buffer.from(b.subarray(0, 4)).reverse(), Buffer.from(b.subarray(4, 6)).reverse(), Buffer.from(b.subarray(6, 8)).reverse(), b.subarray(8)]); }
+function playniteName(dir, id) {
+  for (const db of ['games.db', 'games.db.bak']) {
+    let buf; try { buf = fs.readFileSync(path.join(dir, 'library', db)); } catch { continue; }
+    const gb = guidBytes(id), key = Buffer.from([0x02, ...Buffer.from('Name'), 0x00]);
+    for (let at = buf.indexOf(gb); at >= 0; at = buf.indexOf(gb, at + 1)) {
+      const k = buf.indexOf(key, at); if (k < 0 || k - at > 6000) continue;
+      const len = buf.readInt32LE(k + key.length); if (len < 2 || len > 400) continue;
+      const name = buf.toString('utf8', k + key.length + 4, k + key.length + 3 + len).trim(); if (name) return name;
+    }
+  }
+  return '';
+}
+ipcMain.handle('playnite:find', async (_e, fileName) => {
+  const f = path.basename(String(fileName || '')); if (!f || /[\\/]/.test(f)) return null;
+  for (const dir of await findPlaynite()) {
+    const files = path.join(dir, 'library', 'files');
+    let ids = []; try { ids = fs.readdirSync(files); } catch { continue; }
+    const id = ids.find((x) => fs.existsSync(path.join(files, x, f)));
+    if (!id) continue;
+    const exes = (() => { try { return fs.readdirSync(dir).filter((x) => /\.exe$/i.test(x)); } catch { return []; } })();
+    const exe = exes.find((x) => /^playnite\.desktopapp\.exe$/i.test(x)) || exes.find((x) => !/fullscreen|toolbox|unins|crash|update|vc_?redist|setup/i.test(x));
+    const r = { id, name: playniteName(dir, id), cover: path.join(files, id, f), exe: exe ? path.join(dir, exe) : '' };
+    log('playnite drop:', f, '->', r.name || '(no name)', id);
+    return r;
+  }
+  return null;
+});
 ipcMain.handle('drop:sniff', (_e, p) => {
   const out = { kind: 'file', target: p, url: '', game: false, name: '' };
   try {

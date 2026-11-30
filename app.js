@@ -1935,6 +1935,9 @@ async function safeLink(u) {
 }
 window.addEventListener('drop', async (e) => {
   if (!hasFiles(e)) { innerDrag = false; hideDrop(); return; }
+  // what came along with the drag (read now: it's gone after the first wait)
+  const dtx = {}; try { for (const t of e.dataTransfer.types) if (t !== 'Files') dtx[t] = String(e.dataTransfer.getData(t) || '').slice(0, 400); } catch {}
+  pv.log('drop data: ' + JSON.stringify({ types: [...e.dataTransfer.types], files: [...e.dataTransfer.files].map((f) => f.name + ' ' + f.size + ' ' + f.type), dtx }).slice(0, 1500));
   if ($('#detail') && !$('#detail').hidden) { e.preventDefault(); hideDrop(); return; } // the game page handles its own drops (mods)
   e.preventDefault();
   hideDrop();
@@ -1970,7 +1973,40 @@ window.addEventListener('drop', async (e) => {
     let p = '';
     try {
       p = pv.pathForFile(f) || f.path || '';
-      if (!p) { why = 'ويندوز ما عطاني مكان الملف'; pv.log('drop: no path for ' + f.name); continue; }
+      if (!p) {
+        // dragged out of a game library (Playnite and the like): the picture comes with the game's name in the page's text
+        const alt = (/<img[^>]*\balt="([^"]{2,120})"/i.exec(dtx['text/html'] || '') || [])[1];
+        const src = (/<img[^>]*\bsrc="file:\/\/\/([^"]+)"/i.exec(dtx['text/html'] || '') || [])[1] || (/^file:\/\/\/(.+)$/i.exec((dtx['text/uri-list'] || '').trim()) || [])[1];
+        const cover = src ? decodeURIComponent(src).replace(/\//g, '\\') : '';
+        if (alt && /\.(jpe?g|png|webp|bmp)$/i.test(f.name)) {
+          const name = alt.replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, '&').replace(/&quot;/g, '"').trim();
+          const gp = page('games') || dropTarget('', { game: true });
+          if (gp.items.some((i) => gameKey(i.name) === gameKey(name) && !i.owned && !i.store)) { toast(`${name} موجودة من قبل في ${gp.name}`); dupN++; continue; }
+          // find it on this PC (Steam, Epic, Ubisoft, EA, GOG…) so it starts straight away
+          toast(`🔎 أدوّر على ${name} في جهازك…`, 3000);
+          const lists = await Promise.all([pv.importSteam?.(), pv.importEpic?.(), pv.importMore?.('all')].map((x) => Promise.resolve(x).catch(() => null)));
+          const found = lists.flatMap((r) => r?.games || []).find((g) => gameKey(g.name) === gameKey(name)) || lists.flatMap((r) => r?.games || []).find((g) => gameKey(g.name).startsWith(gameKey(name)) || gameKey(name).startsWith(gameKey(g.name)));
+          const owned = gp.items.find((i) => i.owned && gameKey(i.name) === gameKey(name));
+          const item = { id: uid(), name, target: found?.target || '', args: found?.args, image: cover || found?.image || '', categories: [], voice: '' };
+          if (owned) gp.items.splice(gp.items.indexOf(owned), 1); // it was in "مكتبتي": now it's on the PC
+          gp.items.push(item); lastTarget = gp; n++;
+          pv.log(`drop: library game "${name}" -> ${found ? found.source || found.target : 'not found on this PC'}`);
+          if (!found) toast(`أضفت ${name}، بس ما لقيتها مثبتة: حدد ملف تشغيلها من كليك يمين ← تعديل`, 6000);
+          if (!item.image) autoCoverFor(item, false);
+          continue;
+        }
+        const pn = /\.(jpe?g|png|webp|bmp|ico)$/i.test(f.name) ? await pv.playniteFind?.(f.name).catch(() => null) : null;
+        if (pn) {
+          const gp = page('games') || dropTarget('', { game: true });
+          const name = pn.name || 'لعبة من Playnite';
+          if (pn.name && gp.items.some((i) => gameKey(i.name) === gameKey(name) && !i.owned)) { toast(`${name} موجودة من قبل في ${gp.name}`); dupN++; continue; }
+          const item = { id: uid(), name, target: pn.exe || `playnite://playnite/start/${pn.id}`, args: pn.exe ? ['--start', pn.id] : undefined, image: pn.cover, categories: [], voice: '', playnite: pn.id };
+          gp.items.push(item); lastTarget = gp; n++;
+          if (!pn.name) toast('ما عرفت اسمها: عدّل الاسم من كليك يمين ← تعديل');
+          continue;
+        }
+        why = 'ويندوز ما عطاني مكان الملف'; pv.log('drop: no path for ' + f.name); continue;
+      }
       const info = await pv.fileInfo(p);
       if (!info.exists) { why = 'الملف مو موجود'; pv.log('drop: missing ' + p); continue; }
       if (!(await safeFile(p))) { toast('ما أضفته 👍'); dupN++; continue; }
