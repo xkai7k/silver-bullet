@@ -115,6 +115,7 @@ contextBridge.exposeInMainWorld('api', {
   padStandard: () => ipcRenderer.invoke('pad:standard'),
   emuPrepare: () => ipcRenderer.invoke('emu:prepare'),
   onRomAdded: (cb) => ipcRenderer.on('rom:added', (_e, m) => cb(m)),
+  onRomRenamed: (cb) => ipcRenderer.on('rom:renamed', (_e, m) => cb(m)),
   onRomStatus: (cb) => ipcRenderer.on('rom:status', (_e, m) => cb(m)),
   discoverEmus: () => ipcRenderer.invoke('emu:discover'),
   fullscreen: (on) => ipcRenderer.invoke('win:fullscreen', on),

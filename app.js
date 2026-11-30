@@ -1258,7 +1258,7 @@ function addRomGame(r, quiet) {
   if (!g || !r?.file) return false;
   const all = allItems();
   const key = r.file.toLowerCase();
-  if (all.some((i) => i.rom && i.rom.toLowerCase() === key)) return false;
+  if (all.some((i) => i.rom && i.rom.toLowerCase() === key)) { if (r.raw && !/^[\d\s._-]+$/.test(r.raw)) nameRomGame(r.file, cleanRomName(r.raw)); return false; }
   const same = all.find((i) => !i.rom && String(i.target || '').toLowerCase() === key); // added before by its path: it just learns it's a console game
   if (same) { same.rom = r.file; same.console ||= r.console; same.platform ||= r.console; save(); return false; }
   // a shortcut that opened this game through another launcher's emulator (Retro Project / Playnite): it becomes this game
@@ -1277,6 +1277,15 @@ function addRomGame(r, quiet) {
   return true;
 }
 pv.onRomAdded((r) => addRomGame(r));
+// a game first shown by its number ("02669") learns its real name: rename it and find its picture
+function nameRomGame(file, name) {
+  const it = allItems().find((i) => i.rom && i.rom.toLowerCase() === String(file).toLowerCase());
+  if (!it || !name || it.name === name || !(/^[\d\s._-]+$/.test(it.name) || /[\r\n]/.test(it.name))) return;
+  it.name = name; it.image = ''; delete it.artTried; delete it.artTried2; save(); render();
+  pv.log(`console game named: ${file} -> ${name}`);
+  pv.findCover(name).then((a) => { if (a?.image) { it.image = a.image; save(); render(); } }).catch(() => {});
+}
+pv.onRomRenamed?.((m) => nameRomGame(m.file, m.name));
 pv.onRomStatus((m) => {
   if (m.step === 'extract') toast(`📦 أفك ضغط ${m.name}…`);
   else if (m.step === 'convert') toast(`🔄 أجهّز ${m.name} للسويتش (يحوّل الصيغة، ياخذ كم دقيقة)…`);
@@ -3081,6 +3090,8 @@ window.addEventListener('unhandledrejection', (e) => { if (/ERR_ABORTED|\(-3\)/.
     for (const p of data.pages) p.items = p.items.filter((i) => !(retroKey(i) && data.removed?.[retroKey(i)]));
     data.retroRemovedV1 = true; save();
   }
+  // Retro Project console games that dropped out while Retro had their files hidden (all in the same minute): they come back
+  if (!data.retroBackV1) { for (const k of Object.keys(data.removed || {})) if (/^rom:[a-z]:\\retro project\\/i.test(k)) delete data.removed[k]; data.retroBackV1 = true; save(); }
   if (inElectron && !data.gamesFixV1) setTimeout(gamesFix, 15000);
   if (!data.artV12) { (page('games')?.items || []).forEach((i) => { if (!i.rom && /^https?:/.test(i.image || '') && !/steamstatic|steampowered|akamaihd|wikimedia|wikipedia|epicgames|unrealengine|libretro|githubusercontent/.test(i.image)) { i.image = ''; delete i.artTried2; } }); data.artV12 = true; save(); }
   if (!data.appsV3) { const ap = page('apps'); if (ap) { ap.items = ap.items.filter((i) => !/reset|skinned|updater|safe mode|for business/i.test(i.name)); ap.items.forEach((i) => { if (i.image && !i.noArt) i.image = ''; if (/\.lnk$/i.test(i.target || '')) delete i.icon; }); } data.appsV3 = true; save(); setTimeout(async () => { for (const i of page('apps')?.items || []) if (!i.icon && !/^shell:/i.test(i.target)) { try { i.icon = await pv.fileIcon(i.target); } catch {} } save(); if (currentPageId === 'apps') renderPage(); }, 5000); }

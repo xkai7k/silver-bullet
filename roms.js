@@ -1,6 +1,7 @@
 // Console games without opening an emulator: a game file lands in Downloads (or the Games folder),
 // Preview works out which console it's for, files it, and starts the right emulator straight into it.
 const fs = require('fs');
+const crypto = require('crypto');
 const path = require('path');
 
 const ROM_EXT = /\.(sg|ngp|ngc|ws|wsc|a78|lnx|j64|jag|sgx|nes|fds|unf|sfc|smc|gb|gbc|gba|n64|z64|v64|nds|3ds|cci|cxi|md|gen|smd|sms|gg|32x|pce|a26|cso|pbp|rvz|wbfs|gcz|wia|gcm|ciso|wua|wud|wux|gdi|cdi|xex|iso|cue|chd|m3u|nsp|xci|nsz|xcz)$/i;
@@ -42,6 +43,7 @@ const CONSOLES = {
   dc: { label: 'دريم كاست', dir: 'Dreamcast', thumbs: 'Sega - Dreamcast', emu: 'flycast', args: ['{rom}'] },
   xbox: { label: 'إكس بوكس', dir: 'Xbox', thumbs: 'Microsoft - Xbox', emu: 'xemu', args: ['-full-screen', '-dvd_path', '{rom}'] },
   switch: { label: 'نينتندو سويتش', dir: 'Switch', thumbs: '', emu: 'ryujinx', args: ['--fullscreen', '{rom}'], keys: true },
+  ps3: { label: 'بلايستيشن 3', dir: 'PS3', thumbs: 'Sony - PlayStation 3', emu: 'rpcs3', args: ['--no-gui', '{rom}'] },
   x360: { label: 'إكس بوكس 360', dir: 'Xbox 360', thumbs: 'Microsoft - Xbox 360', emu: 'xenia', args: ['{rom}', '--fullscreen=true'] },
 };
 const BY_EXT = {
@@ -113,6 +115,7 @@ function notMegaDrive(file) {
 }
 function classify(file) {
   const ext = path.extname(file).slice(1).toLowerCase();
+  if (/[\\/]PS3_GAME[\\/]USRDIR[\\/]EBOOT\.BIN$/i.test(file)) return 'ps3'; // a PS3 game folder: RPCS3 starts it from its EBOOT.BIN
   if (ext === 'md' && notMegaDrive(file)) return null; // README.md / notes, not a Mega Drive game
   if (BY_EXT[ext]) return BY_EXT[ext];
   if (ext === 'pbp') { const b = (() => { try { const fd = fs.openSync(file, 'r'); const x = readAt(fd, 0, 1 << 20).toString('latin1'); fs.closeSync(fd); return x; } catch { return ''; } })(); return b.includes('PSISOIMG') || b.includes('PSTITLEIMG') ? 'ps1' : 'psp'; }
@@ -131,6 +134,21 @@ function classify(file) {
   return null;
 }
 // Which file in a folder is "the game" (a .cue rather than its .bin tracks, the first disc of an .m3u...)
+// A PS3 game's name lives in its PARAM.SFO
+function sfoTitle(file) {
+  try {
+    const b = fs.readFileSync(file);
+    if (b.readUInt32LE(0) !== 0x46535000) return null;
+    const keys = b.readUInt32LE(8), vals = b.readUInt32LE(12), n = b.readUInt32LE(16);
+    for (let i = 0; i < n; i++) {
+      const e = 20 + i * 16;
+      const kOff = b.readUInt16LE(e), len = b.readUInt32LE(e + 4), vOff = b.readUInt32LE(e + 12);
+      const kEnd = b.indexOf(0, keys + kOff);
+      if (b.toString('utf8', keys + kOff, kEnd) === 'TITLE') return b.toString('utf8', vals + vOff, vals + vOff + len).replace(/\0[\s\S]*$/, '').replace(/[™®]/g, '').replace(/\s*[\r\n]+\s*/g, ' ').trim();
+    }
+  } catch {}
+  return null;
+}
 function mainFiles(list) {
   const lower = new Set(list.map((f) => f.toLowerCase()));
   return list.filter((f) => {
@@ -757,12 +775,84 @@ function setupRoms(ctx) {
   // ---------- Importing: Downloads + the Games folder ----------
   const seen = new Map(); // file -> last size (to wait until a download finishes)
   const busy = new Set();
+  // A Switch game named only with numbers (Retro Project): its title id from inside the file, then its name from nlib.cc.
+  // NSP: the ticket's name is the title id. XCI: the game's main NCA header, decrypted with header_key from prod.keys.
+  const swNames = (() => { try { return JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'switch-names.json'), 'utf8')); } catch { return {}; } })();
+  const swAsked = new Set();
+  // AES-128-XTS by hand (Electron's crypto has no XTS): AES-ECB per 16-byte block, the tweak doubled in GF(2^128) each block
+  function xtsDecrypt(key, iv, data) {
+    const ecb = (k, enc) => { const c = (enc ? crypto.createCipheriv : crypto.createDecipheriv)('aes-128-ecb', k, null); c.setAutoPadding(false); return c; };
+    const t = Buffer.concat([ecb(key.subarray(16, 32), true).update(iv)]);
+    const out = Buffer.alloc(data.length), dk = key.subarray(0, 16);
+    for (let o = 0; o < data.length; o += 16) {
+      const blk = Buffer.alloc(16); for (let i = 0; i < 16; i++) blk[i] = data[o + i] ^ t[i];
+      const p = ecb(dk, false).update(blk);
+      for (let i = 0; i < 16; i++) out[o + i] = p[i] ^ t[i];
+      let carry = 0; for (let i = 0; i < 16; i++) { const nc = t[i] >> 7; t[i] = ((t[i] << 1) | carry) & 0xff; carry = nc; } if (carry) t[0] ^= 0x87;
+    }
+    return out;
+  }
+  function switchTitleId(file) {
+    let fd; try {
+      fd = fs.openSync(file, 'r');
+      const rd = (pos, len) => readAt(fd, pos, len);
+      const pfs = (base, entrySize) => { // PFS0 (NSP) or HFS0 (XCI partitions): list of { name, off, size } with absolute offsets
+        const h = rd(base, 16); const n = h.readUInt32LE(4), strSize = h.readUInt32LE(8);
+        const ents = rd(base + 16, n * entrySize), strs = rd(base + 16 + n * entrySize, strSize), data = base + 16 + n * entrySize + strSize;
+        const out = [];
+        for (let i = 0; i < n; i++) { const e = i * entrySize; const nameOff = ents.readUInt32LE(e + 16); out.push({ name: strs.toString('utf8', nameOff, strs.indexOf(0, nameOff)), off: data + Number(ents.readBigUInt64LE(e)), size: Number(ents.readBigUInt64LE(e + 8)) }); }
+        return out;
+      };
+      let ncas = [];
+      if (rd(0, 4).toString('latin1') === 'PFS0') {
+        const list = pfs(0, 24);
+        const tik = list.find((x) => /^[0-9a-f]{32}\.tik$/i.test(x.name));
+        if (tik) return tik.name.slice(0, 16).toUpperCase();
+        ncas = list.filter((x) => /\.nca$/i.test(x.name));
+      } else if (rd(0x100, 4).toString('latin1') === 'HEAD') {
+        const root = Number(rd(0x130, 8).readBigUInt64LE(0));
+        const secure = pfs(root, 0x40).find((x) => x.name === 'secure');
+        if (secure) ncas = pfs(secure.off, 0x40).filter((x) => /\.nca$/i.test(x.name));
+      }
+      const big = ncas.sort((a, b) => b.size - a.size)[0];
+      if (!big) return null;
+      const keysTxt = [path.join(RYU, 'system', 'prod.keys')].map((f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return ''; } }).join('\n');
+      const hk = /^\s*header_key\s*=\s*([0-9a-f]{64})/im.exec(keysTxt)?.[1];
+      if (!hk) return null;
+      const enc = rd(big.off, 0x400), key = Buffer.from(hk, 'hex'), dec = Buffer.alloc(0x400);
+      for (let sec = 0; sec < 2; sec++) { // AES-XTS, Nintendo's tweak is the sector number big-endian
+        const iv = Buffer.alloc(16); iv.writeBigUInt64BE(BigInt(sec), 8);
+        xtsDecrypt(key, iv, enc.subarray(sec * 0x200, sec * 0x200 + 0x200)).copy(dec, sec * 0x200);
+      }
+      if (!/^NCA[0-3]$/.test(dec.toString('latin1', 0x200, 0x204))) return null;
+      return dec.readBigUInt64LE(0x210).toString(16).padStart(16, '0').toUpperCase();
+    } catch (e) { log('switch title id failed', path.basename(file), e.message); return null; } finally { if (fd !== undefined) try { fs.closeSync(fd); } catch {} }
+  }
+  function switchName(file) {
+    let tid = switchTitleId(file);
+    if (!tid) return null;
+    tid = tid.replace(/[0-9A-F]{3}$/, (x) => (parseInt(x, 16) & 0x000).toString(16).padStart(3, '0')).toUpperCase(); // an update / DLC id → its game
+    if (swNames[tid]) return swNames[tid];
+    if (!swAsked.has(tid)) {
+      swAsked.add(tid);
+      net.fetch(`https://api.nlib.cc/nx/${tid}`, { signal: AbortSignal.timeout(15000) }).then((r) => r.json()).then((j) => {
+        if (!j?.name) return;
+        swNames[tid] = String(j.name).replace(/[™®©]/g, '').trim();
+        try { fs.writeFileSync(path.join(app.getPath('userData'), 'switch-names.json'), JSON.stringify(swNames)); } catch {}
+        log('switch name', path.basename(file), tid, swNames[tid]);
+        send('rom:renamed', { file, name: swNames[tid] });
+      }).catch((e) => log('switch name lookup failed', tid, e.message));
+    }
+    return null;
+  }
   function report(file) {
     const con = classify(file);
     if (!con || !CONSOLES[con]) return null;
     const c = CONSOLES[con];
     let raw = path.basename(file).replace(/\.[^.]+$/, '');
     if (/^[\d\s._-]+$/.test(raw)) raw = discTitle(file, con) || raw; // "02602.iso" → the game's real name from the disc itself
+    if (con === 'switch' && /^[\d\s._-]+$/.test(raw)) raw = switchName(file) || raw; // "02669.xci" → its name from the title id inside
+    if (con === 'ps3') raw = sfoTitle(path.resolve(file, '..', '..', 'PARAM.SFO')) || path.basename(path.resolve(file, '..', '..', '..')); // its name from PARAM.SFO
     return { file, console: con, label: c.label, thumbs: c.thumbs, raw };
   }
   // A disc named only with numbers (packs like Retro Project do that): read its serial (SLUS-20946…) and look it up
@@ -771,20 +861,25 @@ function setupRoms(ctx) {
   function discSerial(file) {
     let fd; try {
       fd = fs.openSync(file, 'r');
-      const pvd = readAt(fd, 16 * 2048, 2048);
-      if (pvd.toString('latin1', 1, 6) !== 'CD001') return null;
-      const lba = pvd.readUInt32LE(156 + 2), len = pvd.readUInt32LE(156 + 10);
-      const dir = readAt(fd, lba * 2048, Math.min(len, 65536));
-      for (let o = 0; o < dir.length;) {
-        const rl = dir[o]; if (!rl) { o = (Math.floor(o / 2048) + 1) * 2048; continue; }
-        const nl = dir[o + 32], name = dir.toString('latin1', o + 33, o + 33 + nl);
-        if (/^SYSTEM\.CNF/i.test(name)) {
-          const at = dir.readUInt32LE(o + 2), sz = dir.readUInt32LE(o + 10);
-          const txt = readAt(fd, at * 2048, Math.min(sz, 4096)).toString('latin1');
-          const m = /(?:BOOT2?)\s*=\s*cdrom0?:\\?([A-Z]{4})[_-](\d{3})\.(\d{2})/i.exec(txt);
-          return m ? `${m[1].toUpperCase()}-${m[2]}${m[3]}` : null;
+      // plain 2048-byte sectors (most .iso), or raw 2352-byte CD sectors (data 24 bytes in for mode 2, 16 for mode 1)
+      for (const [ss, off] of [[2048, 0], [2352, 24], [2352, 16]]) {
+        const sec = (n, len) => { if (ss === 2048) return readAt(fd, n * 2048, len); const parts = []; for (let i = 0; i * 2048 < len; i++) parts.push(readAt(fd, (n + i) * ss + off, 2048)); return Buffer.concat(parts).subarray(0, len); };
+        const pvd = sec(16, 2048);
+        if (pvd.toString('latin1', 1, 6) !== 'CD001') continue;
+        const lba = pvd.readUInt32LE(156 + 2), len = pvd.readUInt32LE(156 + 10);
+        const dir = sec(lba, Math.min(len, 65536));
+        for (let o = 0; o < dir.length;) {
+          const rl = dir[o]; if (!rl) { o = (Math.floor(o / 2048) + 1) * 2048; continue; }
+          const nl = dir[o + 32], name = dir.toString('latin1', o + 33, o + 33 + nl);
+          if (/^SYSTEM\.CNF/i.test(name)) {
+            const at = dir.readUInt32LE(o + 2), sz = dir.readUInt32LE(o + 10);
+            const txt = sec(at, Math.min(sz, 4096)).toString('latin1');
+            const m = /(?:BOOT2?)\s*=\s*cdrom0?:\\?([A-Z]{4})[_-](\d{3})\.(\d{2})/i.exec(txt);
+            return m ? `${m[1].toUpperCase()}-${m[2]}${m[3]}` : null;
+          }
+          o += rl;
         }
-        o += rl;
+        return null;
       }
     } catch {} finally { if (fd !== undefined) try { fs.closeSync(fd); } catch {} }
     return null;
@@ -933,10 +1028,33 @@ function setupRoms(ctx) {
   // ---------- Retro Project: games downloaded there show up here too, right where they are (nothing is copied) ----------
   const RETRO_ROOTS = ['C:\\Retro Project', 'D:\\Retro Project'].filter((d) => fs.existsSync(d));
   const RETRO_SKIP = /^(Playnite|Retro Books|PC Game|Downloadable-Content|_.*)$/i;
+  // Retro Project hides the games it downloads by renaming them: "02669.xci" → "02669.rpsaxci", "EBOOT.BIN" → "EBOOT.rpsaBIN",
+  // and a PS3 game's data files too. Each one gets its real name back as a link to the same file (no extra space), so the
+  // game shows up and its emulator finds everything it needs.
+  function retroUnhideTree(dir, maxDepth) {
+    let n = 0, seen = 0;
+    (function walk(d, depth) {
+      let xs = []; try { xs = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
+      for (const x of xs) {
+        if (++seen > 80000) return;
+        const f = path.join(d, x.name);
+        if (x.isDirectory()) { if (depth < maxDepth) walk(f, depth + 1); continue; }
+        const r = /\.rpsa([a-z0-9]{1,6})$/i.exec(x.name);
+        if (!r) continue;
+        const orig = f.slice(0, -r[0].length) + '.' + r[1];
+        if (fs.existsSync(orig)) continue;
+        try { fs.linkSync(f, orig); n++; } catch { try { if (fs.statSync(f).size < 3e8) { fs.copyFileSync(f, orig); n++; } } catch (e) { log('retro: could not give back', orig, e.message); } }
+      }
+    })(dir, 0);
+    return n;
+  }
   function retroFiles() {
     const all = [];
     for (const root of RETRO_ROOTS) {
       let ents = []; try { ents = fs.readdirSync(root, { withFileTypes: true }); } catch { continue; }
+      let shown = 0;
+      for (const e of ents) if (e.isDirectory() && !RETRO_SKIP.test(e.name)) shown += retroUnhideTree(path.join(root, e.name), 8);
+      if (shown) log('retro: gave back', shown, 'hidden console game files');
       for (const e of ents) {
         if (!e.isDirectory() || RETRO_SKIP.test(e.name)) continue;
         (function walk(dd, depth) {
@@ -951,6 +1069,9 @@ function setupRoms(ctx) {
     try {
       fs.watch(root, { recursive: true }, (_ev, name) => {
         if (!name || RETRO_SKIP.test(String(name).split(/[\\/]/)[0])) return;
+        const rp = /\.rpsa([a-z0-9]{1,6})$/i.exec(String(name));
+        if (rp) { const f = path.join(root, name), orig = f.slice(0, -rp[0].length) + '.' + rp[1]; // a game Retro just finished downloading
+          setTimeout(() => { if (fs.existsSync(f) && !fs.existsSync(orig)) { try { fs.linkSync(f, orig); } catch {} } if (fs.existsSync(orig) && ROM_EXT.test(orig)) settle(orig, false); }, 5000); return; }
         if (ROM_EXT.test(name) || ARCHIVE.test(name)) settle(path.join(root, name), false);
       });
       log('watching Retro Project', root);
