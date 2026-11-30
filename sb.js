@@ -64,9 +64,11 @@
   if (!window.api) setTimeout(enter, 300);
 
   // ---------- Pinned: three quick slots at the top ----------
+  const PIN_SLOTS = 7;
   const pinsEl = document.getElementById('pins');
   SB.drawPins = () => {
-    data.pins ||= [null, null, null];
+    data.pins ||= [];
+    while (data.pins.length < PIN_SLOTS) data.pins.push(null); // 7 quick slots at the top
     pinsEl.innerHTML = data.pins.map((id, n) => {
       const it = id && findItem(id)?.item;
       return it ? `<button class="pin" data-n="${n}" title="${esc(it.name)}">${it.image ? `<img src="${esc(toImageUrl(it.image))}" alt="">` : it.icon ? `<img class="ico" src="${esc(it.icon)}" alt="">` : `<span>${esc(it.name[0])}</span>`}</button>`
@@ -82,7 +84,7 @@
     });
   };
   SB.pin = (id, slot) => {
-    data.pins ||= [null, null, null];
+    data.pins ||= []; while (data.pins.length < PIN_SLOTS) data.pins.push(null);
     const at = data.pins.indexOf(id); if (at >= 0) data.pins[at] = null;
     if (slot === undefined) { slot = data.pins.indexOf(null); if (slot < 0) slot = 0; }
     data.pins[slot] = id; save(); SB.drawPins();

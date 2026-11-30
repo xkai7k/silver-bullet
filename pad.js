@@ -27,7 +27,7 @@
     : /controller|gamepad|xbox|dualsense|dualshock|wireless controller|ds4/i.test(n) ? '🎮'
     : /mouse|ماوس|mx /i.test(n) ? '🖱' : /keyboard|كيبورد/i.test(n) ? '⌨' : '🔋';
   function drawChips() {
-    const all = [...btList.map((d) => ({ name: d.name, pct: d.battery, approx: d.approx, wired: d.wired })), ...(padBattery ? [padBattery] : [])];
+    const all = [...btList.map((d) => ({ name: d.name, pct: d.battery, approx: d.approx, wired: d.wired, charging: d.charging })), ...(padBattery ? [padBattery] : [])];
     // wireless things that don't tell their battery still show up (just the icon; hover for the name)
     const flat = (x) => String(x).toLowerCase().replace(/[^a-z0-9]/g, '');
     const pads = [...(navigator.getGamepads?.() || [])].filter(Boolean).map((g) => ({ name: g.id.replace(/\s*\(.*$/, ''), kind: 'pad' }));
@@ -70,7 +70,7 @@
     if (!refreshBattery.asked) { refreshBattery.asked = true; pv.log('battery: asking'); }
     try { btList = await pv.btBattery(); if (!Array.isArray(btList)) btList = []; } catch (e) { btList = []; pv.log('battery error ' + e.message); }
     drawChips();
-    lowBatteryCheck([...btList.map((d) => ({ name: d.name, pct: d.battery })), ...(padBattery ? [padBattery] : [])]);
+    lowBatteryCheck([...btList.map((d) => ({ name: d.name, pct: d.battery, charging: d.charging, wired: d.wired })), ...(padBattery ? [padBattery] : [])]);
     if (!refreshBattery.logged) { refreshBattery.logged = true; pv.log(`battery: ${JSON.stringify(btList)}`); }
   }
 

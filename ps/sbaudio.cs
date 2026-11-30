@@ -3,7 +3,7 @@
 //   vol KEY 0..1       set an app's volume (KEY = its program path, lower case; every window of that program follows)
 //   mute KEY 0|1       mute / unmute an app
 //   mvol 0..1          the main volume;  mmute 0|1  mute everything
-//   mic t|0|1          the microphone: toggle / unmute / mute (answers whether it's muted now)
+//   mic t|0|1          the microphone: toggle / unmute / mute (answers whether it's muted now);  micvol 0..1  its level
 // It only talks to Windows' own volume controls (the same ones as the Volume Mixer), and quits when Silver Bullet closes.
 using System;
 using System.Collections.Generic;
@@ -23,6 +23,15 @@ interface IMMDeviceEnumerator {
 [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 interface IMMDevice {
   [PreserveSig] int Activate(ref Guid iid, int clsCtx, IntPtr activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object iface);
+  [PreserveSig] int OpenPropertyStore(int access, out IPropertyStore store);
+}
+[StructLayout(LayoutKind.Sequential)] struct PROPERTYKEY { public Guid fmtid; public int pid; }
+[StructLayout(LayoutKind.Explicit, Size = 24)] struct PROPVARIANT { [FieldOffset(0)] public ushort vt; [FieldOffset(8)] public IntPtr p; }
+[ComImport, Guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IPropertyStore {
+  [PreserveSig] int GetCount(out int n);
+  [PreserveSig] int GetAt(int i, out PROPERTYKEY k);
+  [PreserveSig] int GetValue(ref PROPERTYKEY k, out PROPVARIANT v);
 }
 [ComImport, Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 interface IAudioSessionManager2 {
@@ -143,13 +152,30 @@ class SbAudio {
   }
   static string F(float f) { return Math.Round(f, 3).ToString(CultureInfo.InvariantCulture); }
 
+  // the device's name as Windows shows it ("Speakers (G435)", "Microphone (USB)"…)
+  static string DevName(IMMDevice d) {
+    try {
+      IPropertyStore ps; if (d.OpenPropertyStore(0, out ps) != 0 || ps == null) return "";
+      var k = new PROPERTYKEY { fmtid = new Guid("a45c254e-df1c-4efd-8020-67d146a850e0"), pid = 14 };
+      PROPVARIANT v; if (ps.GetValue(ref k, out v) != 0) return "";
+      return v.vt == 31 && v.p != IntPtr.Zero ? Marshal.PtrToStringUni(v.p) : "";
+    } catch { return ""; }
+  }
+  static string MicJson() {
+    var dev = Endpoint(1, 0); if (dev == null) return "null";
+    var ep = Act<IAudioEndpointVolume>(dev, IID_EpVol); var mm = Act<IAudioMeterInformation>(dev, IID_Meter);
+    float v = 0, pk = 0; bool m = false;
+    if (ep != null) { ep.GetMasterVolumeLevelScalar(out v); ep.GetMute(out m); }
+    if (mm != null) mm.GetPeakValue(out pk);
+    return "{\"name\":" + J(DevName(dev)) + ",\"vol\":" + F(v) + ",\"mute\":" + (m ? "true" : "false") + ",\"peak\":" + F(pk) + "}";
+  }
   static string List() {
     var dev = Speakers(); if (dev == null) return "{\"ok\":false}";
     var ep = Act<IAudioEndpointVolume>(dev, IID_EpVol); var mm = Act<IAudioMeterInformation>(dev, IID_Meter);
     float mv = 0, mp = 0; bool mmute = false;
     if (ep != null) { ep.GetMasterVolumeLevelScalar(out mv); ep.GetMute(out mmute); }
     if (mm != null) mm.GetPeakValue(out mp);
-    var b = new StringBuilder("{\"ok\":true,\"master\":{\"vol\":" + F(mv) + ",\"mute\":" + (mmute ? "true" : "false") + ",\"peak\":" + F(mp) + "},\"apps\":[");
+    var b = new StringBuilder("{\"ok\":true,\"mic\":" + MicJson() + ",\"master\":{\"dev\":" + J(DevName(dev)) + ",\"vol\":" + F(mv) + ",\"mute\":" + (mmute ? "true" : "false") + ",\"peak\":" + F(mp) + "},\"apps\":[");
     bool first = true;
     foreach (var a in Apps(dev)) {
       if (!first) b.Append(','); first = false;
@@ -179,6 +205,10 @@ class SbAudio {
           var dev = Speakers(); var ep = dev == null ? null : Act<IAudioEndpointVolume>(dev, IID_EpVol);
           if (ep == null) outp = "{\"ok\":false}";
           else { if (cmd == "mvol") ep.SetMasterVolumeLevelScalar(Clamp(rest), ref ctx); else ep.SetMute(rest.Trim() == "1", ref ctx); outp = "{\"ok\":true}"; }
+        }
+        else if (cmd == "micvol") {
+          var dev = Endpoint(1, 0); var ep = dev == null ? null : Act<IAudioEndpointVolume>(dev, IID_EpVol);
+          if (ep == null) outp = "{\"ok\":false}"; else { ep.SetMasterVolumeLevelScalar(Clamp(rest), ref ctx); outp = "{\"ok\":true}"; }
         }
         else if (cmd == "mic") {
           var dev = Endpoint(1, 0); var ep = dev == null ? null : Act<IAudioEndpointVolume>(dev, IID_EpVol);

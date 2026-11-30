@@ -1322,7 +1322,9 @@ img.pg-ico { object-fit: cover; border-radius: 22%; }
 .burger i { display: block; width: 18px; height: 2.5px; border-radius: 2px; background: currentColor; }
 @media (max-width: 1250px) { .menu-btn > span:last-child, #rateBtn { font-size: 0; } #rateBtn::first-letter { font-size: 18px; } .mood span, .mood-lbl { display: none; } }
 /* pinned slots */
-#pins { display: flex; gap: 8px; margin-inline-start: 10px; }
+#pins { display: flex; gap: 6px; margin-inline-start: 10px; }
+.tile .pin-badge { position: absolute; top: 8px; inset-inline-start: 8px; z-index: 3; font-size: 15px; background: #000a; border-radius: 9px; padding: 3px 5px; line-height: 1; box-shadow: 0 2px 8px #0008; pointer-events: none; }
+#pins .pin { width: 44px; height: 44px; border-radius: 12px; } /* 7 slots fit the top bar */
 .pin { width: 50px; height: 50px; border-radius: 14px; border: 1px solid var(--border); background: var(--card); backdrop-filter: var(--blur); padding: 0; overflow: hidden; cursor: pointer; display: grid; place-items: center; font-weight: 800; color: var(--text); box-shadow: var(--shadow); transition: transform .15s, box-shadow .15s; }
 .pin img { width: 100%; height: 100%; object-fit: cover; }
 .pin img.ico { width: 62%; height: 62%; object-fit: contain; }
@@ -1677,7 +1679,8 @@ body[data-theme="pirate"]:not(.home) #view { background: linear-gradient(180deg,
   #spotifyBar { max-width: 240px; }
 }
 @media (max-width: 1320px) {
-  #moodBar, #battery { display: none !important; }
+  #moodBar { display: none !important; } /* the battery stays: it's what tells you to charge */
+  #battery .bchip { padding-inline: 6px; font-size: 12px; }
   #rateBtn { font-size: 0; width: 46px; padding: 0; } #rateBtn::before { content: '⭐'; font-size: 20px; }
 }
 @media (max-width: 1150px) {

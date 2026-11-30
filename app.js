@@ -556,7 +556,7 @@ function tileHtml(i, p = page()) {
   const a = game ? avgRating(i) : null, m = playMinutes(i);
   return `
     <div class="tile ${selection.has(i.id) ? 'picked' : ''} ${isNewItem(i) ? 'is-new' : ''} ${(data.missing || []).includes(i.id) ? 'missing' : ''}" tabindex="0" data-item="${i.id}" draggable="true">
-      ${coverHtml(i)}${isNewItem(i) ? '<span class="new-badge">جديد</span>' : ''}${(data.missing || []).includes(i.id) ? '<span class="miss-badge" title="ملفه انحذف أو انتقل">⚠ مو موجود</span>' : ''}
+      ${coverHtml(i)}${i.pinTop ? '<span class="pin-badge" title="مثبّتة أول القائمة">📍</span>' : ''}${isNewItem(i) ? '<span class="new-badge">جديد</span>' : ''}${(data.missing || []).includes(i.id) ? '<span class="miss-badge" title="ملفه انحذف أو انتقل">⚠ مو موجود</span>' : ''}
       ${a !== null ? `<div class="badge">★ ${a.toFixed(1)}</div>` : ''}
       ${game ? `<button class="rate-btn" data-rate="${i.id}" title="تقييم">★</button>` : ''}
       <div class="label">${esc(i.name)}</div>
@@ -598,6 +598,8 @@ function renderPage() {
   } else {
     let items = currentFilter === 'all' ? p.items : p.items.filter((i) => (i.categories || []).includes(currentFilter) || (i.genres || []).includes(currentFilter));
     if (['games', 'apps', 'emu', 'mods'].includes(p.type)) items = [...items].sort((a, b) => (b.emuId ? 1 : 0) - (a.emuId ? 1 : 0) || String(a.name).localeCompare(String(b.name), 'ar', { numeric: true, sensitivity: 'base' }));
+    // 📍 pinned ones first, in the order you pinned them
+    items = [...items.filter((i) => i.pinTop).sort((a, b) => a.pinTop - b.pinTop), ...items.filter((i) => !i.pinTop)];
     let body;
     if (p.type === 'emu' && currentFilter === 'all' && items.length) {
       const groups = new Map();
@@ -606,10 +608,12 @@ function renderPage() {
         <div class="group-title">${esc(g)} <small>${list.length}</small></div>
         <div class="tiles ${g === 'المحاكيات' || list.every((i) => i.emuId) ? 'square' : 'portrait'}">${list.map((i) => tileHtml(i, p)).join('')}</div>`).join('') + `<div class="tiles portrait" style="margin-top:22px">${addTile}</div>`;
     } else if (p.type === 'games' && currentFilter === 'all') {
-      const stores = items.filter((i) => i.store);
-      const inst = items.filter((i) => !i.owned && !i.store), instNames = new Set(inst.map((i) => gameKey(i.name)));
-      const owned = items.filter((i) => i.owned && !instNames.has(gameKey(i.name)));
-      body = (stores.length ? `<div class="group-title">🛒 المتاجر <small>${stores.length}</small></div>
+      const pinned = items.filter((i) => i.pinTop);
+      const stores = items.filter((i) => i.store && !i.pinTop);
+      const inst = items.filter((i) => !i.owned && !i.store && !i.pinTop), instNames = new Set(inst.map((i) => gameKey(i.name)));
+      const owned = items.filter((i) => i.owned && !i.pinTop && !instNames.has(gameKey(i.name)));
+      body = (pinned.length ? `<div class="group-title">📍 المثبّتة <small>${pinned.length}</small></div>
+        <div class="tiles portrait">${pinned.map((i) => tileHtml(i, p)).join('')}</div>` : '') + (stores.length ? `<div class="group-title">🛒 المتاجر <small>${stores.length}</small></div>
         <div class="tiles square stores-row">${stores.map((i) => tileHtml(i, p)).join('')}</div>` : '') + `<div class="group-title">🎮 مثبتة على جهازك <small>${inst.length}</small></div>
         <div class="tiles portrait">${inst.map((i) => tileHtml(i, p)).join('')}${addTile}</div>
         <div class="group-title">📚 مكتبتي <small>ألعاب عندي بس مو مثبتة • ${owned.length}</small><button class="btn ghost sm" id="ownedSync" title="يقرأ مكتبة ستيم وإيبك من جهازك">⟳ جيب ألعابي من ستيم وإيبك</button></div>
@@ -675,6 +679,7 @@ function renderPage() {
       ...(isGameItem(item, p) ? [{ label: '★ تقييم', run: () => openRater(item.id) }] : []),
       { label: 'تعديل', run: () => openEditor(item.id) },
       ...(p.id === 'watch' || p.type === 'watch' ? [{ label: item.fav ? '☆ شيله من المفضلة' : '⭐ أضفه للمفضلة', run: () => { item.fav = !item.fav; save(); renderPage(); pushRemote(); } }] : []),
+      { label: item.pinTop ? '📍 شيلها من أول القائمة' : '📍 ثبّتها أول القائمة', run: () => { if (item.pinTop) delete item.pinTop; else item.pinTop = Date.now(); save(); renderPage(); pushRemote(); toast(item.pinTop ? `📍 ${item.name} صارت أول القائمة` : 'رجعت لمكانها'); } },
       { label: '📌 ثبّت فوق (دخول سريع)', run: () => window.SB?.pin(item.id) },
       ...((data.moods || []).length ? [{ label: '✨ أضفه لمود…', run: () => setTimeout(() => showCtx(e, data.moods.map((m) => ({ label: `${m.emoji || ''} ${m.name}${m.items.includes(item.id) ? ' ✓' : ''}`, run: () => { m.items = m.items.includes(item.id) ? m.items.filter((x) => x !== item.id) : [...m.items, item.id]; save(); toast(m.items.includes(item.id) ? `انضاف لمود ${m.name}` : `انشال من مود ${m.name}`); } }))), 0) }] : []),
       { label: '🖼 غيّر الصورة (من جهازك)', run: async () => { const f = await pv.pickFile('image'); if (f) { item.image = f; delete item.noArt; delete item.hero; save(); renderPage(); toast('تم'); } } },
@@ -1843,10 +1848,24 @@ let dragDepth = 0;
 let innerDrag = false;
 document.addEventListener('dragstart', () => { innerDrag = true; }, true);
 document.addEventListener('dragend', () => { innerDrag = false; }, true);
-const hasFiles = (e) => { const t = [...(e.dataTransfer?.types || [])]; return !innerDrag && t.includes('Files') && !t.includes('text/sb-item') && !t.includes('text/sb-tier'); };
+const hasFiles = (e) => { const t = [...(e.dataTransfer?.types || [])]; return !innerDrag && (t.includes('Files') || t.includes('text/uri-list')) && !t.includes('text/sb-item') && !t.includes('text/sb-tier'); }; // files, or a link dragged from a browser
 // Where a dropped file goes: the page you're on; from the home screen, a best guess (game / emulator / program)
-function dropTarget(path) {
+const WATCH_RE = /(youtube\.com|youtu\.be|netflix|disneyplus|shahid|primevideo|osnplus|crunchyroll|twitch\.tv|anime|hulu|hbomax|max\.com|tod\.tv|starz|appletv|kick\.com|vimeo|dailymotion|movie|series|watch)/i;
+const MUSIC_RE = /(spotify|anghami|soundcloud|music\.apple|deezer|tidal|music\.youtube)/i;
+// websites you drop: watching → مشاهدة, music → its page, game launchers → الألعاب, the rest → مواقع (made the first time)
+function siteTarget(u) {
+  if (/^(steam:\/\/(rungameid|run)|com\.epicgames\.launcher:\/\/apps|uplay:|origin2?:|battlenet:)/i.test(u) && page('games')) return page('games');
+  if (WATCH_RE.test(u) && page('watch')) return page('watch');
+  if (MUSIC_RE.test(u) && page('music')) return page('music');
+  let sites = data.pages.find((x) => x.id === 'sites');
+  if (!sites) { sites = { id: 'sites', name: 'مواقع', icon: '🌐', items: [] }; const ai = data.pages.findIndex((x) => x.id === 'apps'); data.pages.splice(ai >= 0 ? ai + 1 : data.pages.length, 0, sites); }
+  return sites;
+}
+function dropTarget(path, sn) {
   const cur = currentPageId ? page() : null;
+  if (cur && cur.items && !['games', 'emu'].includes(cur.type)) return cur; // dropped inside a page of yours: it goes there
+  if (sn?.kind === 'url') return siteTarget(sn.url);
+  if (sn?.game && page('games')) return page('games');
   if (cur && cur.items) return cur;
   const p = String(path || '').toLowerCase();
   const emuNames = /(retroarch|duckstation|pcsx2|rpcs3|shadps4|ppsspp|vita3k|dolphin|cemu|gopher64|snes9x|mesen|mgba|melonds|azahar|citra|lime3ds|flycast|xemu|xenia|ryujinx|yuzu|eden|citron|sudachi|suyu|torzu)/;
@@ -1931,36 +1950,72 @@ window.addEventListener('drop', async (e) => {
     modsDrop(modFiles.length > 1 && modFiles.every((x) => x.startsWith(modFiles[0].replace(/[\\/][^\\/]+$/, ''))) ? [modFiles.find((x) => /\.exe$/i.test(x)) || modFiles[0].replace(/[\\/][^\\/]+$/, '')] : modFiles);
     return;
   }
-  let target = null;
-  let n = 0, busyN = 0, dupN = 0; // added now / downloading or being prepared / already there
-  for (const f of e.dataTransfer.files) {
-    const p = pv.pathForFile(f);
-    if (!p) continue;
-    const info = await pv.fileInfo(p);
-    if (!info.exists) continue;
-    if (!(await safeFile(p))) { toast('ما أضفته 👍'); continue; }
-    if (/\.torrent$/i.test(p) && currentPageId === 'games' && gamesTab === 'tor') { await addToTorLib(p); continue; }
-    if (/\.torrent$/i.test(p)) { addToTorLib(p, true);
-      const r = await pv.torAdd(p); toast(r.ok ? '🔎 جاري البحث عن مصادر… تشوف التقدم تحت يسار' : `ما قدرت: ${r.error}`); busyN++; continue; }
-    const rom = await pv.romImport(p);
-    if (rom?.pending) { toast(`⏳ جاري تجهيز ${rom.name}… تنضاف للألعاب لحالها لما تخلص`); busyN++; continue; }
-    if (rom) { if (addRomGame(rom, true)) n++; else { dupN++; toast(`${cleanRomName(rom.raw || '')} موجودة من قبل في مكتبتك`); } continue; }
-    const dup = data.pages.find((pg) => pg.items.some((i) => String(i.target).toLowerCase() === p.toLowerCase()));
-    pv.log(`drop: ${p} -> ${dropTarget(p)?.id}${dup ? ' (already in ' + dup.id + ')' : ''}`);
-    if (dup) { toast(`${info.name} موجود من قبل في ${dup.name}`); dupN++; continue; }
-    if (data.removed) delete data.removed['t:' + p.toLowerCase()];
-    target = dropTarget(p);
-    const item = { id: uid(), name: info.name, target: p, image: '', categories: [], voice: '' };
-    item.icon = await pv.fileIcon(p);
-    target.items.push(item);
-    n++;
-    if (target.type === 'games' || target.type === 'emu') autoCoverFor(item, false);
+  let target = null, lastTarget = null;
+  let n = 0, busyN = 0, dupN = 0, why = ''; // added now / downloading or being prepared / already there / why the last one failed
+  const files = [...e.dataTransfer.files];
+  // a link dragged in from a browser (no file): add it as a website
+  if (!files.length) {
+    const raw = (e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain') || '').split(/\r?\n/).find((x) => x && !x.startsWith('#'));
+    const u = String(raw || '').trim();
+    if (!/^(https?|steam|com\.epicgames\.launcher|spotify):/i.test(u)) { pv.log('drop: no file or link'); return toast('ما عرفت وش هذا 🤔 اسحب ملف أو برنامج أو رابط موقع'); }
+    if (!(await safeLink(u))) return toast('ما أضفته 👍');
+    const html = e.dataTransfer.getData('text/html') || '';
+    const title = (/>([^<>]{2,80})<\/a>/i.exec(html)?.[1] || '').trim();
+    const r = await addDroppedLink(u, title);
+    if (r === 'dup') return;
+    save(); if (!currentPageId) goPage(r.id); else render();
+    return toast(`🌐 انضاف الموقع إلى ${r.name}`);
+  }
+  for (const f of files) {
+    let p = '';
+    try {
+      p = pv.pathForFile(f) || f.path || '';
+      if (!p) { why = 'ويندوز ما عطاني مكان الملف'; pv.log('drop: no path for ' + f.name); continue; }
+      const info = await pv.fileInfo(p);
+      if (!info.exists) { why = 'الملف مو موجود'; pv.log('drop: missing ' + p); continue; }
+      if (!(await safeFile(p))) { toast('ما أضفته 👍'); dupN++; continue; }
+      if (/\.torrent$/i.test(p) && currentPageId === 'games' && gamesTab === 'tor') { await addToTorLib(p); busyN++; continue; }
+      if (/\.torrent$/i.test(p)) { addToTorLib(p, true);
+        const r = await pv.torAdd(p); toast(r.ok ? '🔎 جاري البحث عن مصادر… تشوف التقدم تحت يسار' : `ما قدرت: ${r.error}`); busyN++; continue; }
+      const rom = await pv.romImport(p).catch((x) => { pv.log('drop: rom check failed ' + x.message); return null; });
+      if (rom?.pending) { toast(`⏳ جاري تجهيز ${rom.name}… تنضاف للألعاب لحالها لما تخلص`); busyN++; continue; }
+      if (rom) { if (addRomGame(rom, true)) { n++; lastTarget = page('games'); } else { dupN++; toast(`${cleanRomName(rom.raw || '')} موجودة من قبل في مكتبتك`); } continue; }
+      const sn = await pv.dropSniff?.(p).catch(() => null) || {};
+      if (sn.kind === 'url') { // an internet shortcut (.url) or a shortcut to a site / launcher
+        const r = await addDroppedLink(sn.url, info.name);
+        if (r === 'dup') { dupN++; continue; }
+        n++; lastTarget = r; continue;
+      }
+      const dup = data.pages.find((pg) => (pg.items || []).some((i) => String(i.target).toLowerCase() === p.toLowerCase()));
+      target = dropTarget(p, sn);
+      pv.log(`drop: ${p} (${sn.kind || '?'}${sn.game ? ', game' : ''}) -> ${target?.id}${dup ? ' (already in ' + dup.id + ')' : ''}`);
+      if (dup) { toast(`${info.name} موجود من قبل في ${dup.name}`); dupN++; continue; }
+      if (!target) { why = 'ما لقيت صفحة أحطه فيها'; continue; }
+      target.items ||= [];
+      if (data.removed) delete data.removed['t:' + p.toLowerCase()];
+      const item = { id: uid(), name: info.name, target: p, image: '', categories: [], voice: '' };
+      item.icon = await pv.fileIcon(p).catch(() => '');
+      target.items.push(item); lastTarget = target;
+      n++;
+      if (target.type === 'games' || target.type === 'emu') autoCoverFor(item, false);
+    } catch (x) { why = x.message; pv.log('drop failed: ' + (p || f.name) + ' ' + x.message); }
   }
   save();
-  if (!currentPageId && target) goPage(target.id); else render();
-  if (n) toast(target ? `انضاف ${n} إلى ${target.name}` : `انضاف ${n}`);
-  else if (!busyN && !dupN) toast('ما قدرت أضيف هذا الملف');
+  if (!currentPageId && lastTarget) goPage(lastTarget.id); else render();
+  if (n) toast(lastTarget ? `انضاف ${n} إلى ${lastTarget.name}` : `انضاف ${n}`);
+  else if (!busyN && !dupN) toast('ما قدرت أضيف هذا' + (why ? ': ' + why : ''));
 });
+// a website (or a launcher link) dropped in: named after the page or its address, with its picture fetched after
+async function addDroppedLink(u, title) {
+  const t = siteTarget(u);
+  if (data.pages.some((pg) => (pg.items || []).some((i) => String(i.target).toLowerCase() === u.toLowerCase()))) { toast('الموقع موجود من قبل'); return 'dup'; }
+  let name = String(title || '').trim();
+  if (!name) { try { const h = new URL(u).hostname.replace(/^www\./, ''); name = h.split('.')[0]; name = name.charAt(0).toUpperCase() + name.slice(1); } catch { name = u.slice(0, 40); } }
+  const item = { id: uid(), name: name.slice(0, 60), target: u, image: '', categories: [], voice: '' };
+  t.items.push(item); pv.log('drop: link ' + u + ' -> ' + t.id);
+  if (/^https?:/i.test(u)) setTimeout(() => webArt(item).catch(() => {}), 50);
+  return t;
+}
 
 // ---------- Page editor ----------
 const pageEditor = $('#pageEditor');
@@ -3141,7 +3196,7 @@ async function pushRemote() {
     || /^(ryujinx|eden|yuzu|citron|sudachi|suyu|torzu|lichii|retroarch|dolphin|pcsx2|duckstation|rpcs3|ppsspp|cemu|xemu|xenia|azahar|melonds|mgba|flycast)$/i.test(i.name.trim())
     || /setup|install|unins/i.test(String(i.target || '').split(/[\\/]/).pop()) || isWeb(i.target);
   const gone = new Set(data.missing || []);
-  const games = allItems().filter((i) => isGameItem(i) && !i.owned && !i.store && !notGame(i) && !gone.has(i.id)).slice(0, 400).map((i) => ({ id: i.id, name: i.name, img: pic(i), sid: /^steam:\/\/rungameid\/(\d+)/.exec(i.target || '')?.[1] || '' }));
+  const games = allItems().filter((i) => isGameItem(i) && !i.owned && !i.store && !notGame(i) && !gone.has(i.id)).sort((a, b) => (a.pinTop ? 0 : 1) - (b.pinTop ? 0 : 1) || (a.pinTop || 0) - (b.pinTop || 0)).slice(0, 400).map((i) => ({ id: i.id, name: i.name, img: pic(i), sid: /^steam:\/\/rungameid\/(\d+)/.exec(i.target || '')?.[1] || '' }));
   const lib = [
     ...(data.torLib || []).filter((t) => t.state !== 'done').map((t) => ({ id: t.id, name: t.title, img: t.image || '', tor: true, state: t.state, pct: t.pct })),
     ...allItems().filter((i) => isGameItem(i) && i.owned && !notGame(i)).slice(0, 300).map((i) => ({ id: i.id, name: i.name, img: pic(i), owned: true, sid: /^steam:\/\/(?:install|rungameid)\/(\d+)/.exec(i.target || '')?.[1] || '' })),

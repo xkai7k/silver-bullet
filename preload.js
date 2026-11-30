@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('api', {
   scanFile: (p) => ipcRenderer.invoke('scan:file', p),
   copyText: (t) => ipcRenderer.invoke('clip:write', t),
   copyImage: (src) => ipcRenderer.invoke('clip:image', src),
+  dropSniff: (p) => ipcRenderer.invoke('drop:sniff', p),
   pathForFile: (f) => { try { return webUtils.getPathForFile(f); } catch { return ''; } },
   paths: () => ipcRenderer.invoke('paths'),
   importSteam: () => ipcRenderer.invoke('import:steam'),

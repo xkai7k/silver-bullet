@@ -346,6 +346,28 @@ ipcMain.handle('scan:file', async (_e, file) => {
     scanCache.set(key, res); return res;
   } catch (e) { return { ok: true, unavailable: true, error: e.message }; }
 });
+// what a dropped thing really is, so it lands in the right place: a shortcut is followed to what it opens,
+// an internet shortcut gives its link, and a program's folder tells a game (Unity / Unreal / Steam files…) from an app
+ipcMain.handle('drop:sniff', (_e, p) => {
+  const out = { kind: 'file', target: p, url: '', game: false, name: '' };
+  try {
+    let t = String(p || '');
+    if (/\.url$/i.test(t)) { const m = /^\s*URL\s*=\s*(.+)$/im.exec(fs.readFileSync(t, 'utf8')); if (m) { out.kind = 'url'; out.url = m[1].trim(); return out; } }
+    if (/\.lnk$/i.test(t)) { try { const l = shell.readShortcutLink(t); if (l?.target) { t = l.target; out.target = t; } } catch {} }
+    if (/^(https?|steam|com\.epicgames\.launcher|uplay|origin2?|battlenet|spotify):/i.test(t)) { out.kind = 'url'; out.url = t; return out; }
+    const st = fs.statSync(t);
+    const dir = st.isDirectory() ? t : path.dirname(t);
+    out.kind = st.isDirectory() ? 'folder' : /\.exe$/i.test(t) ? 'exe' : 'file';
+    if (out.kind === 'exe' || out.kind === 'folder') {
+      let names = []; try { names = fs.readdirSync(dir).map((x) => x.toLowerCase()); } catch {}
+      const sig = names.some((n) => /^(unityplayer\.dll|unitycrashhandler(32|64)?\.exe|steam_api(64)?\.dll|steam_appid\.txt|eossdk-win64-shipping\.dll|galaxy(64)?\.dll|easyanticheat|battleye|d3dcompiler_47\.dll|.*_data|engine|binaries|content|paks|gameassembly\.dll|bink2w64\.dll|fmod(studio)?\.dll|openal32\.dll|xinput1_3\.dll|physx.*\.dll|nw\.dll|renpy|www|data\.win|game\.rgss.*)$/.test(n));
+      const where = /steamapps|epic games|riot games|ubisoft|ea games|rockstar games|gog games|gog galaxy|[\\/]games[\\/]|xboxgames|battle\.net|itch|heroic/i.test(t);
+      const appish = /(program files[^\\/]*[\\/](microsoft|google|mozilla|adobe|nvidia|amd|intel|windowsapps|common files)|discord|spotify|obs|chrome|brave|firefox|edge|zoom|teams|whatsapp|telegram|vlc|notepad|office|code\.exe|visual studio)/i.test(t);
+      out.game = !appish && (where || sig);
+    }
+  } catch (e) { out.err = e.message; }
+  return out;
+});
 ipcMain.handle('file:info', (_e, p) => {
   try {
     const st = fs.statSync(p);
@@ -1051,7 +1073,13 @@ ipcMain.handle('bt:battery', () => {
   if (batteryPending) return batteryPending; // one query at a time
   let timer;
   batteryPending = Promise.race([
-    readBattery(),
+    Promise.all([readBattery(), padBatteries()]).then(([bt, pads]) => {
+      // controllers read straight from the pad (exact, or Xbox's 4 levels) win over a Bluetooth guess for the same pad
+      const flat = (x) => String(x).toLowerCase().replace(/[^a-z]/g, '');
+      const fam = (n) => /dualsense/i.test(n) ? 'ds5' : /dualshock|wireless controller/i.test(n) ? 'ds4' : /xbox/i.test(n) ? 'xbox' : flat(n);
+      const out = bt.filter((d) => !pads.some((p) => fam(p.name) === fam(d.name)));
+      return [...out, ...pads];
+    }),
     new Promise((r) => { timer = setTimeout(() => { log('battery timeout'); r([]); }, 30000); }),
   ]).finally(() => { clearTimeout(timer); batteryPending = null; });
   return batteryPending;
@@ -1073,6 +1101,17 @@ const readBattery = () => new Promise((resolve) => {
     } catch { resolve([]); }
   });
 });
+
+// controllers: Xbox pads through XInput, PlayStation pads from their own report (a small helper, a second or two)
+async function padBatteries() {
+  if (process.platform !== 'win32') return [];
+  const exe = await helperExe('sbpad').catch(() => null); if (!exe) return [];
+  return new Promise((res) => execFile(exe, [], { windowsHide: true, timeout: 9000, killSignal: 'SIGKILL' }, (err, out) => {
+    let r = []; try { r = JSON.parse(String(out || '').trim() || '[]'); } catch {}
+    if (!padBatteries.logged || r.length !== padBatteries.n) { padBatteries.logged = true; padBatteries.n = r.length; log('pad battery', err ? 'error ' + err.message : '', JSON.stringify(r).slice(0, 300)); }
+    res(Array.isArray(r) ? r : []);
+  }));
+}
 
 // ---------- My series & movies: video folders on this PC ----------
 const VIDEO_EXT = /\.(mp4|mkv|webm|m4v|mov|avi|wmv|ts)$/i;
@@ -2058,6 +2097,7 @@ async function mixer(c = {}) {
   if (c.a === 'mmute') return audioCmd('mmute ' + (c.on ? 1 : 0));
   if (c.a === 'hide' && c.key) { const m = mixCfg(); m.hide = m.hide.filter((k) => k !== String(c.key)); if (c.on) m.hide.push(String(c.key)); try { fs.writeFileSync(mixFile(), JSON.stringify(m)); } catch {} return { ok: true }; }
   if (c.a === 'mic') return audioCmd('mic ' + (c.on === undefined ? 't' : c.on ? 1 : 0));
+  if (c.a === 'micvol') return audioCmd('micvol ' + v(c.v));
   if (c.a === 'vol' && c.key) return audioCmd('vol ' + String(c.key) + ' ' + v(c.v));
   if (c.a === 'mute' && c.key) return audioCmd('mute ' + String(c.key) + ' ' + (c.on ? 1 : 0));
   const r = await audioCmd('list'); if (!r?.ok) return r || { ok: false };
