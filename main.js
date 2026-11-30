@@ -2056,6 +2056,7 @@ async function mixer(c = {}) {
   const v = (x) => Math.max(0, Math.min(1, Number(x) || 0)).toFixed(3);
   if (c.a === 'mvol') return audioCmd('mvol ' + v(c.v));
   if (c.a === 'mmute') return audioCmd('mmute ' + (c.on ? 1 : 0));
+  if (c.a === 'hide' && c.key) { const m = mixCfg(); m.hide = m.hide.filter((k) => k !== String(c.key)); if (c.on) m.hide.push(String(c.key)); try { fs.writeFileSync(mixFile(), JSON.stringify(m)); } catch {} return { ok: true }; }
   if (c.a === 'mic') return audioCmd('mic ' + (c.on === undefined ? 't' : c.on ? 1 : 0));
   if (c.a === 'vol' && c.key) return audioCmd('vol ' + String(c.key) + ' ' + v(c.v));
   if (c.a === 'mute' && c.key) return audioCmd('mute ' + String(c.key) + ' ' + (c.on ? 1 : 0));
