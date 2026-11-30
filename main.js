@@ -276,6 +276,7 @@ function readLnk(p) {
 }
 ipcMain.handle('launch', async (e, target, itemId, args) => {
   try {
+    if (typeof target === 'string' && /^[a-z]:[\\/]/i.test(target)) target = retroUnhide(target);
     if (/^shell:AppsFolder\\/i.test(target)) { spawn('explorer.exe', [target], { detached: true, stdio: 'ignore' }).unref(); return ''; } // Store / Xbox apps
     if (!isDrivePath(target) && /^[a-z][a-z0-9+.-]*:/i.test(target)) {
       await shell.openExternal(target); // spotify:, steam://, com.epicgames.launcher://, ...
@@ -2305,14 +2306,34 @@ ipcMain.handle('mem:log', (_e, tag) => memLog(tag || 'asked'));
 // Photos / clips list → delete: goes to the Recycle Bin (you can bring it back)
 // Every saved path still there? (a game moved or uninstalled, a picture deleted, an emulator folder renamed)
 ipcMain.handle('lnk:read', (_e, f) => { try { const l = shell.readShortcutLink(f); let dir = []; try { dir = fs.readdirSync(path.dirname(l.target)).slice(0, 80); } catch {} return { ...l, dir }; } catch (e) { return { error: e.message }; } });
+// Retro Project hides the files of its games by renaming them: "game.iso" → "game.rpsaiso", "game.exe" → "game.rpsaexe"
+// (it puts the real name back only while it runs the game). When the real name is missing, give it back the same way:
+// a link to the same file (no extra space, the original isn't touched). A .cue / .gdi / .m3u also gets its track files back.
+function retroUnhide(p) {
+  try {
+    if (!p || fs.existsSync(p)) return p;
+    const alt = p.replace(/\.([a-z0-9]{2,5})$/i, '.rpsa$1');
+    if (alt === p || !fs.existsSync(alt)) return p;
+    try { fs.linkSync(alt, p); } catch { if (fs.statSync(alt).size < 1.5e9) fs.copyFileSync(alt, p); else return p; }
+    log('retro: gave back', path.basename(p));
+    if (/\.(cue|gdi|m3u)$/i.test(p)) {
+      const txt = fs.readFileSync(p, 'utf8');
+      const refs = /\.m3u$/i.test(p) ? txt.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'))
+        : [...txt.matchAll(/FILE\s+"([^"]+)"/gi), ...txt.matchAll(/^\s*\d+\s+\d+\s+\d+\s+\d+\s+"?([^"\r\n]+?\.(?:bin|raw))"?\s+\d+/gim)].map((m) => m[1]);
+      for (const r of refs) retroUnhide(path.resolve(path.dirname(p), r));
+    }
+  } catch (e) { log('retro unhide failed', path.basename(p), e.message); }
+  return p;
+}
 ipcMain.handle('paths:check', async (_e, items) => {
   const local = (p) => typeof p === 'string' && /^[a-z]:[\\/]|^\\\\/i.test(p);
   const out = [];
   for (const it of items || []) {
     const bad = [];
     const target = String(it.target || '').replace(/^"|"$/g, '');
-    if (local(target) && !fs.existsSync(target)) bad.push('target');
-    for (const k of ['image', 'hero', 'icon', 'rom']) { const v = String(it[k] || '').replace(/^file:\/\/\/?/, ''); if (local(v) && !fs.existsSync(decodeURIComponent(v))) bad.push(k); }
+    const hidden = (p) => fs.existsSync(String(p).replace(/\.([a-z0-9]{2,5})$/i, '.rpsa$1')); // renamed by Retro Project: still there
+    if (local(target) && !fs.existsSync(target) && !hidden(target)) bad.push('target');
+    for (const k of ['image', 'hero', 'icon', 'rom']) { const v = String(it[k] || '').replace(/^file:\/\/\/?/, ''); if (local(v) && !fs.existsSync(decodeURIComponent(v)) && !hidden(decodeURIComponent(v))) bad.push(k); }
     for (const a of [].concat(it.args || [])) if (local(a) && /\.\w{2,4}$/.test(a) && !fs.existsSync(a)) bad.push('arg');
     if (bad.length) out.push({ id: it.id, bad });
   }

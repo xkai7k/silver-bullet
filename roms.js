@@ -680,8 +680,28 @@ function setupRoms(ctx) {
   }
 
   // ---------- Launch ----------
+// Retro Project hides the files of its games by renaming them: "game.iso" → "game.rpsaiso", "game.exe" → "game.rpsaexe"
+  // (it puts the real name back only while it runs the game). When the real name is missing, give it back the same way:
+  // a link to the same file (no extra space, the original isn't touched). A .cue / .gdi / .m3u also gets its track files back.
+  function retroUnhide(p) {
+    try {
+      if (!p || fs.existsSync(p)) return p;
+      const alt = p.replace(/\.([a-z0-9]{2,5})$/i, '.rpsa$1');
+      if (alt === p || !fs.existsSync(alt)) return p;
+      try { fs.linkSync(alt, p); } catch { if (fs.statSync(alt).size < 1.5e9) fs.copyFileSync(alt, p); else return p; }
+      log('retro: gave back', path.basename(p));
+      if (/\.(cue|gdi|m3u)$/i.test(p)) {
+        const txt = fs.readFileSync(p, 'utf8');
+        const refs = /\.m3u$/i.test(p) ? txt.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'))
+          : [...txt.matchAll(/FILE\s+"([^"]+)"/gi), ...txt.matchAll(/^\s*\d+\s+\d+\s+\d+\s+\d+\s+"?([^"\r\n]+?\.(?:bin|raw))"?\s+\d+/gim)].map((m) => m[1]);
+        for (const r of refs) retroUnhide(path.resolve(path.dirname(p), r));
+      }
+    } catch (e) { log('retro unhide failed', path.basename(p), e.message); }
+    return p;
+  }
   async function launchRom(e, itemId, rom, con, emuPref) {
     try {
+      rom = retroUnhide(rom);
       if (!fs.existsSync(rom)) { const alt = rom.replace(/( \(\d+\))+(\.[^.]+)$/, '$2'); if (alt !== rom && fs.existsSync(alt)) { log('launch: using', path.basename(alt), 'instead of the removed copy'); rom = alt; } } // the extra copy was tidied away: play the one that stayed
       if (!fs.existsSync(rom)) return 'ملف اللعبة مو موجود: ' + rom;
       con = con || classify(rom);
