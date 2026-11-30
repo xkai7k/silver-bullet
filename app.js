@@ -302,9 +302,12 @@ function findItem(itemId) {
 const allItems = () => data.pages.flatMap((p) => p.items);
 // Anything you delete is remembered, so imports and folder scans never bring it back
 const itemKey = (i) => i.emuId ? 'emu:' + i.emuId : i.rom ? 'rom:' + i.rom.toLowerCase() : 't:' + String(i.target || '').toLowerCase() + (i.args ? '|' + JSON.stringify(i.args) : '');
-const isRemoved = (i) => !!(data.removed && data.removed[itemKey(i)]);
+// a Retro Project game is the same game whichever of its files it points at ("x.exe", "x.rpsaexe", another copy inside): its folder
+const retroKey = (i) => { const m = /[\\/]Retro Project[\\/]PC Game[\\/]([^\\/]+)/i.exec(i.target || ''); return m ? 'retro:' + m[1].toLowerCase() : ''; };
+const isRemoved = (i) => !!(data.removed && (data.removed[itemKey(i)] || (retroKey(i) && data.removed[retroKey(i)]) || data.removed[itemKey(i).replace(/\.(exe|bin|iso|md)$/, '.rpsa$1')] || data.removed[itemKey(i).replace(/\.rpsa(\w+)$/, '.$1')]));
 function forgetItem(i) {
   (data.removed ||= {})[itemKey(i)] = Date.now();
+  if (retroKey(i)) data.removed[retroKey(i)] = Date.now();
   const sid = /^steam:\/\/(?:rungameid|install)\/(\d+)/.exec(i.target || '')?.[1] || i.wasSteam; // a Steam game is remembered by its id, installed or not
   if (sid) data.removed['t:steam://rungameid/' + sid] = data.removed['t:steam://install/' + sid] = Date.now();
 }
@@ -1151,6 +1154,8 @@ async function runImport(kind, target = null, quiet = false) {
       if (k.length > 2 && allItems().some((i) => { const k2 = key(i.name); return k2 && (k2 === k || (k2.length > 3 && k.length > 3 && (k2.endsWith(k) || k.endsWith(k2)))); })) continue;
       const it = { id: uid(), categories: [], voice: '', ...g };
       if (isRemoved(it)) continue;
+      // a file that isn't there (or a shortcut to nothing) never comes in: every game added by itself opens
+      if (isDrivePath(it.target) && pv.pathsCheck) { const bad = await pv.pathsCheck([{ id: it.id, target: it.target }]).catch(() => null); if (bad?.length) { pv.log(`import ${kind}: skipped ${it.name}, its file isn't there (${it.target})`); continue; } }
       const apps = page('apps');
       if (apps && kind !== 'apps' && APP_LIKE.test(it.name)) { apps.items.push(it); added++; continue; }
       if (kind === 'apps' || /\.lnk$/i.test(it.target) || /^shell:/i.test(it.target)) { if (pv.fileIcon && isDrivePath(it.target)) it.icon = await pv.fileIcon(it.target); }
@@ -3040,7 +3045,7 @@ window.addEventListener('unhandledrejection', (e) => { if (/ERR_ABORTED|\(-3\)/.
   // Retro Project on this PC: its downloaded PC games come in by themselves, at start and every 20 minutes (its console games
   // already come in through the Retro folder watch). A game you deleted stays deleted.
   if (inElectron) {
-    const autoRetro = async () => { const g = page('games'); if (!g) return; const n = await runImport('retro', g, true).catch(() => 0); if (n) { pv.log('retro auto import added ' + n); toast(`🎮 انضافت ${n} لعبة من Retro Project`); pushRemote(); } };
+    const autoRetro = async () => { const g = page('games'); if (!g) return; const n = await runImport('retro', g, true).catch(() => 0); if (n) pv.retroPrepare?.(); if (n) { pv.log('retro auto import added ' + n); toast(`🎮 انضافت ${n} لعبة من Retro Project`); pushRemote(); } };
     setTimeout(autoRetro, 40000); setInterval(autoRetro, 20 * 60 * 1000);
   }
   // every start: games still without a picture get one more search (one at a time, in the background)
@@ -3071,6 +3076,12 @@ window.addEventListener('unhandledrejection', (e) => { if (/ERR_ABORTED|\(-3\)/.
   }
   // the wrong Retro pictures you took off: they get the right one now (by the game's name)
   if (!data.retroArtV2) { for (const i of allItems()) if (/[\\/]PC Game[\\/]/i.test(i.target || '') && !i.image && i.noArt) { delete i.noArt; delete i.artTried2; } data.retroArtV2 = true; save(); }
+  if (!data.retroRemovedV1) {
+    for (const k of Object.keys(data.removed || {})) { const m = /[\\/]retro project[\\/]pc game[\\/]([^\\/]+)/i.exec(k); if (k.startsWith('t:') && m) data.removed['retro:' + m[1]] = data.removed[k]; }
+    for (const p of data.pages) p.items = p.items.filter((i) => !(retroKey(i) && data.removed?.[retroKey(i)]));
+    data.retroRemovedV1 = true; save();
+  }
+  if (inElectron && !data.gamesFixV1) setTimeout(gamesFix, 15000);
   if (!data.artV12) { (page('games')?.items || []).forEach((i) => { if (!i.rom && /^https?:/.test(i.image || '') && !/steamstatic|steampowered|akamaihd|wikimedia|wikipedia|epicgames|unrealengine|libretro|githubusercontent/.test(i.image)) { i.image = ''; delete i.artTried2; } }); data.artV12 = true; save(); }
   if (!data.appsV3) { const ap = page('apps'); if (ap) { ap.items = ap.items.filter((i) => !/reset|skinned|updater|safe mode|for business/i.test(i.name)); ap.items.forEach((i) => { if (i.image && !i.noArt) i.image = ''; if (/\.lnk$/i.test(i.target || '')) delete i.icon; }); } data.appsV3 = true; save(); setTimeout(async () => { for (const i of page('apps')?.items || []) if (!i.icon && !/^shell:/i.test(i.target)) { try { i.icon = await pv.fileIcon(i.target); } catch {} } save(); if (currentPageId === 'apps') renderPage(); }, 5000); }
   if (!data.appsArtV1) { (page('apps')?.items || []).forEach((i) => { if (/wikimedia|wikipedia/.test(i.image || '')) i.image = ''; }); allItems().forEach((i) => { if (i.store) i.image = ''; }); data.appsArtV1 = true; save(); }
@@ -3345,6 +3356,48 @@ async function tidyShared() {
   }
 }
 setTimeout(tidyShared, 90000); setInterval(tidyShared, 30 * 60 * 1000);
+
+// ---------- Games tidy (once): every game opens with the right file, nothing twice ----------
+// - the same game twice where one copy has no file left: the working one keeps the play time, rating and picture
+// - an emulator listed twice (a second copy in Downloads): the one in the Emulators folder stays
+// - a console game that dropped to "مكتبتي" while its file is still there (Retro Project had hidden it): back to the games
+async function gamesFix() {
+  if (data.gamesFixV1) return;
+  const lines = [];
+  const hasFile = (i) => !!(i.rom || i.target || i.emuId);
+  const flat = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]/g, '');
+  const merge = (keep, gone) => {
+    keep.playtime = (keep.playtime || 0) + (gone.playtime || 0);
+    for (const k of ['lastOpened', 'lastPlayed']) if ((gone[k] || 0) > (keep[k] || 0)) keep[k] = gone[k];
+    for (const k of ['ratings', 'image', 'hero', 'genres', 'info']) if (!keep[k] && gone[k]) keep[k] = gone[k];
+    if (gone.fav) keep.fav = true; if (gone.pinTop && !keep.pinTop) keep.pinTop = gone.pinTop;
+  };
+  for (const p of data.pages) {
+    if (!['games', 'emu', 'owned'].includes(p.type)) continue;
+    const groups = {};
+    for (const i of p.items) (groups[flat(i.name)] ||= []).push(i);
+    for (const list of Object.values(groups)) {
+      if (list.length < 2) continue;
+      const good = list.filter(hasFile);
+      if (!good.length) continue;
+      const keep = p.type === 'emu' ? (good.find((i) => /[\\/]Emulators[\\/]/i.test(i.target || '')) || good[0]) : good[0];
+      const drop = list.filter((i) => i !== keep && (!hasFile(i) || (p.type === 'emu' && /[\\/]Downloads[\\/]/i.test(i.target || ''))));
+      for (const g of drop) { merge(keep, g); p.items.splice(p.items.indexOf(g), 1); lines.push(`twice: ${keep.name} (kept ${keep.rom || keep.target})`); }
+    }
+  }
+  const back = allItems().filter((i) => i.owned && i.romWas && !i.rom);
+  if (back.length && pv.pathsCheck) {
+    const bad = new Set(((await pv.pathsCheck(back.map((i) => ({ id: i.id, rom: i.romWas })))) || []).map((x) => x.id));
+    for (const i of back) if (!bad.has(i.id)) {
+      i.rom = i.romWas; delete i.romWas; i.owned = false; delete i.down;
+      if (data.removed) delete data.removed['rom:' + i.rom.toLowerCase()];
+      lines.push(`file still there, back in the games: ${i.name}`);
+    }
+  }
+  data.gamesFixV1 = true; save(); render();
+  pv.log('games tidy: ' + (lines.length ? lines.join(' | ') : 'nothing to fix'));
+}
+window.__gamesFix = () => { delete data.gamesFixV1; return gamesFix(); };
 
 // ---------- A Steam game from "مكتبتي" that is now installed moves up to the installed games ----------
 function promoteSteam(ids) {

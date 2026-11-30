@@ -277,6 +277,7 @@ function readLnk(p) {
 ipcMain.handle('launch', async (e, target, itemId, args) => {
   try {
     if (typeof target === 'string' && /^[a-z]:[\\/]/i.test(target)) target = retroUnhide(target);
+    if (typeof target === 'string') retroUnhideGame(target);
     if (/^shell:AppsFolder\\/i.test(target)) { spawn('explorer.exe', [target], { detached: true, stdio: 'ignore' }).unref(); return ''; } // Store / Xbox apps
     if (!isDrivePath(target) && /^[a-z][a-z0-9+.-]*:/i.test(target)) {
       await shell.openExternal(target); // spotify:, steam://, com.epicgames.launcher://, ...
@@ -2311,6 +2312,41 @@ ipcMain.handle('lnk:read', (_e, f) => { try { const l = shell.readShortcutLink(f
 // Retro Project hides the files of its games by renaming them: "game.iso" → "game.rpsaiso", "game.exe" → "game.rpsaexe"
 // (it puts the real name back only while it runs the game). When the real name is missing, give it back the same way:
 // a link to the same file (no extra space, the original isn't touched). A .cue / .gdi / .m3u also gets its track files back.
+// A Retro Project PC game: Retro hides more than its .exe ("catalog.bin" → "catalog.rpsabin", helper .exe files, .md…).
+// Without them the game opens and closes (Restory, Metro…). Before it starts, every hidden file in that game's folder gets
+// its real name back as a link to the same file (no extra space, Retro's own copy stays as it is).
+function retroUnhideGame(target) {
+  const m = /^(.*?[\\/]Retro Project[\\/]PC Game[\\/][^\\/]+)/i.exec(String(target || '').replace(/^"|"$/g, ''));
+  if (!m || !fs.existsSync(m[1])) return 0;
+  let n = 0, seen = 0;
+  (function walk(d, depth) {
+    let ents = []; try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
+    for (const e of ents) {
+      if (++seen > 60000) return;
+      const f = path.join(d, e.name);
+      if (e.isDirectory()) { if (depth < 12) walk(f, depth + 1); continue; }
+      const r = /\.rpsa([a-z0-9]{1,6})$/i.exec(e.name);
+      if (!r) continue;
+      const orig = f.slice(0, -r[0].length) + '.' + r[1];
+      if (fs.existsSync(orig)) continue;
+      try { fs.linkSync(f, orig); n++; } catch { try { if (fs.statSync(f).size < 3e8) { fs.copyFileSync(f, orig); n++; } } catch (x) { log('retro: could not give back', orig, x.message); } }
+    }
+  })(m[1], 0);
+  if (n) log('retro: gave back', n, 'hidden files in', path.basename(m[1]));
+  return n;
+}
+// every Retro PC game ready to run, not only the one being started (a minute after start, and after a Retro import)
+function retroPrepareAll() {
+  let n = 0;
+  for (const root of ['C:\\Retro Project\\PC Game']) {
+    let dirs = []; try { dirs = fs.readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory()); } catch { continue; }
+    for (const e of dirs) n += retroUnhideGame(path.join(root, e.name, 'x'));
+  }
+  if (n) log('retro: prepared', n, 'hidden files across its PC games');
+  return n;
+}
+ipcMain.handle('retro:prepare', () => retroPrepareAll());
+app.whenReady().then(() => setTimeout(() => { try { retroPrepareAll(); } catch (e) { log('retro prepare failed', e.message); } }, 60000));
 function retroUnhide(p) {
   try {
     if (!p || fs.existsSync(p)) return p;
@@ -2335,6 +2371,7 @@ ipcMain.handle('paths:check', async (_e, items) => {
     const target = String(it.target || '').replace(/^"|"$/g, '');
     const hidden = (p) => fs.existsSync(String(p).replace(/\.([a-z0-9]{2,5})$/i, '.rpsa$1')); // renamed by Retro Project: still there
     if (local(target) && !fs.existsSync(target) && !hidden(target)) bad.push('target');
+    else if (local(target) && /\.lnk$/i.test(target) && process.platform === 'win32') { try { const l = shell.readShortcutLink(target); if (l.target && local(l.target) && !fs.existsSync(l.target) && !hidden(l.target)) bad.push('target'); } catch {} } // a shortcut to something that's gone
     for (const k of ['image', 'hero', 'icon', 'rom']) { const v = String(it[k] || '').replace(/^file:\/\/\/?/, ''); if (local(v) && !fs.existsSync(decodeURIComponent(v)) && !hidden(decodeURIComponent(v))) bad.push(k); }
     for (const a of [].concat(it.args || [])) if (local(a) && /\.\w{2,4}$/.test(a) && !fs.existsSync(a)) bad.push('arg');
     if (bad.length) out.push({ id: it.id, bad });
