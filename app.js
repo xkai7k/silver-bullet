@@ -1161,7 +1161,7 @@ async function firstRunSetup() {
   if (games) {
     steam = await runImport('steam', games, true);
     epic = await runImport('epic', games, true);
-    for (const k of ['rockstar', 'ubisoft', 'ea', 'battlenet', 'gog', 'riot', 'xbox']) epic += await runImport(k, games, true);
+    for (const k of ['rockstar', 'ubisoft', 'ea', 'battlenet', 'gog', 'riot', 'xbox', 'retro']) epic += await runImport(k, games, true);
   }
   const apps = page('apps');
   const known = [
@@ -1189,6 +1189,7 @@ $('#importBtn').onclick = (e) => {
     { label: 'من Epic Games', run: () => runImport('epic') },
     { label: 'من Rockstar Games', run: () => runImport('rockstar') },
     { label: 'من Ubisoft Connect', run: () => runImport('ubisoft') },
+    { label: 'من Retro Project (اللي حمّلتها)', run: () => runImport('retro', page('games')) },
     { label: 'من EA app', run: () => runImport('ea') },
     { label: 'من Battle.net', run: () => runImport('battlenet') },
     { label: 'من GOG Galaxy', run: () => runImport('gog') },
@@ -1206,7 +1207,7 @@ async function importAllGames() {
   if (!g) return;
   toast('أدور على ألعابك بكل المتاجر…');
   let n = 0;
-  for (const k of ['steam', 'epic', 'rockstar', 'ubisoft', 'ea', 'battlenet', 'gog', 'riot', 'xbox']) n += await runImport(k, g, true);
+  for (const k of ['steam', 'epic', 'rockstar', 'ubisoft', 'ea', 'battlenet', 'gog', 'riot', 'xbox', 'retro']) n += await runImport(k, g, true);
   toast(n ? `✓ انضافت ${n} لعبة جديدة` : 'كل ألعابك موجودة من قبل');
 }
 async function importApps() {
@@ -2928,6 +2929,7 @@ window.addEventListener('unhandledrejection', (e) => { if (/ERR_ABORTED|\(-3\)/.
           pv.log(`artdiag ${it.name}: ${res.join(' | ')}`);
         }
       })();
+      else if (k === 'retroimport') runImport('retro', page('games')).then((n) => pv.log('retro import added ' + n));
       else if (k === 'battery') pv.btBattery().then((r) => pv.log('battery dbg ' + JSON.stringify(r)));
       else if (k === 'pad') window.openPadCenter?.();
       else if (k === 'click') setTimeout(() => document.querySelector(part.slice(6))?.click(), 1200);

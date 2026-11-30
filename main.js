@@ -282,6 +282,13 @@ ipcMain.handle('launch', async (e, target, itemId, args) => {
       return '';
     }
     if (!fs.existsSync(target)) return 'الملف غير موجود: ' + target;
+    // a game from Retro Project: it keeps the launch file as ".rpsaexe" and makes the ".exe" when it starts it; do the same
+    // (a link to the same file: no extra space, the original isn't touched)
+    if (/\.rpsaexe$/i.test(target)) {
+      const exe = target.replace(/\.rpsaexe$/i, '.exe');
+      if (!fs.existsSync(exe)) { try { fs.linkSync(target, exe); } catch { try { fs.copyFileSync(target, exe); } catch (x) { return 'ما قدرت أجهّز ملف التشغيل: ' + x.message; } } log('retro: made', exe); }
+      target = exe;
+    }
     if (/\.exe$/i.test(target)) { trackSpawn(e, target, Array.isArray(args) ? args : [], itemId); return ''; }
     if (/\.lnk$/i.test(target)) {
       try {
@@ -2706,14 +2713,14 @@ ipcMain.handle('import:steam', async () => {
 // ---------- Epic import ----------
 // Other launchers (Rockstar, Ubisoft, GOG, EA, Battle.net, Riot, Xbox) and well-known programs
 ipcMain.handle('import:more', (_e, kind) => new Promise((resolve) => {
-  const script = path.join(__dirname, 'ps', 'launchers.ps1');
-  execFile('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, '-Kind', kind || 'all'],
+  const script = path.join(__dirname, 'ps', kind === 'retro' ? 'retro.ps1' : 'launchers.ps1');
+  execFile('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, ...(kind === 'retro' ? [] : ['-Kind', kind || 'all'])],
     { windowsHide: true, timeout: 90000, maxBuffer: 8 << 20 }, (err, stdout) => {
       let list = [];
       try { const j = JSON.parse(String(stdout || '').trim() || '[]'); list = Array.isArray(j) ? j : [j]; } catch (e) { log('import more parse', kind, e.message, String(stdout).slice(0, 200)); }
       if (err && !list.length) log('import more', kind, err.message);
       log('import more', kind, list.length);
-      resolve({ games: list.filter((x) => x && x.name && x.target).map((x) => ({ name: x.name, target: x.target, args: x.args || undefined, image: '', source: x.source })) });
+      resolve({ games: list.filter((x) => x && x.name && x.target).map((x) => ({ name: x.name, target: x.target, args: x.args || undefined, image: x.image || '', source: x.source })) });
     });
 }));
 
