@@ -302,7 +302,11 @@ const allItems = () => data.pages.flatMap((p) => p.items);
 // Anything you delete is remembered, so imports and folder scans never bring it back
 const itemKey = (i) => i.emuId ? 'emu:' + i.emuId : i.rom ? 'rom:' + i.rom.toLowerCase() : 't:' + String(i.target || '').toLowerCase() + (i.args ? '|' + JSON.stringify(i.args) : '');
 const isRemoved = (i) => !!(data.removed && data.removed[itemKey(i)]);
-function forgetItem(i) { (data.removed ||= {})[itemKey(i)] = Date.now(); }
+function forgetItem(i) {
+  (data.removed ||= {})[itemKey(i)] = Date.now();
+  const sid = /^steam:\/\/(?:rungameid|install)\/(\d+)/.exec(i.target || '')?.[1] || i.wasSteam; // a Steam game is remembered by its id, installed or not
+  if (sid) data.removed['t:steam://rungameid/' + sid] = data.removed['t:steam://install/' + sid] = Date.now();
+}
 function deleteItems(list) {
   const set = new Set(list);
   for (const i of list) forgetItem(i);
@@ -701,11 +705,20 @@ function renderPage() {
           if (i.rom) { data.removed ||= {}; data.removed['rom:' + i.rom.toLowerCase()] = Date.now(); i.romWas = i.rom; delete i.rom; }
           const sid = /^steam:\/\/rungameid\/(\d+)/.exec(i.target || '')?.[1];
           i.target = sid ? `steam://install/${sid}` : ''; i.owned = true; delete i.icon;
+          i.down = Date.now(); // you took it down yourself: it stays in "مكتبتي" even though it's still installed
         }
         if (gone.length) deleteItems(gone); else save();
         selection.clear(); renderPage();
         toast(keep.length ? `نزلت لـ "مكتبتي"${gone.length ? ` وانحذف ${gone.length}` : ''}` : list.length > 1 ? `انحذف ${list.length}` : 'انحذف');
       } },
+      ...(p.type === 'games' && !item.owned && !item.store ? [{ label: selection.size > 1 && selection.has(item.id) ? `حذف نهائي (${selection.size})` : 'حذف نهائي (ما ترجع)', danger: true, run: () => {
+        const list = selection.size > 1 && selection.has(item.id) ? p.items.filter((i) => selection.has(i.id)) : [item];
+        if (!confirm(list.length > 1 ? `حذف ${list.length} ألعاب نهائياً؟ ما ترجع لا بالمثبتة ولا بـ "مكتبتي".` : `حذف "${item.name}" نهائياً؟ ما ترجع لا بالمثبتة ولا بـ "مكتبتي".`)) return;
+        for (const i of list) if (i.rom) { (data.removed ||= {})['rom:' + i.rom.toLowerCase()] = Date.now(); }
+        deleteItems(list); selection.clear(); renderPage(); pushRemote();
+        pv.log('deleted for good: ' + list.map((i) => i.name).join(', '));
+        toast(list.length > 1 ? `انحذف ${list.length} نهائياً` : 'انحذفت نهائياً');
+      } }] : []),
     ]);
   });
   const at = $('#addTile');
@@ -3313,7 +3326,7 @@ function promoteSteam(ids) {
   if (!data || !Array.isArray(ids)) return;
   const have = new Set(ids.map(String)); let moved = [];
   for (const p of data.pages) for (const i of [...p.items]) {
-    const sid = i.owned && /^steam:\/\/install\/(\d+)/.exec(i.target || '')?.[1];
+    const sid = i.owned && !i.down && /^steam:\/\/install\/(\d+)/.exec(i.target || '')?.[1];
     if (!sid || !have.has(sid)) continue;
     const twin = allItems().find((x) => !x.owned && x.target === `steam://rungameid/${sid}`);
     if (twin) { // the Steam sync already added it: keep one tile, with everything you gave it
