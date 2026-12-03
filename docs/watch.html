@@ -175,7 +175,7 @@
   }
 
   // no news from him for a few seconds = the connection is gone (his app restarted, or the network dropped)
-  setInterval(() => { if (state && !ended && lastState && Date.now() - lastState > 7000) { lastState = 0; lost('انقطع الاتصال… أحاول أرجع'); } }, 2000);
+  setInterval(() => { if (state && !ended && lastState && Date.now() - lastState > 15000) { lastState = 0; lost('انقطع الاتصال… أحاول أرجع'); } }, 2000);
   function reconnect() {
     if (ended) return;
     setStatus('أحاول أرجع أتصل…', false);
@@ -185,7 +185,7 @@
   function onState(m) {
     const first = !state;
     state = { ...m, recv: Date.now() };
-    $('#now').textContent = m.title || 'ينتظر يختار شيء يتابعه…';
+    $('#now').textContent = m.title ? (m.ep ? `📺 ${m.ep} — ${m.title}` : m.title) : 'ينتظر يختار شيء يتابعه…';
     $('#clock').hidden = !m.dur; $('#clock').textContent = `${fmt(m.time)} / ${fmt(m.dur)}${m.playing ? '' : ' ⏸'}`;
     $('#live').hidden = !m.sharing;
     $('#who').innerHTML = m.viewers?.length ? `👀 يتابعون الحين: <b>${m.viewers.map(esc).join('، ')}</b>` : '';

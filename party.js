@@ -126,23 +126,36 @@
     drawPanel(); pushState();
   }
 
-  let pushing = false;
+  // The friends hear from you every 2 s no matter what: their page treats a long silence as "connection lost" and
+  // reconnects (that was the freezing). So the message never waits on the site: it uses the last known video position,
+  // and a fresh one is asked for in the background (at most one question at a time, given up after 1.5 s).
+  let asking = false, lastSt = null, lastStAt = 0;
+  function refreshVideo(id) {
+    if (asking || !id) return;
+    asking = true;
+    Promise.race([api.videoState?.(id), new Promise((r) => setTimeout(() => r(undefined), 1500))])
+      .then((st) => { if (st !== undefined) { lastSt = st; lastStAt = Date.now(); } }).catch(() => {}).finally(() => { asking = false; });
+  }
   async function pushState(force) {
-    if (!party || pushing) return;
+    if (!party) return;
     // nobody watching yet: nothing to send, so the page isn't asked anything (no extra load while you browse)
     if (!force && ![...party.guests.values()].some(isOpen) && stateMsg) return;
-    pushing = true;
-    try { await pushStateNow(); } finally { pushing = false; }
+    pushStateNow();
   }
-  async function pushStateNow() {
+  function pushStateNow() {
     const id = wcId();
     // the watch page already asks the video where it is every 2 s: use that answer when it's fresh
     const c = window.__wvVideo;
-    const st = c && c.wcId === id && Date.now() - c.at < 2500 ? c.st : id ? await api.videoState?.(id).catch(() => null) : null;
+    let st;
+    if (c && c.wcId === id && Date.now() - c.at < 3000) st = c.st;
+    else { refreshVideo(id); st = Date.now() - lastStAt < 8000 ? lastSt : null; }
+    // a position a little old moves on by itself while the video plays
+    if (st && st.playing && c?.st !== st && lastStAt) st = { ...st, t: st.t + (Date.now() - lastStAt) / 1000 };
     const url = (() => { try { return wv()?.getURL(); } catch { return ''; } })() || '';
     const title = ($('#webWrap')?.hidden ? '' : $('#wvTitle')?.textContent) || '';
     for (const g of [...party.guests.values()]) if (g.relay && !g.dc && Date.now() - (g.seen || 0) > 25000) dropGuest(g.id); // backup-path friends who went quiet
-    const msg = stateMsg = JSON.stringify({ t: 'state', title, url, yt: ytId(url), time: st?.t || 0, dur: st?.d || 0, playing: !!st?.playing, at: Date.now(), sharing: !!party.sharing, viewers: [...party.guests.values()].filter(isOpen).map((g) => g.name) });
+    const ep = window.epOf?.(title, url) || '';
+    const msg = stateMsg = JSON.stringify({ t: 'state', title, ep, url, yt: ytId(url), time: st?.t || 0, dur: st?.d || 0, playing: !!st?.playing, at: Date.now(), sharing: !!party.sharing, viewers: [...party.guests.values()].filter(isOpen).map((g) => g.name) });
     for (const g of party.guests.values()) if (isOpen(g)) sendTo(g, msg);
   }
 
@@ -298,13 +311,15 @@
     party.link = `${GUEST_PAGE}?r=${party.id}`;
     party.qr = await api.qrSvg?.(party.link).catch(() => '') || '';
     connectSig();
-    party.poll = setInterval(pushState, 2000); pushState(true);
+    party.poll = setInterval(window.keepAwake ? keepAwake(() => pushState()) : () => pushState(), 2000); pushState(true);
+    api.throttle?.(false); // while friends watch, the window keeps its pace even in the background (Chrome slows hidden windows down)
     drawViewers(); openPanel();
   }
   function stop() {
     if (!party) return;
     const p = party; party = null;
     clearInterval(p.poll); clearInterval(p.hb);
+    api.throttle?.(true);
     for (const g of p.guests.values()) { try { g.dc?.readyState === 'open' ? g.dc.send('{"t":"end"}') : p.ws?.send(JSON.stringify({ type: 'CANDIDATE', dst: g.id, payload: { type: 'data', candidate: { candidate: '', sdpMid: '0', sdpMLineIndex: 0 }, sb: { t: 'end' }, connectionId: 'sb' } })); } catch {} try { g.pc?.close(); } catch {} }
     p.stream?.getTracks().forEach((t) => t.stop());
     try { p.ws.onclose = null; p.ws.close(); } catch {}

@@ -257,6 +257,20 @@ const avgRating = (i) => {
 };
 const playMinutes = (i) => Math.round((i.playtime || 0) / 60) + (i.steamMinutes || 0);
 const fmtTime = (m) => m >= 60 ? `${Math.floor(m / 60)} س${m % 60 ? ` ${m % 60} د` : ''}` : `${m} د`;
+// Which season / episode a site is on, read from the page's title and address ("الموسم الاول الحلقة 17", "S02E05",
+// ".../season-1/episode-10", "الحلقة-10"). Shown on the Watch tiles, "كمّل من وين وقفت" and the "watch with me" page.
+const AR_NUM = { 'الاول': 1, 'الأول': 1, 'الثاني': 2, 'الثالث': 3, 'الرابع': 4, 'الخامس': 5, 'السادس': 6, 'السابع': 7, 'الثامن': 8, 'التاسع': 9, 'العاشر': 10 };
+function epOf(title, url) {
+  let u = ''; try { u = decodeURIComponent(url || ''); } catch { u = url || ''; }
+  const t = `${title || ''} ${u.replace(/[/_+.=?&-]+/g, ' ')}`;
+  const num = (x) => (x == null ? null : /^\d+$/.test(x) ? Number(x) : AR_NUM[x] || null);
+  let se = /\bs(?:eason)?\s*0*(\d{1,2})\s*e(?:p(?:isode)?)?\s*0*(\d{1,4})\b/i.exec(t);
+  let s = se ? Number(se[1]) : num((/(?:الموسم|موسم)\s*(\d{1,2}|ال\S+)/.exec(t) || /\bseason\s*0*(\d{1,2})\b/i.exec(t) || [])[1]);
+  let e = se ? Number(se[2]) : num((/(?:الحلقة|حلقة)\s*(\d{1,4})/.exec(t) || /\b(?:episode|ep)\s*0*(\d{1,4})\b/i.exec(t) || [])[1]);
+  if (!s && !e) return '';
+  return [s ? `الموسم ${s}` : '', e ? `الحلقة ${e}` : ''].filter(Boolean).join(' • ');
+}
+window.epOf = epOf;
 const coverHtml = (i, cls = '') => {
   if (i.noArt) return `<div class="cover ${cls}"><span class="initial nm"><b>${esc(i.name || '?')}</b></span></div>`; // you took the picture off: just the name
   if (!i.image && i.icon) return `<div class="cover icon-cover ${cls}"><div class="icon-glow" style="background-image:url('${esc(i.icon)}')"></div><img class="app-icon" src="${esc(i.icon)}" alt=""></div>`;
@@ -430,7 +444,7 @@ function renderHome() {
         ${resumable.map((i) => `
           <div class="resume" tabindex="0" data-item="${i.id}">
             <div class="thumb" style="${i.image ? `background-image:url('${esc(toImageUrl(i.image))}')` : ''}">${i.image ? '' : esc(i.name[0])}</div>
-            <div><b>${esc(i.name)}</b><small>${esc([i.lastNote, i.lastTime ? `⏱ ${fmtClock(i.lastTime)}` : ''].filter(Boolean).join(' • ') || 'آخر مكان فتحته')}</small></div>
+            <div><b>${esc(i.name)}</b>${epOf(i.lastNote, i.lastUrl) ? `<em class="ep">📺 ${esc(epOf(i.lastNote, i.lastUrl))}</em>` : ''}<small>${esc([i.lastNote, i.lastTime ? `⏱ ${fmtClock(i.lastTime)}` : ''].filter(Boolean).join(' • ') || 'آخر مكان فتحته')}</small></div>
           </div>`).join('')}
       </div>` : ''}`;
 
@@ -575,6 +589,7 @@ function tileHtml(i, p = page()) {
       ${a !== null ? `<div class="badge">★ ${a.toFixed(1)}</div>` : ''}
       ${game ? `<button class="rate-btn" data-rate="${i.id}" title="تقييم">★</button>` : ''}
       <div class="label">${esc(i.name)}</div>
+      ${!game && i.lastUrl && isWeb(i.lastUrl) && (epOf(i.lastNote, i.lastUrl) || i.lastTime) ? `<div class="sub ep">📺 ${esc([epOf(i.lastNote, i.lastUrl), i.lastTime ? `⏱ ${fmtClock(i.lastTime)}` : ''].filter(Boolean).join(' • '))}</div>` : ''}
       ${i.desc ? `<div class="sub desc">${esc(i.desc)}</div>` : `<div class="sub">${esc([...(i.categories || []).filter((c) => c !== i.platformLabel), m ? fmtTime(m) : ''].filter(Boolean).join(' • '))}</div>`}
     </div>`;
 }
@@ -947,8 +962,6 @@ function renderDrawer() {
     <button data-nav="deck"><span>🎛️</span>ستريم ديك<small>أزرار تتحكم بالكمبيوتر من الجوال</small></button>
     <button data-nav="mixer"><span>🎚️</span>الميكسر<small>صوت كل برنامج من الجوال</small></button>
     <div class="nav-sep">أدوات</div>
-    <button data-nav="pausenow"><span>⏸</span>أوقف البرنامج الحين<small>قبل لعبة تشغّلها من برا. يرجع لما تقفلها أو Esc مطوّل</small></button>
-    <button data-nav="cleanup"><span>🧹</span>نظّف مجلد البرنامج<small>ملفات تجارب قديمة ونسخ مكررة</small></button>
     <button data-nav="plugins"><span>🔌</span>تشغيل وإطفاء المزايا<small>طفّ اللي ما تحتاجه ويخف البرنامج</small></button>
     <button data-nav="newpage"><span>＋</span>صفحة جديدة<small>تظهر بطاقة في الرئيسية</small></button>
     <div class="dr-end"><button data-nav="restart"><span>🔄</span>إعادة تشغيل البرنامج</button><button data-nav="quit" class="danger"><span>⏻</span>إغلاق البرنامج</button></div>`;
@@ -977,32 +990,8 @@ function renderDrawer() {
       else if (v === 'logs') openLogs();
       else if (v === 'downloads') { const b = $('#torBox'); if (b && b.innerHTML && b._doneAt !== 1) { b.hidden = false; b.classList.add('tb-open'); } else openLogs('dl'); }
       else if (v === 'stores') addStores(true);
-      else if (v === 'pausenow') { pv.restManual?.(); }
-      else if (v === 'cleanup') cleanupFolder();
     };
   });
-}
-// ---------- 🧹 Clean the program's folder: leftovers nothing uses (shown first; they go to the Recycle Bin) ----------
-async function cleanupFolder() {
-  const list = (await pv.srcJunk?.().catch(() => [])) || [];
-  if (!list.length) return toast('🧹 المجلد نظيف، ما فيه شي زايد');
-  const mb = (b) => (b >= 1048576 ? (b / 1048576).toFixed(b >= 1e8 ? 0 : 1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB');
-  const total = list.reduce((a, x) => a + x.size, 0);
-  const d = document.createElement('dialog'); d.className = 'clean-dlg'; d.dir = 'rtl';
-  d.innerHTML = `<h2>🧹 نظّف مجلد البرنامج</h2><p class="hint">هذي ملفات قديمة (تجارب، سجلات قديمة، نسخ مكررة) البرنامج ما يستخدمها. تروح لسلة المحذوفات وتقدر ترجعها.</p>
-    <div class="cl-list">${list.map((x) => `<label class="check"><input type="checkbox" checked data-f="${esc(x.file)}"> <span dir="ltr">${esc(x.name)}</span> <small>${mb(x.size)}</small></label>`).join('')}</div>
-    <p><b>المجموع: ${mb(total)}</b></p>
-    <div class="actions"><button class="btn ghost" data-no>إلغاء</button><button class="btn primary" data-yes>🗑 انقلها لسلة المحذوفات</button></div>`;
-  document.body.appendChild(d); d.showModal();
-  d.querySelector('[data-no]').onclick = () => d.close();
-  d.querySelector('[data-yes]').onclick = async () => {
-    const files = [...d.querySelectorAll('[data-f]:checked')].map((c) => c.dataset.f);
-    d.close();
-    const n = await pv.trashFiles(files).catch(() => 0);
-    pv.log(`cleanup: ${n} of ${files.length} moved to the Recycle Bin`);
-    toast(`🧹 نقلت ${n} ملف لسلة المحذوفات`);
-  };
-  d.onclose = () => d.remove();
 }
 // ---------- Logs: what you downloaded, and everything that happened (errors in red) ----------
 const logsDlg = document.createElement('dialog'); logsDlg.id = 'logsDlg'; document.body.appendChild(logsDlg);
@@ -1601,6 +1590,24 @@ async function launchItem(item) {
   launchesInFlight++;
   try { return await launchItemNow(item); } finally { launchesInFlight--; }
 }
+// A download is running and you start a game: keep it at full speed, or slow it down so the game's ping stays clean?
+// Asked once (unless you tick "don't ask again"); the answer also covers games started from outside the app.
+async function askTorSpeed() {
+  const set = data.settings.torGame;
+  if (set === 'normal' || set === 'slow') { pv.torGameSpeed?.(set); return; }
+  const n = await pv.torActive?.().catch(() => 0);
+  if (!n) return;
+  const pick = await new Promise((res) => {
+    const d = document.createElement('dialog'); d.className = 'tor-ask'; d.dir = 'rtl';
+    d.innerHTML = `<h2>⬇ فيه تحميل شغّال</h2><p>وقت اللعب، تبي التحميل يكمّل:</p>
+      <div class="actions"><button class="btn primary" data-v="normal">بسرعته العادية</button><button class="btn ghost" data-v="slow">أبطأ (عشان البنق)</button></div>
+      <label class="check"><input type="checkbox" id="torRemember"> لا تسألني مرة ثانية (تغيّره من الإعدادات ← متقدم)</label>`;
+    document.body.appendChild(d); d.showModal();
+    d.querySelectorAll('[data-v]').forEach((b) => b.onclick = () => { if (d.querySelector('#torRemember').checked) { data.settings.torGame = b.dataset.v; save(); } d.close(b.dataset.v); });
+    d.onclose = () => { d.remove(); res(d.returnValue || 'normal'); };
+  });
+  await pv.torGameSpeed?.(pick);
+}
 async function launchItemNow(item) {
   // its file was deleted or moved: say so and offer to point at the new place, instead of failing quietly
   if ((data.missing || []).includes(item.id)) {
@@ -1626,6 +1633,7 @@ async function launchItemNow(item) {
     return pv.showCard?.(item.rom);
   }
   if (item.rom) { // console game: straight into the right emulator
+    await askTorSpeed();
     toast(`🎮 جاري تشغيل ${item.name}…`);
     const e2 = await pv.romLaunch(item.id, item.rom, item.console, item.emuPref || '');
     if (e2) toast(e2); else pv.restStart?.(item.name); // the game is starting: the whole app stops until it closes
@@ -1634,6 +1642,7 @@ async function launchItemNow(item) {
   // a game (games / emulators page): the app stops completely while you play
   const pt = findItem(item.id)?.page?.type || findItem(item.id)?.page?.id;
   const isGame = ['games', 'emu'].includes(pt);
+  if (isGame) await askTorSpeed();
   const err = await pv.launch(item.target, item.id, item.args, isGame);
   toast(err ? `ما قدرت أفتح: ${err}` : `جاري فتح ${item.name}…`);
   if (!err && isGame) setTimeout(() => pv.restStart?.(item.name), 1500);
@@ -2547,7 +2556,7 @@ function openSettings(tab = 'general') {
   if (tab === 'phone') drawRemote();
   if (tab === 'keys') keysStatus();
   if (tab === 'plugins') drawPlugins();
-  if (tab === 'advanced') { pv.drivesList?.().then((ds) => { const sel = $('#advDrive'); if (!sel || !ds) return; sel.innerHTML = '<option value="">اسألني كل مرة</option>' + ds.map((x) => `<option value="${esc(x.root)}">${esc(x.root)} — فاضي ${(x.free / 1073741824).toFixed(0)} GB</option>`).join(''); sel.value = data.settings.installDrive || ''; }); drawDevice(); $('#advLite').checked = !!data.settings.lite; $('#advReduceFx').checked = !!data.settings.noBlur; }
+  if (tab === 'advanced') { pv.drivesList?.().then((ds) => { const sel = $('#advDrive'); if (!sel || !ds) return; sel.innerHTML = '<option value="">اسألني كل مرة</option>' + ds.map((x) => `<option value="${esc(x.root)}">${esc(x.root)} — فاضي ${(x.free / 1073741824).toFixed(0)} GB</option>`).join(''); sel.value = data.settings.installDrive || ''; }); drawDevice(); $('#advLite').checked = !!data.settings.lite; $('#advTorGame').value = data.settings.torGame || ''; $('#advReduceFx').checked = !!data.settings.noBlur; }
   $('#setLang').value = data.settings.lang || 'ar';
   if (tab === 'moods') window.renderMoodSettings?.($('#setMoods'));
   if (tab === 'controls') window.renderControlSettings?.($('#setControls'));
@@ -2761,6 +2770,7 @@ function drawPlugins() {
 }
 // ---- advanced ----
 $('#advLite').onchange = () => { data.settings.lite = $('#advLite').checked; save(); applyPlugins(); };
+$('#advTorGame').onchange = () => { data.settings.torGame = $('#advTorGame').value; save(); if (data.settings.torGame) pv.torGameSpeed?.(data.settings.torGame); };
 $('#advReduceFx').onchange = () => { data.settings.noBlur = $('#advReduceFx').checked; save(); applyPlugins(); };
 $('#advOpenData').onclick = () => pv.openDataDir?.();
 $('#advLogs').onclick = () => { $('#settings').close(); openLogs('ev'); };
@@ -2936,6 +2946,7 @@ window.addEventListener('unhandledrejection', (e) => { if (/ERR_ABORTED|\(-3\)/.
   }
   window.Music?.init();
   window.Pad?.init();
+  if (data.settings.torGame) pv.torGameSpeed?.(data.settings.torGame);
   setTimeout(() => window.Shots?.scan(true), 3000);
   pv.ds4Path().then(async (exe) => {
     const apps = page('apps');
@@ -3249,7 +3260,7 @@ async function pushRemote() {
     ...allItems().filter((i) => isGameItem(i) && i.owned && !notGame(i)).slice(0, 300).map((i) => ({ id: i.id, name: i.name, img: pic(i), owned: true, sid: /^steam:\/\/(?:install|rungameid)\/(\d+)/.exec(i.target || '')?.[1] || '' })),
   ];
   const w = page('watch');
-  const watch = (w?.items || []).map((i) => ({ id: i.id, name: i.name, img: pic(i), url: isWeb(i.lastUrl || i.target) ? (i.lastUrl || i.target) : '', note: i.lastNote || '', time: i.lastTime || 0, fav: !!i.fav }));
+  const watch = (w?.items || []).map((i) => ({ id: i.id, name: i.name, img: pic(i), url: isWeb(i.lastUrl || i.target) ? (i.lastUrl || i.target) : '', note: i.lastNote || '', ep: epOf(i.lastNote, i.lastUrl), time: i.lastTime || 0, fav: !!i.fav }));
   if (window.Series && Date.now() - remoteShowsAt > 10 * 60000 && !window.SB_PAUSED?.()) {
     remoteShowsAt = Date.now();
     let mine = []; try { mine = w?.folders?.length ? await Series.scanAll() : []; } catch {}

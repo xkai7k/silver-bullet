@@ -2265,7 +2265,7 @@ function setRest(next, why) {
   log(next ? `pause: on (${why})` : `pause: off (${why})`);
   appPriority(next);
   try { torApi?.gameMode?.(next); } catch {}
-  try { mainWin?.webContents.setBackgroundThrottling(true); mainWin?.webContents.send('rest', next ? 'game' : '', why); } catch {}
+  try { mainWin?.webContents.send('rest', next ? 'game' : '', why); } catch {}
   if (next) setTimeout(() => { if (restState.game) try { mainWin?.webContents.session.clearCache(); } catch {} }, 6000);
 }
 // a game was started from Silver Bullet: pause right away (the helper learns which program it is once its window is in front)
@@ -2275,8 +2275,6 @@ function pauseForLaunch(name) {
   if (!restState.exe) restState.pendingUntil = Date.now() + 3 * 60 * 1000;
 }
 ipcMain.handle('rest:start', (_e, name) => { pauseForLaunch(name); return true; });
-// "⏸ أوقف الحين": stop now, before a game you start from outside; it learns the game once its window is in front
-ipcMain.handle('rest:manual', () => { restState.skip = ''; restState.pendingUntil = 0; setRest(true, 'by hand'); return true; });
 // no helper on this PC (no C# compiler): a launch that never became a game doesn't keep the app stopped
 setInterval(() => { if (!sbw && restState.game && !gamesRunning && restState.pendingUntil && Date.now() > restState.pendingUntil) setRest(false, 'no game showed up'); }, 30000);
 async function startWatcher() {
@@ -2345,6 +2343,7 @@ ipcMain.handle('overlay:note', (_e, icon, title, body) => {
 });
 // held Esc 3 seconds: back now; that same game won't pause the app again until it closes
 ipcMain.handle('rest:wake', () => { const g = restState.exe || ''; setRest(false, 'esc held'); if (g) { restState.skip = g; watchGame(g); } return true; });
+ipcMain.handle('win:throttle', (_e, on) => { try { mainWin?.webContents.setBackgroundThrottling(!!on); } catch {} return true; });
 ipcMain.handle('rest:get', () => (restState.game ? 'game' : ''));
 // memory, measured: logged now and then so a heavy part shows up
 function memLog(tag) {
@@ -2426,31 +2425,6 @@ ipcMain.handle('paths:check', async (_e, items) => {
     for (const k of ['image', 'hero', 'icon', 'rom']) { const v = String(it[k] || '').replace(/^file:\/\/\/?/, ''); if (local(v) && !fs.existsSync(decodeURIComponent(v)) && !hidden(decodeURIComponent(v))) bad.push(k); }
     for (const a of [].concat(it.args || [])) if (local(a) && /\.\w{2,4}$/.test(a) && !fs.existsSync(a)) bad.push('arg');
     if (bad.length) out.push({ id: it.id, bad });
-  }
-  return out;
-});
-// 🧹 Leftovers in the program's folder: old test scripts, logs and copies nothing uses any more (listed first; you confirm)
-ipcMain.handle('src:junk', () => {
-  const out = [], dir = SRC_DIR;
-  const size = (f) => { try { const st = fs.statSync(f); if (!st.isDirectory()) return st.size; let n = 0; for (const x of fs.readdirSync(f)) n += size(path.join(f, x)); return n; } catch { return 0; } };
-  let code = '';
-  const html = (() => { try { return fs.readFileSync(path.join(dir, 'index.html'), 'utf8'); } catch { return ''; } })();
-  for (const f of (() => { try { return fs.readdirSync(dir); } catch { return []; } })()) if (/\.(js|html|bat|vbs)$/i.test(f)) { try { code += fs.readFileSync(path.join(dir, f), 'utf8'); } catch {} }
-  const KEEP_JS = /^(main|preload|roms|boot|remote|torrent|deals)\.js$/i;
-  let top = []; try { top = fs.readdirSync(dir, { withFileTypes: true }); } catch {}
-  for (const e of top) {
-    const f = path.join(dir, e.name), n = e.name;
-    const junk = e.isFile() && (/^_(rt\w*|gaudit|datacopy)\.(txt|json)$/i.test(n) || /^_.*\.zip$/i.test(n) || /^(battery-debug\.txt|push-msg\.txt|preview-snap\.png|preview-log\.txt\.old|silver bullet\.zip)$/i.test(n)
-      || (/\.js$/i.test(n) && !KEEP_JS.test(n) && !html.includes(`src="${n}"`) && !code.includes(`'./${n.replace(/\.js$/i, '')}'`)));
-    if (junk) out.push({ file: f, name: n, size: size(f) });
-  }
-  let ps = []; try { ps = fs.readdirSync(path.join(dir, 'ps')); } catch {}
-  for (const n of ps) {
-    if (!/\.(ps1|cs)$/i.test(n)) continue;
-    const base = n.replace(/\.(ps1|cs)$/i, '');
-    if (/^(gitpush|zipsb)$/i.test(base)) continue; // the tools that publish the app (GitHub, the zip)
-    if (code.includes(n) || code.includes(`'${base}'`) || code.includes(`"${base}"`)) continue; // the app uses it
-    const f = path.join(dir, 'ps', n); out.push({ file: f, name: 'ps\\' + n, size: size(f) });
   }
   return out;
 });

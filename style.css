@@ -2113,12 +2113,12 @@ body:not(.home) #spotifyBar, body:not(.home) #moodBar { display: none !important
 .pin .cover.pin-cov .initial.nm::after { display: none; }
 .pin .cover.pin-cov:has(.cov) .initial { opacity: 0; }
 
-dialog.clean-dlg { width: min(560px, 92vw); }
-.clean-dlg .cl-list { max-height: 50vh; overflow: auto; display: grid; gap: 4px; padding: 6px; border: 1px solid var(--border); border-radius: 12px; }
-.clean-dlg .cl-list small { opacity: .6; margin-inline-start: auto; }
-.clean-dlg .cl-list label { display: flex; gap: 8px; align-items: center; }
 /* after a game: how long you played, and what the batteries did */
 #gameSum { position: fixed; left: 22px; bottom: 22px; z-index: 85; min-width: 280px; max-width: 380px; padding: 14px 18px; border-radius: 16px; background: rgba(14,17,25,.95); color: #fff; border: 1px solid rgba(255,255,255,.12); box-shadow: 0 12px 40px rgba(0,0,0,.5); transform: translateY(140%); transition: transform .35s; direction: rtl; }
 #gameSum.show { transform: none; }
 #gameSum b { font-size: 16px; display: block; margin-bottom: 6px; }
 #gameSum div { font-size: 14px; opacity: .9; line-height: 1.7; }
+
+/* which season / episode a site is on */
+.tile .sub.ep { color: var(--accent); font-weight: 700; opacity: 1; }
+.resume em.ep { display: block; font-style: normal; font-size: 12px; font-weight: 700; color: var(--accent); margin: 1px 0; }

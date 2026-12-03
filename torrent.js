@@ -173,8 +173,14 @@ function setupTorrents(ctx) {
   if (fs.existsSync(path.join(TOOL, 'session.txt')) && fs.statSync(path.join(TOOL, 'session.txt')).size > 0) setTimeout(() => ensure().catch(() => {}), 8000);
   // while you play: downloads keep going but slowly (1 MB/s down, 50 KB/s up), so the game's connection and ping stay clean;
   // full speed again when the game closes. Nothing is started if no download is running.
+  let gameSpeed = 'normal', slowed = false; // you choose: keep full speed while you play, or slow down for a clean ping
+  ipcMain.handle('tor:gamespeed', (_e, m) => { gameSpeed = m === 'slow' ? 'slow' : 'normal'; if (slowed && gameSpeed === 'normal') gameMode(false); return gameSpeed; });
+  ipcMain.handle('tor:active', async () => { if (!proc) return 0; try { const r = await rpc('aria2.tellActive', [['gid']]); return Array.isArray(r) ? r.length : 0; } catch { return 0; } });
   async function gameMode(on) {
     if (!proc) return;
+    if (on && gameSpeed !== 'slow') return;
+    if (!on && !slowed) return;
+    slowed = !!on;
     try { await rpc('aria2.changeGlobalOption', [on ? { 'max-overall-download-limit': '1M', 'max-overall-upload-limit': '50K' } : { 'max-overall-download-limit': '0', 'max-overall-upload-limit': '0' }]); log(on ? 'torrents slowed for the game' : 'torrents back to full speed'); }
     catch (e) { log('torrent speed change failed', e.message); }
   }
