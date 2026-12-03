@@ -329,7 +329,7 @@ function setupRoms(ctx) {
     })().catch((e) => log('firmware install failed', e.message)).finally(() => { fwBusy = false; });
   }
   setTimeout(() => { placeSwitchKeys(); installSwitchFirmware(); }, 8000);
-  setInterval(() => { if (!fs.existsSync(path.join(RYU, 'system', 'prod.keys')) || !fs.existsSync(path.join(RYU, 'sb-firmware.txt'))) { placeSwitchKeys(); installSwitchFirmware(); } }, 120000); // only looks around again while something is still missing
+  setInterval(() => { if (ctx.isPaused?.()) return; if (!fs.existsSync(path.join(RYU, 'system', 'prod.keys')) || !fs.existsSync(path.join(RYU, 'sb-firmware.txt'))) { placeSwitchKeys(); installSwitchFirmware(); } }, 120000); // only looks around again while something is still missing
   // the NSZ tool (open source, github.com/nicoboss/nsz), fetched once
   async function nszTool() {
     const dir = path.join(EMU_ROOT, '_tools', 'nsz');
@@ -426,7 +426,7 @@ function setupRoms(ctx) {
   const _add = pendingSwitch.add.bind(pendingSwitch);
   pendingSwitch.add = (f) => { _add(f); try { fs.writeFileSync(PEND_F, JSON.stringify([...pendingSwitch])); } catch {} return pendingSwitch; };
   setInterval(() => {
-    if (!pendingSwitch.size || !placeSwitchKeys()) return;
+    if (!pendingSwitch.size || ctx.isPaused?.() || !placeSwitchKeys()) return;
     const l = [...pendingSwitch]; pendingSwitch.clear(); try { fs.writeFileSync(PEND_F, '[]'); } catch {}
     for (const f of l) { handled.clear(); importFile(f, true); }
   }, 20000);
@@ -1158,6 +1158,19 @@ function setupRoms(ctx) {
     const keys = placeSwitchKeys(); installSwitchFirmware();
     log('bios added', got.join(', '));
     return { got, dir, ps1: placeBios('ps1'), ps2: placeBios('ps2'), switchKeys: keys };
+  });
+  // Is a dropped file a key / BIOS / firmware? (then it goes to the BIOS folder, not into the games)
+  ipcMain.handle('bios:is', (_e, f) => {
+    try {
+      const st = fs.statSync(f); const n = path.basename(f).toLowerCase();
+      if (st.isDirectory()) { const xs = fs.readdirSync(f); return xs.filter((x) => /\.nca$/i.test(x)).length >= 20 || (xs.length > 0 && xs.every((x) => /^(prod|title)\.keys$|\.(bin|rom0?|mec|nvm)$/i.test(x)) && xs.some((x) => /scph|bios|ps[12]|\.keys$/i.test(x))); }
+      if (/^(prod|title)\.keys$/.test(n)) return true;
+      if (/^(prod\.keys\.txt|keys\.txt|prod\.txt)$/.test(n) && st.size < 200e3) return /header_key|master_key/i.test(fs.readFileSync(f, 'utf8'));
+      if (/\.zip$/.test(n) && /firm(ware)?/.test(n)) return true;
+      if (/\.(rom0?|mec|nvm)$/.test(n)) return true;
+      if (/\.bin$/.test(n) && (/scph|bios|ps1|ps2|psx|rom1|erom|dc_?boot|dc_?flash|gba_bios|bios7|bios9|firmware/.test(n) || isPs1Bios(f) && !fs.readdirSync(path.dirname(f)).some((x) => /\.cue$/i.test(x)))) return true;
+    } catch {}
+    return false;
   });
   ipcMain.handle('rom:import', (_e, file) => {
     // archives and compressed Switch games need unpacking / converting first: that runs in the background and the game shows up when it's ready

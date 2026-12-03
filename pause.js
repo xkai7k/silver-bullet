@@ -1,0 +1,96 @@
+// Full pause ("إيقاف كامل") while you play. Loaded first, so every part of the app follows it.
+//  - game: a game started (from here, or any full-screen game in front). Everything stops: timers, drawing,
+//    animations, videos, background tunes, the controller and the keyboard. It stays stopped even if you come back
+//    into the app during the game. It comes back by itself when the game closes, or hold Esc (or B / ○ on the pad)
+//    for 3 seconds inside the app.
+//  - watch: a video full screen inside the app: only the rest of the app rests (the video's own timers keep going).
+(() => {
+  let mode = '';
+  window.SB_PAUSED = () => mode;
+
+  // ---- every repeating timer skips its turn while a game is on (the few that must keep going are marked keepAwake) ----
+  const _setInterval = window.setInterval.bind(window);
+  window.setInterval = (fn, ms, ...a) => (typeof fn !== 'function' ? _setInterval(fn, ms, ...a)
+    : _setInterval(() => { if (mode === 'game' && !fn.keepAwake) return; fn(...a); }, ms));
+  window.keepAwake = (fn) => { fn.keepAwake = true; return fn; };
+
+  // ---- the curtain you see if you open the app during a game ----
+  let veil = null;
+  function showVeil(on) {
+    if (on && !veil) {
+      veil = document.createElement('div');
+      veil.id = 'pauseVeil';
+      veil.innerHTML = `<div class="pv-card"><div class="pv-ico">⏸</div>
+        <b>البرنامج موقّف وأنت تلعب</b>
+        <span>عشان اللعبة تاخذ كل قوة الجهاز. يرجع لحاله أول ما تقفل اللعبة.</span>
+        <small>تبيه يرجع الحين؟ اضغط <kbd>Esc</kbd> مطوّل ٣ ثواني (أو زر الرجوع في اليد)</small>
+        <div class="pv-bar"><i></i></div></div>`;
+      document.body.appendChild(veil);
+    }
+    if (veil) veil.hidden = !on;
+  }
+  const bar = () => veil?.querySelector('.pv-bar i');
+
+  // ---- videos on the page (your own background video…) stop, and start again after ----
+  const stopped = new Set();
+  function videos(play) {
+    if (!play) { document.querySelectorAll('video').forEach((v) => { if (!v.paused) { stopped.add(v); try { v.pause(); } catch {} } }); return; }
+    for (const v of stopped) if (v.isConnected) v.play().catch(() => {});
+    stopped.clear();
+  }
+
+  function apply(next, why) {
+    if (next === mode) return;
+    const was = mode; mode = next;
+    document.body.classList.toggle('sb-rest', !!next);
+    document.body.classList.toggle('sb-rest-watch', next === 'watch');
+    showVeil(next === 'game');
+    holdCancel();
+    if (next === 'game') {
+      pv.log?.(`pause on${why ? ' (' + why + ')' : ''}`);
+      try { window.Music?.pauseForApp?.(); } catch {}
+      try { typeof spDockSync === 'function' && spDockSync(false); } catch {} // Spotify docked in its page steps aside
+      videos(false);
+      document.querySelectorAll('dialog[open]').forEach((d) => { if (!d.classList.contains('keep-open')) try { d.close(); } catch {} });
+      setTimeout(() => { if (mode === 'game') pv.freeMemory?.(); }, 4000); // the game is loading: give memory back
+    } else if (next === 'watch') {
+      setTimeout(() => { if (mode) pv.freeMemory?.(); }, 4000);
+    } else if (was) {
+      if (was === 'game') { pv.log?.(`pause off${why ? ' (' + why + ')' : ''}`); videos(true); toast?.('⚡ رجع البرنامج'); }
+      // waking up: draw the page again calmly, once the window is idle
+      const redraw = () => { try { if (typeof renderPage === 'function' && currentPageId) renderPage(); else if (typeof render === 'function') render(); } catch {} };
+      (window.requestIdleCallback || setTimeout)(redraw, { timeout: 800 });
+    }
+  }
+  window.Rest = { set: apply, get: () => mode };
+  window.addEventListener('DOMContentLoaded', () => {
+    pv.onRest?.((m, why) => { if (m) apply(m, why); else if (mode === 'game') apply('', why); });
+    pv.restGet?.().then((m) => { if (m) apply(m, 'already on'); }).catch(() => {});
+    // watching full screen inside the app: the rest of the app rests
+    new MutationObserver(() => {
+      const full = document.body.classList.contains('wv-full');
+      if (full && !mode) apply('watch', 'full-screen video');
+      else if (!full && mode === 'watch') apply('', 'video done');
+    }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  });
+
+  // ---- hold Esc (or the pad's back button) 3 seconds: back now ----
+  let holdT = null, holdAt = 0, raf = 0;
+  function holdStart() {
+    if (holdT || mode !== 'game') return;
+    holdAt = performance.now();
+    holdT = setTimeout(() => { holdT = null; holdCancel(); pv.restWake?.(); apply('', 'esc held'); }, 3000);
+    const step = () => { if (!holdT) return; const b = bar(); if (b) b.style.width = Math.min(100, ((performance.now() - holdAt) / 3000) * 100) + '%'; raf = requestAnimationFrame(step); };
+    raf = requestAnimationFrame(step);
+  }
+  function holdCancel() { clearTimeout(holdT); holdT = null; cancelAnimationFrame(raf); const b = bar(); if (b) b.style.width = '0'; }
+  window.PauseHold = { start: holdStart, cancel: holdCancel };
+  // while paused, the keyboard does nothing else in the app
+  window.addEventListener('keydown', (e) => {
+    if (mode !== 'game') return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (e.key === 'Escape' && !e.repeat) holdStart();
+  }, true);
+  window.addEventListener('keyup', (e) => { if (e.key === 'Escape') holdCancel(); if (mode === 'game') { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  window.addEventListener('blur', holdCancel);
+})();

@@ -296,10 +296,10 @@ function save() {
 }
 function page(id = currentPageId) { return data.pages.find((p) => p.id === id); }
 function findItem(itemId) {
-  for (const p of data.pages) { const it = p.items.find((i) => i.id === itemId); if (it) return { page: p, item: it }; }
+  for (const p of data.pages) { const it = (p.items || []).find((i) => i.id === itemId); if (it) return { page: p, item: it }; }
   return null;
 }
-const allItems = () => data.pages.flatMap((p) => p.items);
+const allItems = () => data.pages.flatMap((p) => p.items || []);
 // Anything you delete is remembered, so imports and folder scans never bring it back
 const itemKey = (i) => i.emuId ? 'emu:' + i.emuId : i.rom ? 'rom:' + i.rom.toLowerCase() : 't:' + String(i.target || '').toLowerCase() + (i.args ? '|' + JSON.stringify(i.args) : '');
 // a Retro Project game is the same game whichever of its files it points at ("x.exe", "x.rpsaexe", another copy inside): its folder
@@ -595,7 +595,7 @@ function renderPage() {
 
   const addTile = `<div class="tile add" id="addTile"><div class="cover"><span class="initial">+</span></div><div class="label">إضافة</div></div>`;
   const emptyMsg = {
-    games: 'الصفحة فاضية. اضغط "⤓ استيراد" لجلب ألعابك من ستيم وإبيك، أو + لإضافة لعبة.',
+    games: 'الصفحة فاضية. اضغط "⤓ ألعابي من المتاجر" لجلب ألعابك من ستيم وإبيك وغيرها، أو + لإضافة لعبة.',
     emu: 'اضغط "⚙ المحاكيات" فوق، واختر المحاكي ومجلد الألعاب لكل منصة، وتنضاف الألعاب لحالها.',
     apps: 'اسحب أي برنامج أو اختصار من سطح المكتب وأفلته هنا، أو اضغط +.',
     mods: 'حط مودات وتعريبات ألعابك في مجلد المودات، أو أضف هنا أي ملف أو مجلد.',
@@ -689,7 +689,7 @@ function renderPage() {
       ...(p.id === 'watch' || p.type === 'watch' ? [{ label: item.fav ? '☆ شيله من المفضلة' : '⭐ أضفه للمفضلة', run: () => { item.fav = !item.fav; save(); renderPage(); pushRemote(); } }] : []),
       { label: item.pinTop ? '📍 شيلها من أول القائمة' : '📍 ثبّتها أول القائمة', run: () => { if (item.pinTop) delete item.pinTop; else item.pinTop = Date.now(); save(); renderPage(); pushRemote(); toast(item.pinTop ? `📍 ${item.name} صارت أول القائمة` : 'رجعت لمكانها'); } },
       { label: '📌 ثبّت فوق (دخول سريع)', run: () => window.SB?.pin(item.id) },
-      ...((data.moods || []).length ? [{ label: '✨ أضفه لمود…', run: () => setTimeout(() => showCtx(e, data.moods.map((m) => ({ label: `${m.emoji || ''} ${m.name}${m.items.includes(item.id) ? ' ✓' : ''}`, run: () => { m.items = m.items.includes(item.id) ? m.items.filter((x) => x !== item.id) : [...m.items, item.id]; save(); toast(m.items.includes(item.id) ? `انضاف لمود ${m.name}` : `انشال من مود ${m.name}`); } }))), 0) }] : []),
+      ...((data.moods || []).length ? [{ label: '✨ أضفه لمزاج…', run: () => setTimeout(() => showCtx(e, data.moods.map((m) => ({ label: `${m.emoji || ''} ${m.name}${m.items.includes(item.id) ? ' ✓' : ''}`, run: () => { m.items = m.items.includes(item.id) ? m.items.filter((x) => x !== item.id) : [...m.items, item.id]; save(); toast(m.items.includes(item.id) ? `انضاف لمود ${m.name}` : `انشال من مود ${m.name}`); } }))), 0) }] : []),
       { label: '🖼 غيّر الصورة (من جهازك)', run: async () => { const f = await pv.pickFile('image'); if (f) { item.image = f; delete item.noArt; delete item.hero; save(); renderPage(); toast('تم'); } } },
       ...(!isWeb(item.target) && (!item.image || item.noArt) ? [{ label: '🔍 جيب صورة تلقائياً', run: () => { delete item.noArt; autoCoverFor(item, true); } }] : []),
       ...(isGameItem(item, findItem(item.id)?.page) && !item.store ? [{ label: '🏷 التصنيف (أكشن، مغامرة…)', run: () => editGenres(item) }] : []),
@@ -924,7 +924,7 @@ function renderDrawer() {
   const quick = [
     ['home', '🏠', 'الرئيسية'], ['ratings', '⭐', 'التقييم'], ['theme', '🎨', 'الثيمات'], ['settings', '⚙️', 'الإعدادات'],
     ['pad', '🎮', 'اليد والأجهزة'], ['emu', '🕹️', 'المحاكيات'], ['help', '؟', 'التعليمات'],
-    ['downloads', '⬇', 'التحميلات'], ['logs', '📜', 'السجلات'], ['stores', '🛒', 'المتاجر'], ['features', '✨', 'المزايا'],
+    ['downloads', '⬇', 'التحميلات'], ['logs', '📜', 'السجلات'], ['stores', '🛒', 'المتاجر'], ['features', '✨', 'وش يسوي البرنامج'],
   ];
   // only what isn't already on the screen: the top bar (rating, help), the dock (themes) and the home page cards (games, emulators…)
   const shown = (id) => { const el = document.getElementById(id); return !!el && !el.hidden && el.offsetParent !== null; };
@@ -936,12 +936,12 @@ function renderDrawer() {
     <div class="nav-sep">مجلداتك</div>
     <button data-nav="mods"><span>🧩</span>المودات والتعريبات<small>اسحبها هنا</small></button>
     <button data-nav="keys"><span>🔑</span>المفاتيح والبايوس<small>السويتش وغيره</small></button>
-    <div class="nav-sep">أكثر</div>
     <div class="nav-sep">الجوال والآيباد</div>
-    <button data-nav="deck"><span>🎛️</span>ستريم ديك<small>خصّص الأزرار</small></button>
-    <button data-nav="mixer"><span>🎚️</span>الميكسر<small>صوت كل برنامج</small></button>
-    <button data-nav="plugins"><span>🔌</span>الإضافات<small>شغّل أو طفّي</small></button>
-    <button data-nav="newpage"><span>＋</span>صفحة جديدة</button>
+    <button data-nav="deck"><span>🎛️</span>ستريم ديك<small>أزرار تتحكم بالكمبيوتر من الجوال</small></button>
+    <button data-nav="mixer"><span>🎚️</span>الميكسر<small>صوت كل برنامج من الجوال</small></button>
+    <div class="nav-sep">أدوات</div>
+    <button data-nav="plugins"><span>🔌</span>تشغيل وإطفاء المزايا<small>طفّ اللي ما تحتاجه ويخف البرنامج</small></button>
+    <button data-nav="newpage"><span>＋</span>صفحة جديدة<small>تظهر بطاقة في الرئيسية</small></button>
     <div class="dr-end"><button data-nav="restart"><span>🔄</span>إعادة تشغيل البرنامج</button><button data-nav="quit" class="danger"><span>⏻</span>إغلاق البرنامج</button></div>`;
   nav.querySelectorAll('[data-nav]').forEach((b) => {
     b.onclick = () => {
@@ -1001,7 +1001,7 @@ async function openLogs(tab = 'dl') {
     const ev = r.events.filter((l) => !onlyErr || isErr(l));
     logsDlg.innerHTML = `
       <div class="lg-head"><h2>📜 السجلات</h2><span class="spacer"></span>
-        <div class="seg"><button class="${tab === 'dl' ? 'on' : ''}" data-tab="dl">⬇ اللي حمّلته</button><button class="${tab === 'ev' ? 'on' : ''}" data-tab="ev">⚡ اللي صار</button></div>
+        <div class="seg"><button class="${tab === 'dl' ? 'on' : ''}" data-tab="dl">⬇ اللي حمّلته</button><button class="${tab === 'ev' ? 'on' : ''}" data-tab="ev">📋 كل اللي صار</button></div>
         <button class="btn ghost sm" data-x>✕</button></div>
       ${tab === 'dl' ? (r.history.length ? `<div class="lg-list">${r.history.map((h) => `<div class="lg-row"><time>${when(h.t)}</time><b>${esc(h.kind)}</b><span dir="auto">${esc(h.what)}</span></div>`).join('')}</div>` : '<div class="empty small">لسا ما حمّلت شي من هنا</div>')
         : `<div class="lg-tools"><label><input type="checkbox" id="lgErr" ${onlyErr ? 'checked' : ''}> الأخطاء بس</label><span class="spacer"></span><button class="btn ghost sm" id="lgOpen">📂 افتح ملف السجل</button></div>
@@ -1595,11 +1595,15 @@ async function launchItemNow(item) {
   if (item.rom) { // console game: straight into the right emulator
     toast(`🎮 جاري تشغيل ${item.name}…`);
     const e2 = await pv.romLaunch(item.id, item.rom, item.console, item.emuPref || '');
-    if (e2) toast(e2);
+    if (e2) toast(e2); else pv.restStart?.(item.name); // the game is starting: the whole app stops until it closes
     return;
   }
-  const err = await pv.launch(item.target, item.id, item.args);
+  // a game (games / emulators page): the app stops completely while you play
+  const pt = findItem(item.id)?.page?.type || findItem(item.id)?.page?.id;
+  const isGame = ['games', 'emu'].includes(pt);
+  const err = await pv.launch(item.target, item.id, item.args, isGame);
   toast(err ? `ما قدرت أفتح: ${err}` : `جاري فتح ${item.name}…`);
+  if (!err && isGame) setTimeout(() => pv.restStart?.(item.name), 1500);
 }
 
 let videoPoll = null;
@@ -1886,6 +1890,7 @@ document.addEventListener('dragend', () => { innerDrag = false; }, true);
 const hasFiles = (e) => { const t = [...(e.dataTransfer?.types || [])]; return !innerDrag && (t.includes('Files') || t.includes('text/uri-list')) && !t.includes('text/sb-item') && !t.includes('text/sb-tier'); }; // files, or a link dragged from a browser
 // Where a dropped file goes: the page you're on; from the home screen, a best guess (game / emulator / program)
 const WATCH_RE = /(youtube\.com|youtu\.be|netflix|disneyplus|shahid|primevideo|osnplus|crunchyroll|twitch\.tv|anime|hulu|hbomax|max\.com|tod\.tv|starz|appletv|kick\.com|vimeo|dailymotion|movie|series|watch)/i;
+const VIDEO_FILE = /\.(mp4|mkv|webm|m4v|mov|avi|wmv|ts)$/i;
 const MUSIC_RE = /(spotify|anghami|soundcloud|music\.apple|deezer|tidal|music\.youtube)/i;
 // websites you drop: watching → مشاهدة, music → its page, game launchers → الألعاب, the rest → مواقع (made the first time)
 function siteTarget(u) {
@@ -1896,16 +1901,17 @@ function siteTarget(u) {
   if (!sites) { sites = { id: 'sites', name: 'مواقع', icon: '🌐', items: [] }; const ai = data.pages.findIndex((x) => x.id === 'apps'); data.pages.splice(ai >= 0 ? ai + 1 : data.pages.length, 0, sites); }
   return sites;
 }
+// Where a dropped thing belongs, whatever page you're on: a game → الألعاب, an emulator → المحاكيات, a website → its page.
+// Only a plain program with no clear home stays on the page you dropped it on (or goes to التطبيقات from the home screen).
 function dropTarget(path, sn) {
   const cur = currentPageId ? page() : null;
-  if (cur && cur.items && !['games', 'emu'].includes(cur.type)) return cur; // dropped inside a page of yours: it goes there
-  if (sn?.kind === 'url') return siteTarget(sn.url);
-  if (sn?.game && page('games')) return page('games');
-  if (cur && cur.items) return cur;
   const p = String(path || '').toLowerCase();
-  const emuNames = /(retroarch|duckstation|pcsx2|rpcs3|shadps4|ppsspp|vita3k|dolphin|cemu|gopher64|snes9x|mesen|mgba|melonds|azahar|citra|lime3ds|flycast|xemu|xenia|ryujinx|yuzu|eden|citron|sudachi|suyu|torzu)/;
+  const emuNames = /(retroarch|duckstation|pcsx2|rpcs3|shadps4|ppsspp|vita3k|dolphin|cemu|gopher64|snes9x|mesen|mgba|melonds|azahar|citra|lime3ds|flycast|xemu|xenia|ryujinx|yuzu|eden|citron|sudachi|suyu|torzu)[^\\/]*$/;
+  if (sn?.kind === 'url') return siteTarget(sn.url);
   if (emuNames.test(p) && emuPage()) return emuPage();
-  if (/steamapps|epic games|riot games|ubisoft|ea games|rockstar games|gog galaxy|\\games\\|xboxgames|battle\.net|launcher/.test(p) && page('games')) return page('games');
+  if (sn?.game && page('games')) return page('games');
+  if (/steamapps|epic games|riot games|ubisoft|ea games|rockstar games|gog galaxy|\\games\\|xboxgames|battle\.net/.test(p) && !/launcher/.test(p) && page('games')) return page('games');
+  if (cur && cur.items && !['games', 'emu', 'mods'].includes(cur.type)) return cur; // a program dropped inside a page of yours: it goes there
   return page('apps') || data.pages.find((x) => x.items) || data.pages[0];
 }
 // The "drop here" curtain: shown while a file hovers over the window, gone the moment the drag ends or leaves (even when cancelled)
@@ -1914,7 +1920,7 @@ const dz = () => $('#dropZone');
 function showDrop() {
   if ($('#detail') && !$('#detail').hidden) return; // on a game's page, files go to its mods box instead
   const t = currentPageId ? page() : null;
-  dz().querySelector('div').textContent = t?.items ? `أفلته هنا وينضاف إلى ${t.name}` : 'أفلته هنا: الألعاب تروح للألعاب، والمحاكيات للمحاكيات، والباقي للتطبيقات';
+  dz().querySelector('div').textContent = 'أفلته هنا وأنا أحطه في مكانه: الألعاب للألعاب، المحاكيات للمحاكيات، المفاتيح والبايوس لمجلدها، مجلدات المسلسلات للمشاهدة، والبرامج ' + (t?.items && !['games', 'emu', 'mods'].includes(t.type) ? `لـ${t.name}` : 'للتطبيقات');
   dz().hidden = false;
 }
 function hideDrop() { dragDepth = 0; if (dz()) dz().hidden = true; }
@@ -2045,6 +2051,27 @@ window.addEventListener('drop', async (e) => {
       const info = await pv.fileInfo(p);
       if (!info.exists) { why = 'الملف مو موجود'; pv.log('drop: missing ' + p); continue; }
       if (!(await safeFile(p))) { toast('ما أضفته 👍'); dupN++; continue; }
+      // keys / BIOS / firmware: straight to the BIOS folder, where every emulator finds them (never into the games)
+      if (!/\.(exe|lnk|url|torrent)$/i.test(p) && await pv.biosIs?.(p).catch(() => false)) {
+        const r = await pv.biosAdd([p]).catch(() => null);
+        pv.log('drop: key / BIOS -> ' + p);
+        toast(r?.got?.length ? `🔑 ${info.name}: حطيته في مجلد البايوس، والمحاكيات تلقاه لحالها` : 'ما قدرت أحط الملف في مجلد البايوس'); busyN++; continue;
+      }
+      // videos: a folder of episodes or movies (or a video inside one) goes to المشاهدة ← مسلسلاتي وأفلامي
+      if ((info.dir || VIDEO_FILE.test(p)) && page('watch')) {
+        const dir = info.dir ? p : p.replace(/[\\/][^\\/]+$/, '');
+        const general = /^[a-z]:[\\/]?$|[\\/](downloads|desktop|videos|documents|onedrive)[\\/]?$/i.test(dir);
+        const gameDir = info.dir && (await pv.dropSniff?.(p).catch(() => null))?.game; // a game's folder (its cutscene videos don't make it a series)
+        const shows = !general && !gameDir ? await pv.seriesScan?.([dir]).catch(() => []) : [];
+        if (shows?.length) {
+          const w = page('watch'); w.folders ||= [];
+          if (w.folders.some((f) => f.toLowerCase() === dir.toLowerCase())) { toast(`${info.dir ? info.name : 'المجلد'} موجود من قبل في ${w.name}`); dupN++; continue; }
+          w.folders.push(dir); lastTarget = w; n++;
+          pv.log('drop: videos -> watch folders ' + dir);
+          continue;
+        }
+        if (!info.dir) { pv.launch(p); toast(`▶ فتحت ${info.name}. (عشان ينحفظ وين وقفت: اسحب المجلد اللي فيه بدل الملف)`, 6000); busyN++; continue; }
+      }
       if (/\.torrent$/i.test(p) && currentPageId === 'games' && gamesTab === 'tor') { await addToTorLib(p); busyN++; continue; }
       if (/\.torrent$/i.test(p)) { addToTorLib(p, true);
         const r = await pv.torAdd(p); toast(r.ok ? '🔎 جاري البحث عن مصادر… تشوف التقدم تحت يسار' : `ما قدرت: ${r.error}`); busyN++; continue; }
@@ -2304,7 +2331,7 @@ $('#spotifyBar').oncontextmenu = (e) => showCtx(e, [
 // (menu, dialog, detail screen, web tab...) needs to be on top, and when you leave the page.
 let spDock = { on: false, rect: '' };
 function spDockBlocked() {
-  return !!(document.querySelector('dialog[open]') || document.body.classList.contains('drawer-open')
+  return !!(window.SB_PAUSED?.() === 'game' || document.querySelector('dialog[open]') || document.body.classList.contains('drawer-open')
     || !$('#ctx')?.hidden || !$('#webWrap').hidden || ($('#detail') && !$('#detail').hidden)
     || document.querySelector('#viewer:not([hidden])') || document.hidden);
 }
@@ -2558,17 +2585,17 @@ const PLUGINS = [
   ['tunes', '💿', 'ألحان الخلفية (القرص)', 'موسيقى هادية لما ما فيه شي شغّال'],
   ['scenes', '🌄', 'المناظر المتحركة', 'السماء والنجوم والمباني خلف الصفحات'],
   ['party', '👥', 'تابع معي', 'زر المتابعة مع غيرك في صفحة المشاهدة'],
-  ['battery', '🔋', 'تنبيه شحن اليد والسماعة', 'يقول لك إذا الشحن قرب يخلص'],
+  ['battery', '🔋', 'شحن اليد والسماعة', 'يعرض نسبة الشحن فوق، وينبهك إذا قرب يخلص'],
 ];
 const plugOn = (k) => (data.settings.plugins || {})[k] !== false;
 function applyPlugins() {
-  document.body.classList.toggle('no-akai', !plugOn('akai'));
   document.body.classList.toggle('no-tunes', !plugOn('tunes'));
   document.body.classList.toggle('no-scenes', !plugOn('scenes'));
   document.body.classList.toggle('no-party', !plugOn('party'));
   document.body.classList.toggle('lite', !!data.settings.lite);
   document.body.classList.toggle('no-blur', !!data.settings.noBlur);
   if (!plugOn('tunes')) window.Music?.pause?.();
+  window.Pad?.redraw?.();
 }
 // ---------- Self test: walk through every screen and the read-only parts of the PC side; anything that breaks goes in the log ----------
 async function selfTest() {
@@ -2645,7 +2672,6 @@ async function deviceScan(fresh) {
     const weak = (d.ramGB && d.ramGB <= 8) || (d.cores && d.cores <= 4) || (!strongGpu && !navigator.gpu);
     if (weak) { data.settings.lite = true; data.settings.noBlur = true; did.push('وضع خفيف'); }
     if (d.laptop && !weak) { data.settings.noBlur = true; did.push('أخف على البطارية'); }
-    if (!d.bluetooth && !(d.wireless || []).length) { (data.settings.plugins ||= {}).battery = false; did.push('بدون تنبيه الشحن (ما فيه أجهزة لاسلكية)'); }
     if (weak) (data.settings.plugins ||= {}).scenes = false;
     data.settings.deviceTuned = Date.now();
     save(); applyPlugins();
@@ -2708,120 +2734,6 @@ $('#advLite').onchange = () => { data.settings.lite = $('#advLite').checked; sav
 $('#advReduceFx').onchange = () => { data.settings.noBlur = $('#advReduceFx').checked; save(); applyPlugins(); };
 $('#advOpenData').onclick = () => pv.openDataDir?.();
 $('#advLogs').onclick = () => { $('#settings').close(); openLogs('ev'); };
-
-// ---------- Voice commands ----------
-const AR_FILLER = /^(?:(?:يا|طيب|لو سمحت|ممكن)\s+)*(?:(?:شغل|شغلي|شغللي|شغل لي|افتح|افتحي|افتح لي|افتحلي|ابي|ابغي|ابغا|ابا|ودني|ودني على|وديني|روح|رح|خذني|ادخل|دخلني|حط|حط لي|حطلي|خل|خلي|خله|ابدا|عطني|play|open|start)\s+)+/;
-function normAr(s) {
-  return String(s || '').toLowerCase()
-    .replace(/[ً-ْـٰ]/g, '')
-    .replace(/[إأآٱا]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/ؤ/g, 'و').replace(/ئ/g, 'ي').replace(/گ/g, 'ك').replace(/[ڤ]/g, 'ف')
-    .replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
-}
-const LATIN = [['sh', 'ش'], ['ch', 'تش'], ['th', 'ث'], ['ph', 'ف'], ['kh', 'خ'], ['gh', 'غ'], ['oo', 'و'], ['ee', 'ي'], ['ck', 'ك'], ['qu', 'كو']];
-const LETTER = { a: 'ا', b: 'ب', c: 'ك', d: 'د', e: 'ي', f: 'ف', g: 'ج', h: 'ه', i: 'ي', j: 'ج', k: 'ك', l: 'ل', m: 'م', n: 'ن', o: 'و', p: 'ب', q: 'ك', r: 'ر', s: 'س', t: 'ت', u: 'و', v: 'ف', w: 'و', x: 'كس', y: 'ي', z: 'ز' };
-function latinToAr(s) {
-  let t = String(s).toLowerCase();
-  for (const [a, b] of LATIN) t = t.split(a).join(b);
-  return t.replace(/[a-z]/g, (c) => LETTER[c] || '');
-}
-const skeleton = (s) => s.replace(/[اويهع\s]/g, '').replace(/[جغق]/g, 'ج').replace(/[سصث]/g, 'س').replace(/[تط]/g, 'ت').replace(/[دض]/g, 'د').replace(/[زذظ]/g, 'ز');
-function lev(a, b) {
-  const m = a.length, n = b.length; if (!m) return n; if (!n) return m;
-  let prev = Array.from({ length: n + 1 }, (_, j) => j);
-  for (let i = 1; i <= m; i++) {
-    const cur = [i];
-    for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-    prev = cur;
-  }
-  return prev[n];
-}
-function sim(a, b) {
-  if (!a || !b) return 0;
-  if (a === b) return 1;
-  const [s, l] = a.length < b.length ? [a, b] : [b, a];
-  if (s.length >= 3 && l.includes(s) && s.length / l.length >= 0.45) return 0.75 + 0.25 * (s.length / l.length);
-  return 1 - lev(a, b) / Math.max(a.length, b.length);
-}
-function phraseScore(spoken, phrase) {
-  const p = normAr(/[a-z]/i.test(phrase) ? latinToAr(phrase) : phrase);
-  const p2 = normAr(phrase);
-  return Math.max(sim(spoken, p), sim(spoken, p2), 0.95 * sim(skeleton(spoken), skeleton(p)));
-}
-
-function voiceCandidates() {
-  const c = [];
-  const add = (phrases, label, run) => { for (const ph of phrases) if (ph && String(ph).trim()) c.push({ ph: String(ph).trim(), label, run }); };
-  add(['رجوع', 'ارجع', 'back'], 'رجوع', () => { if (!$('#webWrap').hidden) closeWeb(); else if (currentPageId) goHome(); });
-  add(['الرئيسيه', 'الصفحه الرئيسيه', 'هوم', 'home'], 'الرئيسية', goHome);
-  add(['الافضل', 'الليدر بورد', 'المتصدرين'], '🏆 الأفضل', () => goPage(currentPageId && page().type !== 'apps' ? currentPageId : 'games', '__top'));
-  add(['وقف الموسيقى', 'وقف الاغنيه', 'اسكت', 'بوز', 'شغل الموسيقى', 'شغل الاغاني', 'موسيقى', 'pause'], '⏯ الموسيقى', () => media('playpause', '⏯'));
-  add(['الاغنيه الي بعدها', 'الاغنيه التاليه', 'التالي', 'next'], '⏭ التالية', () => media('next', '⏭ التالية'));
-  add(['الاغنيه الي قبلها', 'الاغنيه السابقه', 'السابق'], '⏮ السابقة', () => media('prev', '⏮ السابقة'));
-  add(['الثيمات', 'غير الثيم'], 'الثيمات', openThemePicker);
-  add(['شغل الالحان', 'شغل اللحن', 'الالحان', 'القرص'], '🎵 الألحان', () => window.Music?.play());
-  add(['وقف الالحان', 'وقف اللحن', 'سكت اللحن'], '⏸ الألحان', () => window.Music?.pause());
-  add(['القائمه', 'المنيو'], 'القائمة', openDrawer);
-  const THEME_WORDS = { wood: ['خشبي', 'كلاسيك'], cyber: ['سايبر', 'سايبر بانك'], miami: ['ميامي', 'جي تي اي', 'جراند', 'قراند'], farm: ['ستاردو', 'ستاردو فالي', 'مزرعه'], blocks: ['ماينكرافت', 'مكعبات'], arcade: ['اركيد', 'ريترو'], souls: ['سولز', 'دارك سولز', 'الدن رينق'], pirate: ['ون بيس', 'قراصنه', 'البحر'], najdi: ['نجدي', 'نجد', 'الطين'], vintage: ['فينتج', 'كلاسيك غامق', 'قديم'] };
-  for (const t of THEMES) {
-    const short = t.name.replace(/\s*\(.*\)/, '');
-    add([`ثيم ${t.name}`, `ثيم ${short}`, short, ...(THEME_WORDS[t.id] || []).flatMap((w) => [w, `ثيم ${w}`])], `ثيم ${short}`, () => { setTheme(t.id); toast(`ثيم ${short}`); });
-  }
-  for (const p of data.pages) {
-    add([p.name, `صفحه ${p.name}`, p.id === 'emu' ? 'المحاكي' : '', p.id === 'games' ? 'الالعاب' : '', p.id === 'watch' ? 'الافلام' : '', p.id === 'mods' ? 'المودات' : ''], `${p.icon} ${p.name}`, () => goPage(p.id));
-    for (const cat of new Set(p.items.flatMap((i) => i.categories || []))) add([cat, `مود ${cat}`, `العاب ${cat}`], `${p.name}: ${cat}`, () => goPage(p.id, cat));
-    for (const i of p.items) add([...String(i.voice || '').split(/[,،]/), i.name], i.name, () => launchItem(i));
-  }
-  return c;
-}
-
-// ---------- Music by voice: works inside the app and (only this) from outside it ----------
-// "قدّم الأغنية" / "الأغنية اللي بعدها" / "go to the next song" / "خل الصوت 32" / "ارفع الصوت"…
-const AR_NUM = { 'صفر': 0, 'واحد': 1, 'اثنين': 2, 'ثنين': 2, 'ثلاث': 3, 'ثلاثه': 3, 'اربع': 4, 'اربعه': 4, 'خمس': 5, 'خمسه': 5, 'ست': 6, 'سته': 6, 'سبع': 7, 'سبعه': 7, 'ثمان': 8, 'ثمانيه': 8, 'ثماني': 8, 'تسع': 9, 'تسعه': 9, 'عشر': 10, 'عشره': 10,
-  'عشرين': 20, 'ثلاثين': 30, 'اربعين': 40, 'خمسين': 50, 'ستين': 60, 'سبعين': 70, 'ثمانين': 80, 'تسعين': 90, 'ميه': 100, 'مية': 100, 'نص': 50, 'النص': 50,
-  'one': 1, 'two': 2, 'three': 3, 'four': 4, 'five': 5, 'six': 6, 'seven': 7, 'eight': 8, 'nine': 9, 'ten': 10, 'twenty': 20, 'thirty': 30, 'forty': 40, 'fifty': 50, 'sixty': 60, 'seventy': 70, 'eighty': 80, 'ninety': 90, 'hundred': 100, 'half': 50 };
-function spokenNumber(t) {
-  const d = String(t).replace(/[٠-٩]/g, (c) => '٠١٢٣٤٥٦٧٨٩'.indexOf(c)).match(/\d{1,3}/);
-  if (d) return Math.min(100, Number(d[0]));
-  let n = 0, hit = false;
-  for (const w of normAr(t).split(/\s+|و(?=\S)/)) { const v = AR_NUM[w.replace(/^و/, '')] ?? AR_NUM[w]; if (v !== undefined) { n += v; hit = true; } }
-  return hit ? Math.min(100, n) : null;
-}
-window.musicVoice = function musicVoice(text) {
-  const t = normAr(text).replace(/\s+/g, ' ');
-  if (!t) return null;
-  const song = /(اغنيه|اغاني|الاغنيه|الاغاني|المقطع|الموسيقى|سبوتيفاي|song|track|music|spotify)/i;
-  const say = (msg) => ({ ok: true, msg });
-  if (/(صوت|volume|vol\b|sound|ارفع|نزل|وطي|علي|قصر|خفف)/i.test(t)) {
-    const n = spokenNumber(t);
-    let lv = data.settings.spVol ?? 50;
-    if (n !== null) lv = n;
-    else if (/(ارفع|علي|زيد|اعلى|up|louder|raise)/i.test(t)) lv = Math.min(100, lv + 15);
-    else if (/(نزل|وطي|قصر|خفف|اخفض|down|lower|quieter)/i.test(t)) lv = Math.max(0, lv - 15);
-    else return null;
-    data.settings.spVol = lv; save();
-    pv.setVolume?.(lv, 'spotify').then((r) => { if (r === 'none') pv.setVolume(lv, 'master'); });
-    return say(`🔊 الصوت ${lv}`);
-  }
-  if (/(قدم|بعدها|التالي|التاليه|الجاي|الجايه|سكب|سكيب|غير الاغنيه|غيرها|next|skip)/i.test(t) && (song.test(t) || t.split(' ').length <= 4)) { media('next'); setTimeout(pollSpotify, 900); return say('⏭ الأغنية اللي بعدها'); }
-  if (/(قبلها|السابق|السابقه|رجع الاغنيه|ارجع للاغنيه|previous|prev|last song|go back)/i.test(t) && (song.test(t) || t.split(' ').length <= 4)) { media('prev'); setTimeout(pollSpotify, 900); return say('⏮ الأغنية اللي قبلها'); }
-  if (/(وقف|اسكت|بوز|pause|stop)/i.test(t) && song.test(t)) { media('playpause'); return say('⏸ وقفتها'); }
-  if (/(كمل|شغل|play|resume)/i.test(t) && song.test(t) && !/شغل (لعبه|العاب)/.test(t)) { media('playpause'); return say('▶ كملت'); }
-  return null;
-};
-window.handleVoice = function handleVoice(text) {
-  const raw = normAr(text);
-  const spoken = raw.replace(AR_FILLER, '').trim() || raw;
-  if (!spoken) return { ok: false, msg: 'ما سمعت شي، جرّب مرة ثانية' };
-  const mv = window.musicVoice(text); if (mv) return mv;
-  let best = null;
-  for (const c of voiceCandidates()) {
-    const s = Math.max(phraseScore(spoken, c.ph), 0.97 * phraseScore(raw, c.ph));
-    if (!best || s > best.s) best = { ...c, s };
-  }
-  if (!best || best.s < 0.66) return { ok: false, msg: `سمعت "${text.trim()}" وما عرفت وش أفتح` };
-  best.run();
-  return { ok: true, msg: `${best.label}` };
-};
 
 // ---------- Keyboard ----------
 $('#addBtn').onclick = () => (currentPageId ? openEditor(null) : openPageEditor(null));
@@ -2943,7 +2855,6 @@ window.addEventListener('unhandledrejection', (e) => { if (/ERR_ABORTED|\(-3\)/.
       else if (k === 'roms') pv.romsList().then((r) => pv.log('roms ' + (r.games || '') + ' :: ' + (r.list || []).filter((x) => !v || x.console === v).map((x) => x.file.split(/[\\/]/).slice(-2).join('/') + (allItems().some((i) => i.rom && i.rom.toLowerCase() === x.file.toLowerCase()) ? '' : ' [NOT IN LIBRARY]') + (data.removed?.['rom:' + x.file.toLowerCase()] ? ' [REMOVED]' : '')).join(' | ')));
       else if (k === 'vol') pv.setVolume(Number(v), 'spotify').then((r) => pv.log('vol test → ' + r));
       else if (k === 'genres') fillGenres().then(() => pv.log('genres: ' + JSON.stringify((page('games')?.items || []).filter((i) => i.genres).slice(0, 12).map((i) => [i.name, i.genres]))));
-      else if (k === 'mv') pv.log('mv: ' + JSON.stringify(window.musicVoice(decodeURIComponent(v))));
       else if (k === 'gallist') { window._galView = 'list'; window._galSort = 'big'; goPage('gallery'); }
       else if (k === 'remote') pv.remoteSet(v === 'on').then((r) => pv.log('remote ' + JSON.stringify({ on: r.on, url: r.url })));
       else if (k === 'lang') window.I18n?.set(v);
@@ -3166,7 +3077,7 @@ window.addEventListener('unhandledrejection', (e) => { if (/ERR_ABORTED|\(-3\)/.
 pv.onBye(() => {
   // a little "boo!" before closing (funny, not a horror film)
   const d = document.createElement('div'); d.id = 'byeScreen'; d.className = 'boo';
-  const face = document.querySelector('#akai .ak-face')?.cloneNode(true);
+  const face = null;
   d.innerHTML = `<div class="boo-face"></div><h1 class="boo-t">بـــــخ! 👻</h1><p class="boo-s">هههه خوفتك؟ مع السلامة${data?.user?.name ? ' يا ' + esc(data.user.name) : ''} 👋</p>`;
   if (face) { face.classList.remove('ak-face'); face.classList.add('boo-svg'); d.querySelector('.boo-face').appendChild(face); }
   document.body.appendChild(d);

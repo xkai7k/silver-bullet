@@ -2,7 +2,7 @@
   "name": "silver-bullet",
   "productName": "Silver Bullet",
   "version": "1.0.0",
-  "description": "Silver Bullet — a game & media launcher for Windows: games from every store, emulators set up for you, torrents that turn into ready games, watch, Spotify and a voice assistant (Akai).",
+  "description": "Silver Bullet — a game & media launcher for Windows: games from every store, emulators set up for you, torrents that turn into ready games, watch and Spotify. Stops completely while you play.",
   "main": "main.js",
   "scripts": {
     "start": "electron .",

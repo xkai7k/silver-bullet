@@ -218,7 +218,7 @@ body[data-theme="classic"] .chip { border-radius: 0; }
 #wvHost webview { position: absolute; inset: 0; width: 100%; height: 100%; }
 body.wv-full #webWrap { z-index: 2147483000; background: #000; }
 body.wv-full .webbar { display: none !important; }
-body.wv-full #akai, body.wv-full .akai, body.wv-full #emuProg, body.wv-full #toast { display: none !important; }
+body.wv-full #emuProg, body.wv-full #toast { display: none !important; }
 
 /* ---------- Dialogs ---------- */
 dialog {
@@ -528,21 +528,6 @@ body.drawer-open #drawerShade { opacity: 1; pointer-events: auto; }
 /* Web tab resume note */
 .wv-note { margin-inline-start: 10px; padding: 4px 12px; border-radius: 999px; background: var(--accent); color: var(--accent-text); font-size: 13px; font-weight: 700; }
 
-/* Voice pill */
-#voiceUI {
-  position: fixed; bottom: 34px; left: 50%; transform: translateX(-50%); z-index: 50;
-  display: flex; align-items: center; gap: 12px;
-  padding: 12px 22px; border-radius: 999px; min-width: 260px;
-  background: rgba(16, 18, 28, .94); color: #fff; box-shadow: 0 14px 40px rgba(0,0,0,.45);
-  font-family: var(--font); font-size: 16px;
-}
-#voiceUI .mic-dot { width: 12px; height: 12px; border-radius: 50%; background: #ff4d6d; flex: none; }
-#voiceUI[data-state="listen"] .mic-dot { animation: pulse 1s infinite; }
-#voiceUI[data-state="load"] .mic-dot, #voiceUI[data-state="think"] .mic-dot { background: #ffb938; animation: pulse 1.4s infinite; }
-#voiceUI[data-state="ok"] .mic-dot { background: #3ddc84; }
-#voiceUI .level { width: 70px; height: 6px; border-radius: 6px; background: rgba(255,255,255,.15); overflow: hidden; margin-inline-start: auto; }
-#voiceUI .level i { display: block; height: 100%; width: 0; background: #3ddc84; transition: width .08s; }
-#voiceUI:not([data-state="listen"]) .level { display: none; }
 @keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .4; transform: scale(.75); } }
 
 /* Drop zone */
@@ -1339,7 +1324,7 @@ body[data-theme="classic"] .pin { border-radius: 0; }
 .mood:hover { background: rgba(127,127,127,.18); }
 .mood.on { background: var(--accent); color: var(--accent-text); font-weight: 700; }
 .mood-head { display: flex; gap: 10px; margin: 6px 0 18px; }
-/* bottom-left dock: talk to Akai + themes */
+/* bottom-left dock: themes */
 #dock { position: fixed; left: 22px; bottom: 22px; z-index: 31; display: flex; gap: 10px; }
 .dock-btn { width: 64px; height: 64px; border-radius: 20px; border: 1px solid var(--border); background: var(--card); backdrop-filter: var(--blur); color: var(--text); cursor: pointer; font-size: 24px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; box-shadow: var(--shadow); transition: transform .15s, background .2s; }
 .dock-btn small { font-size: 11px; font-weight: 700; opacity: .8; }
@@ -1414,57 +1399,6 @@ body.afk::after { content: attr(data-clock); }
 @keyframes wlPulse { 50% { transform: scale(1.08); opacity: .7; } }
 @keyframes wlDrift { to { transform: translate(320px, 160px); } }
 
-/* ---------- Akai (a person peeking in from the screen edge) ---------- */
-#akai { position: fixed; z-index: 450; width: 150px; height: 178px; pointer-events: none; transition: transform .6s cubic-bezier(.3,1.35,.4,1), opacity .3s; opacity: 0; }
-#akai.in { opacity: 1; pointer-events: auto; cursor: pointer; }
-#akai .ak-face { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 10px 22px rgba(0,0,0,.5)); }
-#akai.in .ak-face { animation: akBob 3.2s ease-in-out infinite; }
-@keyframes akBob { 50% { transform: translateY(-3px) rotate(-1deg); } }
-#akai[data-spot="br"] { right: 320px; bottom: -190px; } #akai[data-spot="br"].in { transform: translateY(-138px) rotate(-10deg); }
-#akai[data-spot="bl"] { left: 190px; bottom: -190px; } #akai[data-spot="bl"].in { transform: translateY(-138px) rotate(10deg); }
-#akai[data-spot="tr"] { right: 38%; top: -190px; } #akai[data-spot="tr"].in { transform: translateY(146px) rotate(180deg); }
-#akai[data-spot="r"] { right: -165px; top: 40%; } #akai[data-spot="r"].in { transform: translateX(-120px) rotate(-90deg); }
-#akai[data-spot="l"] { left: -165px; top: 36%; } #akai[data-spot="l"].in { transform: translateX(120px) rotate(90deg); }
-.ak-bubble { position: absolute; bottom: 186px; left: 50%; transform: translateX(-50%); white-space: nowrap; padding: 10px 16px; border-radius: 18px; background: #fff; color: #10131a; font: 700 15px var(--font); box-shadow: 0 10px 30px rgba(0,0,0,.35); }
-.ak-bubble::after { content: ''; position: absolute; left: 50%; bottom: -7px; width: 14px; height: 14px; background: #fff; transform: translateX(-50%) rotate(45deg); }
-#akai[data-spot="tr"] .ak-bubble { transform: translateX(-50%) rotate(180deg); }
-#akai[data-spot="r"] .ak-bubble { transform: translateX(-50%) rotate(90deg); }
-#akai[data-spot="l"] .ak-bubble { transform: translateX(-50%) rotate(-90deg); }
-#akai .ak-scarf, #akai .ak-scarf-tail { fill: #c8102e; }
-#akai .ak-e { display: none; }
-#akai .ak-happy path, #akai .ak-mad path { fill: none; stroke: #1a120d; stroke-width: 3; stroke-linecap: round; }
-#akai .ak-brows path { fill: none; stroke: #20150f; stroke-width: 3.4; stroke-linecap: round; transition: d .25s; }
-#akai .ak-blush { fill: #ff8fa8; opacity: 0; transition: opacity .3s; }
-#akai .ak-mouths > * { display: none; fill: none; stroke: #7a3b2a; stroke-width: 2.6; stroke-linecap: round; }
-#akai .ak-mouths .mo { fill: #5a1f1a; stroke: #3a1410; stroke-width: 1.2; stroke-linejoin: round; }
-#akai .ak-mouths .th { fill: #fff; stroke: none; } #akai .ak-mouths .tg { fill: #e0727a; stroke: none; }
-#akai .ak-sweat, #akai .ak-anger { display: none; }
-#akai .ak-waves path { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round; display: none; }
-/* idle */
-#akai[data-face="idle"] .ak-open, #akai[data-face="listen"] .ak-open { display: block; }
-#akai[data-face="idle"] .m-idle, #akai[data-face="listen"] .m-idle { display: block; }
-#akai.blink .ak-open { transform: scaleY(.12); transform-origin: 80px 84px; }
-/* happy */
-#akai[data-face="happy"] .ak-happy, #akai[data-face="happy"] .m-happy { display: block; }
-#akai[data-face="happy"] .ak-brow-l { d: path("M48 70 Q58 63 70 68"); } #akai[data-face="happy"] .ak-brow-r { d: path("M90 68 Q102 63 112 70"); }
-/* talking */
-#akai.talk[data-face="happy"] .m-happy, #akai.talk[data-face="idle"] .m-idle { animation: talkA .36s steps(1) infinite; }
-#akai.talk[data-face="happy"] .m-talk, #akai.talk[data-face="idle"] .m-talk { display: block; animation: talkB .36s steps(1) infinite; }
-@keyframes talkA { 0% { opacity: 1; } 50% { opacity: 0; } }
-@keyframes talkB { 0% { opacity: 0; } 50% { opacity: 1; } }
-/* shy */
-#akai[data-face="shy"] .ak-shy, #akai[data-face="shy"] .m-shy, #akai[data-face="shy"] .ak-sweat { display: block; }
-#akai[data-face="shy"] .ak-blush { opacity: .9; }
-#akai[data-face="shy"] .ak-face { animation: shy 1.4s ease-in-out infinite; }
-@keyframes shy { 50% { transform: rotate(-6deg) translateX(-3px); } }
-#akai[data-face="shy"] .ak-brow-l { d: path("M48 68 Q58 72 70 70"); } #akai[data-face="shy"] .ak-brow-r { d: path("M90 70 Q102 72 112 68"); }
-/* sulking: turns his head away, frowns, "hmph" */
-#akai[data-face="sulk"] .ak-face { transform: scaleX(-1) rotate(-4deg); animation: none; }
-#akai[data-face="sulk"] .ak-mad, #akai[data-face="sulk"] .m-sulk, #akai[data-face="sulk"] .ak-anger { display: block; }
-#akai[data-face="sulk"] .ak-brow-l { d: path("M48 66 Q58 70 70 76"); } #akai[data-face="sulk"] .ak-brow-r { d: path("M90 76 Q102 70 112 66"); }
-/* listening */
-#akai[data-face="listen"] .ak-waves path { display: block; animation: wave 1s ease-in-out infinite; }
-#akai[data-face="listen"] .ak-brow-l { d: path("M48 68 Q58 62 70 67"); } #akai[data-face="listen"] .ak-brow-r { d: path("M90 67 Q102 62 112 68"); }
 @keyframes wave { 50% { opacity: .2; } }
 
 /* ---------- Pirate sea (One Piece style) ---------- */
@@ -1649,7 +1583,6 @@ body[data-theme="pirate"]:not(.home) #view { background: linear-gradient(180deg,
 .me-item span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .me-item.on { opacity: 1; } .me-item.on .cover { box-shadow: 0 0 0 3px var(--accent); }
 .set-row { display: flex; align-items: center; gap: 8px; margin: 8px 0; } .set-row span { flex: 1; }
-#akai[data-spot="br"] { right: 320px; }
 /* wide pictures in tall tiles: whole picture over a blurred copy of itself */
 .cover.wide { overflow: hidden; }
 .cover.wide::before { content: ''; position: absolute; inset: -24px; background: var(--wbg) center / cover; filter: blur(22px) brightness(.55) saturate(1.2); z-index: 0; }
@@ -1764,8 +1697,6 @@ body[data-theme="pirate"]:not(.home) #view { background: linear-gradient(180deg,
 .stores-row .tile .cover { aspect-ratio: 1; }
 
 /* Akai only catches clicks on his own drawing, never with the empty box around him */
-#akai.in { pointer-events: none !important; }
-#akai.in svg, #akai.in .ak-bubble { pointer-events: visiblePainted; }
 /* downloads box tucks into the left edge like the record player; mouse (or finger) on it brings it out */
 #torBox { left: 0 !important; transform: translateX(calc(-100% + 30px)); transition: transform .35s cubic-bezier(.2,.9,.3,1); border-top-left-radius: 0; border-bottom-left-radius: 0; }
 #torBox::after { content: attr(data-peek); position: absolute; right: 0; top: 0; bottom: 0; width: 30px; display: grid; place-items: center; writing-mode: vertical-rl; font-size: 12px; font-weight: 800; color: var(--accent); pointer-events: none; transition: opacity .2s; }
@@ -1832,19 +1763,6 @@ body.reordering, body.reordering * { cursor: grabbing !important; user-select: n
 @keyframes byeGlow { to { filter: drop-shadow(0 0 40px rgba(232,194,106,.9)); transform: scale(1.06); } }
 
 /* ---------- Akai's seat (bottom-left): his own little face instead of a mic icon ---------- */
-#micBtn.akai-seat { position: relative; overflow: hidden; padding: 0; justify-content: flex-end; }
-#micBtn.akai-seat .ak-mini { position: absolute; left: 50%; top: 2px; width: 58px; height: 68px; transform: translateX(-50%); overflow: visible; transition: transform .25s ease; }
-#micBtn.akai-seat:hover .ak-mini { transform: translateX(-50%) translateY(-3px) rotate(-4deg); }
-#micBtn.akai-seat .ak-name { position: relative; z-index: 1; width: 100%; padding: 1px 0 3px; font-size: 10.5px; background: linear-gradient(transparent, rgba(0,0,0,.55) 45%); color: #fff; opacity: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#micBtn.akai-seat.away { opacity: 0; transform: translateY(8px); pointer-events: none; }
-.ak-mini .ak-e, .ak-mini .ak-mouths > *, .ak-mini .ak-sweat, .ak-mini .ak-anger, .ak-mini .ak-waves { display: none; }
-.ak-mini .ak-open, .ak-mini .m-idle { display: block; }
-.ak-mini .m-idle { fill: none; stroke: #7a3b2a; stroke-width: 2.6; stroke-linecap: round; }
-.ak-mini .ak-brows path { fill: none; stroke: #20150f; stroke-width: 3.4; stroke-linecap: round; }
-.ak-mini .ak-blush { opacity: 0; }
-.ak-mini .ak-scarf, .ak-mini .ak-scarf-tail { fill: #c8102e; }
-#akai[data-spot="bl"] { left: 52px; bottom: -190px; }
-#akai[data-spot="bl"].in { transform: translateY(-150px) rotate(4deg); }
 
 /* ---------- settings: look / keys / plugins ---------- */
 .avatar-btn { width: 46px; height: 46px; border-radius: 50%; padding: 0; border: 2px solid var(--accent); overflow: hidden; cursor: pointer; background: var(--card); flex: none; box-shadow: var(--shadow); }
@@ -1860,9 +1778,6 @@ body.reordering, body.reordering * { cursor: grabbing !important; user-select: n
 .plug .pi { font-size: 22px; } .plug .pt { flex: 1; display: flex; flex-direction: column; } .plug .pt small { opacity: .65; font-size: 12px; }
 .plug input { width: 20px; height: 20px; accent-color: var(--accent); }
 #settings .tabs { flex-wrap: wrap; }
-body.no-akai #akai { display: none !important; }
-body.no-akai #micBtn.akai-seat .ak-mini { display: none; }
-body.no-akai #micBtn.akai-seat::before { content: '🎙'; font-size: 24px; position: absolute; top: 10px; left: 50%; transform: translateX(-50%); }
 body.no-tunes #disc { display: none !important; }
 body.no-scenes #scene, body.no-scenes .scene-svg, body.no-scenes .bg-layer .scene { display: none !important; }
 body.no-party #wvParty { display: none !important; }
@@ -1963,8 +1878,6 @@ dialog.mods-pick { width: min(560px, 92vw); }
 .dev-w { display: inline-block; font-style: normal; margin: 0 0 4px 8px; padding: 2px 8px; border-radius: 999px; background: rgba(127,127,127,.15); }
 
 /* Akai in the Najdi theme: white thobe under the shmagh */
-.dress-najdi .ak-scarf, .dress-najdi .ak-scarf-tail, .dress-najdi .ak-lapel { display: none; }
-.dress-najdi .ak-coat { fill: #f3efe6; }
 
 /* Rest: a game or a full-screen video is in front — nothing moves, nothing draws in the background */
 body.sb-rest *, body.sb-rest *::before, body.sb-rest *::after { animation-play-state: paused !important; transition: none !important; }
@@ -1972,6 +1885,19 @@ body.sb-rest #scene, body.sb-rest .scene, body.sb-rest .scene-svg, body.sb-rest 
 body.sb-rest:not(.sb-rest-watch) #view { content-visibility: hidden; }
 body.sb-rest-watch #webWrap * { animation-play-state: running !important; }
 body.sb-rest *:not(#webWrap *), body.wv-full *:not(#webWrap *) { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+/* full pause during a game: nothing behind the curtain is drawn at all */
+body.sb-rest:not(.sb-rest-watch) #bg, body.sb-rest:not(.sb-rest-watch) #webWrap, body.sb-rest:not(.sb-rest-watch) #disc,
+body.sb-rest:not(.sb-rest-watch) .topbar, body.sb-rest:not(.sb-rest-watch) #dock { visibility: hidden !important; }
+#pauseVeil { position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center; background: #05070b; color: #e9edf5; font-family: Tajawal, 'Segoe UI', sans-serif; direction: rtl; }
+#pauseVeil[hidden] { display: none; }
+#pauseVeil .pv-card { display: grid; gap: 10px; justify-items: center; text-align: center; max-width: 460px; padding: 28px 32px; border-radius: 22px; background: #0d111a; border: 1px solid #222a3a; }
+#pauseVeil .pv-ico { font-size: 46px; line-height: 1; }
+#pauseVeil b { font-size: 22px; }
+#pauseVeil span { opacity: .8; font-size: 15px; }
+#pauseVeil small { opacity: .65; font-size: 13px; }
+#pauseVeil kbd { padding: 1px 7px; border-radius: 6px; border: 1px solid #3a4560; background: #161c2a; font-family: inherit; }
+#pauseVeil .pv-bar { width: 100%; height: 6px; border-radius: 99px; background: #1a2130; overflow: hidden; margin-top: 6px; }
+#pauseVeil .pv-bar i { display: block; height: 100%; width: 0; background: #6ea8ff; border-radius: inherit; }
 body.wv-full #scene, body.wv-full .scene { display: none !important; }
 
 /* Easy to read on every theme: titles and small text get a soft halo in the opposite colour of the letters,
@@ -2015,24 +1941,12 @@ p, .hint, li, label, .toast, #toast, small, .md-row em, .lg-line, dd, .sub, .lab
 .boo-face { width: 120px; height: 140px; transform: scale(.2) rotate(-12deg); transition: transform .45s cubic-bezier(.2,1.6,.4,1); }
 #byeScreen.boo.show .boo-face { transform: scale(3.2) rotate(0); animation: booShake .12s 5 .4s; }
 #byeScreen.boo.laugh .boo-face { transform: scale(1.4); transition: transform .4s ease; }
-.boo-svg { width: 100%; height: 100%; }
-.boo-svg .ak-mouth, .boo-svg .ak-m { }
 .boo-t { font-size: 72px; margin: 40px 0 0; color: #fff; text-shadow: 0 0 30px #ff3b3b; transform: scale(.6); opacity: 0; transition: .25s .3s; }
 #byeScreen.boo.show .boo-t { transform: scale(1); opacity: 1; }
 #byeScreen.boo.laugh .boo-t { opacity: 0; }
 .boo-s { font-size: 24px; color: #fff; opacity: 0; transition: .3s; margin-top: -40px; }
 #byeScreen.boo.laugh .boo-s { opacity: 1; }
 @keyframes booShake { 0%,100% { translate: 0 0; } 25% { translate: -6px 3px; } 75% { translate: 6px -3px; } }
-.boo-svg .ak-e, .boo-svg .ak-mouths > *, .boo-svg .ak-sweat, .boo-svg .ak-anger, .boo-svg .ak-waves { display: none; }
-.boo-svg .ak-mouths > * { fill: none; stroke: #7a3b2a; stroke-width: 2.6; stroke-linecap: round; }
-.boo-svg .ak-mouths .mo { fill: #5a1f1a; stroke: #3a1410; } .boo-svg .ak-mouths .th { fill: #fff; stroke: none; } .boo-svg .ak-mouths .tg { fill: #e0727a; stroke: none; }
-.boo-svg .ak-happy path { fill: none; stroke: #1a120d; stroke-width: 3; stroke-linecap: round; }
-.boo-svg .ak-brows path { fill: none; stroke: #20150f; stroke-width: 3.4; stroke-linecap: round; }
-.boo-svg .ak-blush { fill: #ff8fa8; opacity: .8; }
-.boo-svg .ak-scarf, .boo-svg .ak-scarf-tail { fill: var(--ak-col, #c8102e); }
-.akl-svg .ak-open, .akl-svg .m-happy { display: block !important; }
-#byeScreen.boo:not(.laugh) .boo-svg .ak-open, #byeScreen.boo:not(.laugh) .boo-svg .m-talk { display: block; }
-#byeScreen.boo.laugh .boo-svg .ak-happy, #byeScreen.boo.laugh .boo-svg .m-happy { display: block; }
 
 /* calendar card hover: live countdown under the card */
 .cal-tip{position:fixed;z-index:9000;min-width:200px;max-width:320px;padding:8px 12px;border-radius:12px;background:rgba(12,14,20,.92);color:#fff;box-shadow:0 8px 24px rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.12);pointer-events:none;font-size:13px;animation:calTip .15s ease-out}
@@ -2042,19 +1956,6 @@ p, .hint, li, label, .toast, #toast, small, .md-row em, .lg-line, dd, .sub, .lab
 @keyframes calTip{from{opacity:0;transform:translateY(-4px)}}
 
 /* Akai: your own look (Settings → شكل أكاي, or from the phone) */
-#akai .ak-scarf, #akai .ak-scarf-tail, .ak-mini .ak-scarf, .ak-mini .ak-scarf-tail { fill: var(--ak-col, #c8102e); }
-.ak-girl-hair, .ak-lash { display: none; }
-.ak-girl .ak-girl-hair, .ak-girl .ak-lash { display: inline; }
-.ak-girl .ak-blush { opacity: .75; }
-[style*="--ak-hair"] .ak-hair, [style*="--ak-hair"] .ak-hair-back, [style*="--ak-hair"] .ak-girl-hair { fill: var(--ak-hair); }
-dialog.ak-look { width: min(520px, 92vw); border-radius: 20px; padding: 20px; border: 1px solid var(--line, #262b37); background: var(--bg, #0d0f14); color: var(--text, #fff); }
-.ak-look .akl-prev { display: flex; justify-content: center; }
-.ak-look .akl-prev svg { width: 150px; height: 178px; }
-.ak-look .akl-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; align-items: center; }
-.ak-look .akl-row b { width: 100%; font-size: 14px; opacity: .85; }
-.ak-look .akl-row button { padding: 8px 12px; border-radius: 12px; border: 1px solid var(--line, #333); background: rgba(255,255,255,.05); color: inherit; font: inherit; cursor: pointer; }
-.ak-look .akl-row button.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 25%, transparent); }
-.ak-look .akl-sw { width: 30px; height: 30px; padding: 0 !important; border-radius: 50% !important; }
 
 /* "بدون ثيم": plain and light, nothing moving, plays no tune */
 [data-theme="plain"] {

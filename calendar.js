@@ -286,5 +286,5 @@
     upcoming: (n = 3) => events().map((e) => ({ e, at: nextOccur(e) })).filter((x) => x.at && x.at > Date.now()).sort((a, b) => a.at - b.at).slice(0, n)
       .map(({ e, at }) => ({ title: e.title, color: e.color, at, left: ((f) => f.big || f.parts.filter(([n], i) => n || i >= 2).map(([n, w]) => `${n} ${w}`).join(' • '))(fmtLeft(at - Date.now())) })) };
   setTimeout(checkReminders, 8000);
-  setInterval(checkReminders, 60000);
+  setInterval(window.keepAwake ? keepAwake(checkReminders) : checkReminders, 60000); // reminders still come during a game
 })();

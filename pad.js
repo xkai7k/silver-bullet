@@ -4,12 +4,12 @@
   // ---------- default controls ----------
   const PAD_NAMES = { 0: 'A / ✕', 1: 'B / ○', 2: 'X / □', 3: 'Y / △', 4: 'LB / L1', 5: 'RB / R1', 6: 'LT / L2', 7: 'RT / R2', 8: 'Back / Share', 9: 'Start / Options', 10: 'L3', 11: 'R3', 16: 'Home / PS' };
   const ACTIONS = {
-    ok: 'تشغيل / اختيار', back: 'رجوع', menu: 'القائمة ☰', voice: 'أمر صوتي', music: 'الألحان (تشغيل/إيقاف)',
+    ok: 'تشغيل / اختيار', back: 'رجوع (مطوّل ٣ ثواني وقت اللعب: يرجّع البرنامج)', menu: 'القائمة ☰', music: 'الألحان (تشغيل/إيقاف)',
     prevTheme: 'الثيم السابق', nextTheme: 'الثيم التالي', home: 'الرئيسية',
   };
   const DEFAULTS = {
-    pad: { ok: 0, back: 1, music: 2, voice: 3, prevTheme: 4, nextTheme: 5, menu: 9, home: 16 },
-    keys: { ok: 'Enter', back: 'Escape', menu: 'm', voice: 'v', music: 'p', prevTheme: '[', nextTheme: ']', home: 'h' },
+    pad: { ok: 0, back: 1, music: 2, prevTheme: 4, nextTheme: 5, menu: 9, home: 16 },
+    keys: { ok: 'Enter', back: 'Escape', menu: 'm', music: 'p', prevTheme: '[', nextTheme: ']', home: 'h' },
     mouse: { side1: 'back', side2: 'ok', wheelStrip: true, clickPlays: false },
   };
   window.controls = () => {
@@ -23,11 +23,13 @@
   chips.id = 'battery';
   document.querySelector('.topbar .spacer')?.after(chips);
   let btList = [], padBattery = null, wireless = [];
-  const iconFor = (n) => /head|bud|air|pods|sound|audio|سماع|wh-|wf-|jbl|beats/i.test(n) ? '🎧'
+  const iconFor = (n, kind) => kind === 'audio' || /head|bud|air|pods|sound|audio|سماع|wh-|wf-|jbl|beats|g435|g535|g733|arctis|cloud/i.test(n) ? '🎧'
     : /controller|gamepad|xbox|dualsense|dualshock|wireless controller|ds4/i.test(n) ? '🎮'
     : /mouse|ماوس|mx /i.test(n) ? '🖱' : /keyboard|كيبورد/i.test(n) ? '⌨' : '🔋';
+  const batteryOn = () => (typeof data === 'undefined' || (data.settings?.plugins || {}).battery !== false);
   function drawChips() {
-    const all = [...btList.map((d) => ({ name: d.name, pct: d.battery, approx: d.approx, wired: d.wired, charging: d.charging })), ...(padBattery ? [padBattery] : [])];
+    if (!batteryOn()) { chips.innerHTML = ''; return; }
+    const all = [...btList.map((d) => ({ name: d.name, pct: d.battery, approx: d.approx, wired: d.wired, charging: d.charging, kind: d.kind })), ...(padBattery && !btList.some((d) => /dualsense|dualshock|playstation|wireless controller/i.test(d.name)) ? [padBattery] : [])];
     // wireless things that don't tell their battery still show up (just the icon; hover for the name)
     const flat = (x) => String(x).toLowerCase().replace(/[^a-z0-9]/g, '');
     const pads = [...(navigator.getGamepads?.() || [])].filter(Boolean).map((g) => ({ name: g.id.replace(/\s*\(.*$/, ''), kind: 'pad' }));
@@ -38,7 +40,7 @@
     }
     if (all.length > 6) all.length = 6;
     chips.innerHTML = all.map((d) => `<span class="bchip ${d.pct != null && d.pct <= 20 ? 'low' : ''}" title="${esc(d.name)}${d.charging ? ' (يشحن)' : ''}">
-      ${iconFor(d.name)}${d.wired ? ' 🔌' : d.pct == null ? '' : d.approx ? ` ~${d.pct}%` : ` ${d.pct}%`}${d.charging ? '⚡' : ''}</span>`).join('');
+      ${iconFor(d.name, d.kind)}${d.wired ? ' 🔌' : d.pct == null ? '' : d.approx ? ` ~${d.pct}%` : ` ${d.pct}%`}${d.charging ? '⚡' : ''}</span>`).join('');
   }
   // ---------- low battery: one alert at 30% (again at 15%), bottom-left, even while you're in a game ----------
   // remembered between launches, so opening the app again doesn't repeat the same alert
@@ -65,14 +67,33 @@
       }
     }
   }
-  async function refreshBattery() {
-    if (!inElectron) return;
+  // asked every minute (every 5 minutes during a game, for the low-battery note only), and right away
+  // when something is switched on: a controller connects, a headset shows up as a sound device, a USB / HID device appears
+  let batT = null, batBusy = false, lastAsk = 0;
+  async function refreshBattery(force) {
+    if (!inElectron || !batteryOn()) { drawChips(); return; }
+    if (batBusy) return;
+    batBusy = true; lastAsk = Date.now();
     if (!refreshBattery.asked) { refreshBattery.asked = true; pv.log('battery: asking'); }
-    try { btList = await pv.btBattery(); if (!Array.isArray(btList)) btList = []; } catch (e) { btList = []; pv.log('battery error ' + e.message); }
+    try { btList = await pv.btBattery(force); if (!Array.isArray(btList)) btList = []; } catch (e) { btList = []; pv.log('battery error ' + e.message); }
+    batBusy = false;
     drawChips();
-    lowBatteryCheck([...btList.map((d) => ({ name: d.name, pct: d.battery, charging: d.charging, wired: d.wired })), ...(padBattery ? [padBattery] : [])]);
-    if (!refreshBattery.logged) { refreshBattery.logged = true; pv.log(`battery: ${JSON.stringify(btList)}`); }
+    lowBatteryCheck([...btList.map((d) => ({ name: d.name, pct: d.battery, charging: d.charging, wired: d.wired, kind: d.kind })), ...(padBattery ? [padBattery] : [])]);
+    if (!refreshBattery.logged || force) { refreshBattery.logged = true; pv.log(`battery: ${JSON.stringify(btList).slice(0, 400)}`); }
   }
+  function batteryLoop() {
+    clearTimeout(batT);
+    const paused = window.SB_PAUSED?.() === 'game';
+    batT = setTimeout(async () => { await refreshBattery(false); batteryLoop(); }, paused ? 5 * 60e3 : btList.length ? 60e3 : 40e3);
+  }
+  // a device was just switched on / off: ask now, and again a bit later (Windows takes a few seconds to know its battery)
+  let soonT = [];
+  function batterySoon() {
+    if (window.SB_PAUSED?.() === 'game') return;
+    soonT.forEach(clearTimeout);
+    soonT = [setTimeout(() => refreshBattery(true), 2500), setTimeout(() => refreshBattery(true), 15000)];
+  }
+  window.addEventListener('focus', () => { if (Date.now() - lastAsk > 60e3) refreshBattery(false); });
 
   // ---------- PlayStation pads over WebHID ----------
   let hid = null, hidInfo = null; // { type: 'ds4'|'ds5', bt: bool }
@@ -176,7 +197,7 @@
       </div>
       <div class="pc-sec">
         <h3>شحن أجهزة البلوتوث</h3>
-        <div>${btList.length ? btList.map((d) => `<div class="pc-row">${iconFor(d.name)} ${esc(d.name)} <b>${d.wired ? '🔌 على السلك' : d.battery == null ? '—' : d.approx ? `~${d.battery}%` : `${d.battery}%`}</b></div>`).join('') : '<p class="hint">ما فيه أجهزة بلوتوث تعطي ويندوز نسبة شحنها حالياً (السماعات غالباً تظهر، وبعض الأيادي والماوسات ما تظهر).</p>'}</div>
+        <div>${btList.length ? btList.map((d) => `<div class="pc-row">${iconFor(d.name, d.kind)} ${esc(d.name)} <b>${d.wired ? '🔌 على السلك' : d.battery == null ? '—' : d.approx ? `~${d.battery}%` : `${d.battery}%`}${d.charging ? ' ⚡' : ''}</b></div>`).join('') : '<p class="hint">ما لقيت جهاز يعطي نسبة شحنه الحين. شغّل اليد أو السماعة وتطلع خلال ثواني. (سماعات ولوجيتك تنقرى من الدونقل نفسه، ويد إكس بوكس من ويندوز مباشرة)</p>'}</div>
       </div>
       <div class="pc-sec">
         <h3>DS4Windows</h3>
@@ -239,7 +260,7 @@
       s2.classList.toggle('on', !!p.buttons[10 + n]?.pressed || Math.hypot(p.axes[n * 2] || 0, p.axes[n * 2 + 1] || 0) > 0.3);
     });
   }
-  window.openPadCenter = () => { dlg.showModal(); drawCenter(); clearInterval(liveTimer); liveTimer = setInterval(livePads, 50); refreshBattery().then(drawCenter); };
+  window.openPadCenter = () => { dlg.showModal(); drawCenter(); clearInterval(liveTimer); liveTimer = setInterval(livePads, 50); refreshBattery(true).then(drawCenter); };
   dlg.addEventListener('close', () => clearInterval(liveTimer));
 
   // ---------- custom controls (settings tab) ----------
@@ -282,16 +303,20 @@
     init() {
       controls();
       data.pad ||= { autoColor: true, color: '#5078ff' };
-      refreshBattery();
-      setInterval(refreshBattery, 90000);
-      window.addEventListener('gamepadconnected', () => drawChips());
-      window.addEventListener('gamepaddisconnected', () => drawChips());
+      // older versions switched the battery off on first start when the headset / pad happened to be off: on again, once
+      if (!data.settings.batteryBack) { data.settings.batteryBack = 1; if (data.settings.plugins?.battery === false) delete data.settings.plugins.battery; save(); }
+      refreshBattery(true).then(batteryLoop);
+      window.addEventListener('gamepadconnected', () => { drawChips(); batterySoon(); });
+      window.addEventListener('gamepaddisconnected', () => { drawChips(); batterySoon(); });
+      navigator.mediaDevices?.addEventListener?.('devicechange', batterySoon); // a headset switched on shows up as a sound device
+      navigator.usb?.addEventListener?.('connect', batterySoon);
       navigator.hid?.getDevices().then((ds) => { const d = ds.find((x) => x.vendorId === 0x054c); if (d) attach(d); }).catch(() => {});
-      navigator.hid?.addEventListener('connect', (e) => { if (e.device.vendorId === 0x054c) attach(e.device); });
+      navigator.hid?.addEventListener('connect', (e) => { if (e.device.vendorId === 0x054c) attach(e.device); batterySoon(); });
       navigator.hid?.addEventListener('disconnect', (e) => { if (e.device === hid) { hid = null; padBattery = null; drawChips(); } });
     },
     syncLight,
     setWireless(list) { wireless = list || []; drawChips(); },
+    refresh: (force) => refreshBattery(force), redraw: () => drawChips(),
     PAD_NAMES, ACTIONS,
   };
 })();

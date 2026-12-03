@@ -109,12 +109,12 @@
       data.moodsV2 = true; save();
     }
     const bar = document.getElementById('moodBar');
-    bar.innerHTML = (data.moods.length ? `<span class="mood-lbl">مودك؟</span>` : '') + data.moods.map((m) => `<button class="mood ${data.activeMood === m.id ? 'on' : ''}" data-m="${m.id}" title="${esc(m.name)}">${esc(m.emoji || '✨')} <span>${esc(m.name)}</span></button>`).join('')
-      + `<button class="mood mood-add" id="moodPlus" title="أضف مود">＋${data.moods.length ? '' : ' <span>أضف مود</span>'}</button>`;
-    bar.querySelector('#moodPlus').onclick = () => { data.moods.push({ id: uid(), name: 'مود جديد', emoji: '✨', theme: data.theme, items: [] }); save(); SB.drawMoods(); openSettings('moods'); };
+    bar.innerHTML = (data.moods.length ? `<span class="mood-lbl">مزاجك؟</span>` : '') + data.moods.map((m) => `<button class="mood ${data.activeMood === m.id ? 'on' : ''}" data-m="${m.id}" title="${esc(m.name)}">${esc(m.emoji || '✨')} <span>${esc(m.name)}</span></button>`).join('')
+      + `<button class="mood mood-add" id="moodPlus" title="أضف مزاج">＋${data.moods.length ? '' : ' <span>أضف مزاج</span>'}</button>`;
+    bar.querySelector('#moodPlus').onclick = () => { data.moods.push({ id: uid(), name: 'مزاج جديد', emoji: '✨', theme: data.theme, items: [] }); save(); SB.drawMoods(); openSettings('moods'); };
     bar.querySelectorAll('[data-m]').forEach((b) => {
       b.onclick = () => SB.openMood(b.dataset.m);
-      b.oncontextmenu = (e) => showCtx(e, [{ label: 'تعديل المودات…', run: () => openSettings('moods') }, ...(data.activeMood === b.dataset.m ? [{ label: 'اطلع من المود', run: () => { data.activeMood = null; save(); SB.moodView = null; goHome(); } }] : [])]);
+      b.oncontextmenu = (e) => showCtx(e, [{ label: 'تعديل المزاجات…', run: () => openSettings('moods') }, ...(data.activeMood === b.dataset.m ? [{ label: 'اطلع من المزاج', run: () => { data.activeMood = null; save(); SB.moodView = null; goHome(); } }] : [])]);
     });
   };
   SB.openMood = (id) => {
@@ -131,11 +131,11 @@
     if (!m) { SB.moodView = null; return false; }
     const items = m.items.map((id) => findItem(id)?.item).filter(Boolean);
     $('#backBtn').hidden = false;
-    $('#title').innerHTML = `<span>${esc(m.emoji || '✨')} مود ${esc(m.name)}</span>`;
-    $('#subtitle').textContent = items.length ? `${items.length} اخترتها لهالمود` : 'ما اخترت أشياء لهالمود للحين';
+    $('#title').innerHTML = `<span>${esc(m.emoji || '✨')} مزاج ${esc(m.name)}</span>`;
+    $('#subtitle').textContent = items.length ? `${items.length} اخترتها لهالمزاج` : 'ما اخترت أشياء لهالمزاج للحين';
     view.innerHTML = `
-      <div class="mood-head"><button class="btn ghost" id="moodEdit">✎ اختر أشياء المود</button><button class="btn ghost" id="moodExit">اطلع من المود</button></div>
-      ${items.length ? `<div class="tiles square">${items.map((i) => tileHtml(i)).join('')}</div>` : '<div class="empty">اضغط "اختر أشياء المود" وحط الألعاب والبرامج اللي تناسب هالمزاج.</div>'}`;
+      <div class="mood-head"><button class="btn ghost" id="moodEdit">✎ اختر أشياء المزاج</button><button class="btn ghost" id="moodExit">اطلع من المزاج</button></div>
+      ${items.length ? `<div class="tiles square">${items.map((i) => tileHtml(i)).join('')}</div>` : '<div class="empty">اضغط "اختر أشياء المزاج" وحط الألعاب والبرامج اللي تناسب هالمزاج.</div>'}`;
     wireImages(view);
     view.querySelectorAll('[data-item]').forEach((el) => {
       const it = findItem(el.dataset.item)?.item; if (!it) return;
@@ -150,34 +150,34 @@
     data.moods ||= DEFAULT_MOODS();
     const all = allItems().filter((i) => !i.emuId);
     box.innerHTML = `
-      <p class="hint">كل مود له اسم وثيم وأشياء تختارها. تضغطه من فوق ويحط لك الثيم ويعرض اللي اخترته.</p>
+      <p class="hint">كل مزاج له اسم وثيم وأشياء تختارها. تضغطه من فوق ويحط لك الثيم ويعرض اللي اخترته.</p>
       ${data.moods.map((m, n) => `
         <div class="mood-edit" data-n="${n}">
           <div class="me-row"><input class="me-emoji" value="${esc(m.emoji || '')}" maxlength="3"><input class="me-name" value="${esc(m.name)}" maxlength="20">
             <select class="me-theme">${THEMES.map((t) => `<option value="${t.id}" ${m.theme === t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select>
             <button class="btn ghost sm danger-text me-del" type="button">حذف</button></div>
-          <details><summary>الأشياء في هالمود (${m.items.length})</summary>
+          <details><summary>الأشياء في هالمزاج (${m.items.length})</summary>
             <input class="me-search" placeholder="دوّر…">
             <div class="me-items">${all.map((i) => `<label class="me-item ${m.items.includes(i.id) ? 'on' : ''}" data-id="${i.id}" title="${esc(i.name)}">${coverHtml(i)}<span>${esc(i.name)}</span></label>`).join('')}</div>
           </details>
         </div>`).join('')}
-      <button class="btn ghost" type="button" id="moodAdd">＋ مود جديد</button>`;
+      <button class="btn ghost" type="button" id="moodAdd">＋ مزاج جديد</button>`;
     wireImages(box);
     box.querySelectorAll('.mood-edit').forEach((row) => {
       const m = data.moods[Number(row.dataset.n)];
       row.querySelector('.me-emoji').onchange = (e) => { m.emoji = e.target.value.trim(); save(); SB.drawMoods(); };
       row.querySelector('.me-name').onchange = (e) => { m.name = e.target.value.trim() || m.name; save(); SB.drawMoods(); };
       row.querySelector('.me-theme').onchange = (e) => { m.theme = e.target.value; save(); };
-      row.querySelector('.me-del').onclick = () => { if (confirm(`حذف مود ${m.name}؟`)) { data.moods = data.moods.filter((x) => x !== m); save(); SB.drawMoods(); window.renderMoodSettings(box); } };
+      row.querySelector('.me-del').onclick = () => { if (confirm(`حذف مزاج ${m.name}؟`)) { data.moods = data.moods.filter((x) => x !== m); save(); SB.drawMoods(); window.renderMoodSettings(box); } };
       row.querySelectorAll('.me-item').forEach((it) => it.onclick = (e) => {
         e.preventDefault();
         const id = it.dataset.id;
         m.items = m.items.includes(id) ? m.items.filter((x) => x !== id) : [...m.items, id];
-        it.classList.toggle('on'); row.querySelector('summary').textContent = `الأشياء في هالمود (${m.items.length})`; save();
+        it.classList.toggle('on'); row.querySelector('summary').textContent = `الأشياء في هالمزاج (${m.items.length})`; save();
       });
       row.querySelector('.me-search').oninput = (e) => { const q = e.target.value.trim().toLowerCase(); row.querySelectorAll('.me-item').forEach((it) => { it.hidden = q && !it.textContent.toLowerCase().includes(q); }); };
     });
-    box.querySelector('#moodAdd').onclick = () => { data.moods.push({ id: uid(), name: 'مود جديد', emoji: '✨', theme: data.theme, items: [] }); save(); SB.drawMoods(); window.renderMoodSettings(box); };
+    box.querySelector('#moodAdd').onclick = () => { data.moods.push({ id: uid(), name: 'مزاج جديد', emoji: '✨', theme: data.theme, items: [] }); save(); SB.drawMoods(); window.renderMoodSettings(box); };
   };
 
   // ---------- Ratings: rate everything, and a tier list you can share ----------

@@ -182,9 +182,9 @@ ipcMain.handle('data:save', (_e, data) => {
 // ---------- Launching (with play-time tracking for .exe files) ----------
 const runningGames = new Map(); // pid -> the game's .exe (so the phone can close a stuck one)
 let gamesRunning = 0; // games started from here that are still open (the app stays quiet meanwhile)
-function trackSpawn(e, exe, args, itemId) {
+function trackSpawn(e, exe, args, itemId, isGame = true) {
   const started = Date.now();
-  gamesRunning++;
+  if (isGame) gamesRunning++;
   // Programs start with a clean environment (nothing of Electron's leaks into browsers or games)
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(ELECTRON_|PREVIEW_|CHROME_)/i.test(k)));
   log('run', path.basename(exe), JSON.stringify(args).slice(0, 300));
@@ -199,7 +199,8 @@ function trackSpawn(e, exe, args, itemId) {
   const runKey = child.pid || Date.now(); runningGames.set(runKey, exe);
   child.on('exit', (code) => {
     runningGames.delete(runKey);
-    gamesRunning = Math.max(0, gamesRunning - 1);
+    if (isGame) gamesRunning = Math.max(0, gamesRunning - 1);
+    if (isGame && !gamesRunning && !sbw && restState.game) setRest(false, 'game closed'); // no helper on this PC: the launched game is all we know
     const secs = Math.round((Date.now() - started) / 1000);
     log('closed', path.basename(exe), 'after', secs + 's', 'code', code);
     if (secs > 20) setTimeout(() => backupSaves().catch(() => {}), 3000); // your progress goes to OneDrive right after you play
@@ -274,7 +275,8 @@ function readLnk(p) {
       (err, out) => { if (err) return resolve(null); const [t, a] = String(out).split(/\r?\n/); resolve({ target: (t || '').trim(), args: (a || '').trim() }); });
   });
 }
-ipcMain.handle('launch', async (e, target, itemId, args) => {
+ipcMain.handle('launch', async (e, target, itemId, args, isGame) => {
+  isGame = isGame === true;
   try {
     if (typeof target === 'string' && /^[a-z]:[\\/]/i.test(target)) target = retroUnhide(target);
     if (typeof target === 'string') retroUnhideGame(target);
@@ -291,13 +293,13 @@ ipcMain.handle('launch', async (e, target, itemId, args) => {
       if (!fs.existsSync(exe)) { try { fs.linkSync(target, exe); } catch { try { fs.copyFileSync(target, exe); } catch (x) { return 'ما قدرت أجهّز ملف التشغيل: ' + x.message; } } log('retro: made', exe); }
       target = exe;
     }
-    if (/\.exe$/i.test(target)) { trackSpawn(e, target, Array.isArray(args) ? args : [], itemId); return ''; }
+    if (/\.exe$/i.test(target)) { trackSpawn(e, target, Array.isArray(args) ? args : [], itemId, isGame); return ''; }
     if (/\.lnk$/i.test(target)) {
       try {
         const l = await readLnk(target);
         if (l && /\.exe$/i.test(l.target) && fs.existsSync(l.target)) {
           const a = (l.args || '').match(/"[^"]*"|\S+/g)?.map((x) => x.replace(/^"|"$/g, '')) || [];
-          trackSpawn(e, l.target, a, itemId); return '';
+          trackSpawn(e, l.target, a, itemId, isGame); return '';
         }
       } catch {}
     }
@@ -1119,21 +1121,24 @@ ipcMain.handle('sys:scan', (_e, fresh) => {
   return sysPending;
 });
 
-// ---------- Bluetooth battery levels (headsets, controllers, mice that report it to Windows) ----------
-let batteryPending = null;
-ipcMain.handle('bt:battery', () => {
+// ---------- Battery levels: headsets, controllers, mice, keyboards ----------
+// Two sources: a small helper (controllers + Logitech dongles, about a second) every time, and PowerShell (Bluetooth,
+// Windows' controller layer) at most every 3 minutes, or right away when a device was just switched on (force).
+let batteryPending = null, btCache = { at: 0, list: [] };
+const withTimeout = (p, ms, fallback) => Promise.race([p, new Promise((r) => setTimeout(() => r(fallback), ms))]);
+ipcMain.handle('bt:battery', (_e, force) => {
   if (batteryPending) return batteryPending; // one query at a time
-  let timer;
-  batteryPending = Promise.race([
-    Promise.all([readBattery(), padBatteries()]).then(([bt, pads]) => {
-      // controllers read straight from the pad (exact, or Xbox's 4 levels) win over a Bluetooth guess for the same pad
-      const flat = (x) => String(x).toLowerCase().replace(/[^a-z]/g, '');
-      const fam = (n) => /dualsense/i.test(n) ? 'ds5' : /dualshock|wireless controller/i.test(n) ? 'ds4' : /xbox/i.test(n) ? 'xbox' : flat(n);
-      const out = bt.filter((d) => !pads.some((p) => fam(p.name) === fam(d.name)));
-      return [...out, ...pads];
-    }),
-    new Promise((r) => { timer = setTimeout(() => { log('battery timeout'); r([]); }, 30000); }),
-  ]).finally(() => { clearTimeout(timer); batteryPending = null; });
+  const fresh = (force && !isPaused()) || Date.now() - btCache.at > (isPaused() ? 10 : 3) * 60 * 1000; // during a game: PowerShell at most every 10 minutes
+  const bt = fresh ? withTimeout(readBattery(), 25000, null).then((l) => { if (l) btCache = { at: Date.now(), list: l }; else log('battery: Bluetooth part too slow, using the last answer'); return btCache.list; }) : Promise.resolve(btCache.list);
+  batteryPending = Promise.all([bt, withTimeout(padBatteries(), 9000, [])]).then(([btl, pads]) => {
+    // the same device can come from both sides: keep the best reading (read live from the device > Windows' copy)
+    const flat = (x) => String(x).toLowerCase().replace(/[^a-z0-9]/g, '');
+    const fam = (n) => /dualsense/i.test(n) ? 'ds5' : /dualshock|^wireless controller/i.test(n) ? 'ds4' : /xbox|xinput/i.test(n) ? 'xbox' : flat(n).replace(/(handsfree|stereo|wireless|gaming|headset)/g, '').slice(0, 14) || flat(n);
+    const score = (d) => (d.battery == null ? 0 : 10) + (d.cls === 'WGI' || d.live ? 4 : d.pad || d.kind ? (d.approx ? 2 : 3) : 1);
+    const best = new Map();
+    for (const d of [...btl, ...pads]) { if (!d?.name) continue; const k = fam(d.name); const o = best.get(k); if (!o || score(d) > score(o)) best.set(k, d); }
+    return [...best.values()];
+  }).catch((e) => { log('battery failed', e.message); return []; }).finally(() => { batteryPending = null; });
   return batteryPending;
 });
 const readBattery = () => new Promise((resolve) => {
@@ -1143,7 +1148,7 @@ const readBattery = () => new Promise((resolve) => {
     log(`battery query ${Date.now() - t0}ms`, err ? 'error ' + err.message : 'ok', String(out || '').slice(0, 300), String(errOut || '').slice(0, 200));
     if (err) return resolve([]);
     try {
-      const list = JSON.parse(out.trim() || '[]');
+      const list = [].concat(JSON.parse(String(out).trim().split(/\r?\n/).pop() || '[]'));
       const seen = new Map();
       for (const d of list) if (d.name && !seen.has(d.name)) seen.set(d.name, d);
       // an Xbox pad on Bluetooth shows twice (Bluetooth + XInput): keep the exact one
@@ -2220,10 +2225,13 @@ function setPlayLimit(min) { play.limit = Math.max(0, Math.min(24 * 60, Math.rou
 ipcMain.handle('play:info', () => playInfo());
 ipcMain.handle('play:limit', (_e, min) => setPlayLimit(min));
 
-// ---------- Rest ("سكون"): while a game or a full-screen video is in front, the app goes quiet ----------
+// ---------- Full pause while you play ("إيقاف كامل") ----------
+// The moment a game starts (from here, or any full-screen game in front) the whole app stops: no drawing, no timers,
+// no PowerShell, lower priority, memory handed back. It STAYS stopped even if you come back into the app during the game.
+// It comes back when that game closes, or when you hold Esc for 3 seconds inside the app.
 // A tiny helper (compiled once on this PC with Windows' own C# compiler, a few KB in memory) tells what is in front.
-// Only Spotify control keeps working; everything else waits, and memory is handed back.
-const restState = { game: false, fg: '', fs: 0, reason: '' };
+const restState = { game: false, fg: '', fs: 0, reason: '', exe: '', since: 0, pendingUntil: 0, skip: '' };
+const isPaused = () => restState.game;
 let sbw = null;
 function helperExe(name = 'sbwatch') {
   const dir = path.join(app.getPath('userData'), 'helper'); const exe = path.join(dir, name + '.exe'); const src = [path.join(__dirname, 'ps', name + '.cs'), path.join(SRC_DIR, 'ps', name + '.cs')].find((f) => fs.existsSync(f)); if (!src) return Promise.resolve(null);
@@ -2234,19 +2242,39 @@ function helperExe(name = 'sbwatch') {
   return new Promise((res) => execFile(csc, ['/nologo', '/optimize+', '/target:exe', '/platform:anycpu', `/out:${exe}`, src], { windowsHide: true, timeout: 60000 }, (err, out) => { if (err) log('helper build failed', String(out || err.message).slice(0, 400)); res(err ? null : exe); }));
 }
 const SELF = /^(silver bullet|preview|electron|explorer|searchhost|startmenuexperiencehost|shellexperiencehost|textinputhost|lockapp|applicationframehost)\.exe$/i;
-const NOT_GAME = /^(chrome|msedge|brave|firefox|opera|discord|spotify|telegram|whatsapp|vlc|mpc-hc64|potplayermini64|code|notepad|explorer|taskmgr|obs64|steam|epicgameslauncher|eadesktop|battle\.net|nvidia app|powerpnt|winword|excel|claude|githubdesktop|pickerhost|git-credential-manager|ntfy|fpsrunner|razer[^\\/]*|sbinput)\.exe$/i;
+const NOT_GAME = /^(chrome|msedge|brave|firefox|opera|discord|spotify|telegram|whatsapp|vlc|mpc-hc64|potplayermini64|code|notepad|explorer|taskmgr|obs64|steam|steamwebhelper|epicgameslauncher|eadesktop|battle\.net|nvidia app|powerpnt|winword|excel|claude|githubdesktop|pickerhost|git-credential-manager|ntfy|fpsrunner|razer[^\\/]*|sbinput|sbwatch|sbpad|lghub|lghub_agent|ds4windows|rockstarservice|launcher|upc|galaxyclient|riotclientservices)\.exe$/i;
+// the app's own processes go to "below normal" while paused, so the game always comes first
+function appPriority(low) {
+  try {
+    const os = require('os'); const pr = low ? os.constants.priority.PRIORITY_BELOW_NORMAL : os.constants.priority.PRIORITY_NORMAL;
+    for (const m of app.getAppMetrics()) { try { os.setPriority(m.pid, pr); } catch {} }
+  } catch {}
+}
+function watchGame(exe) { try { sbw?.stdin.write('watch ' + (exe || '') + '\n'); } catch {} }
 function setRest(next, why) {
   if (restState.game === next) return;
   restState.game = next; restState.reason = why;
-  log(next ? `rest: on (${why})` : 'rest: off');
+  if (next) { restState.since = Date.now(); } else { restState.exe = ''; restState.pendingUntil = 0; watchGame(''); }
+  log(next ? `pause: on (${why})` : `pause: off (${why})`);
+  appPriority(next);
   try { mainWin?.webContents.setBackgroundThrottling(true); mainWin?.webContents.send('rest', next ? 'game' : '', why); } catch {}
+  if (next) setTimeout(() => { if (restState.game) try { mainWin?.webContents.session.clearCache(); } catch {} }, 6000);
 }
+// a game was started from Silver Bullet: pause right away (the helper learns which program it is once its window is in front)
+function pauseForLaunch(name) {
+  restState.skip = '';
+  if (!restState.game) setRest(true, 'launch ' + (name || ''));
+  if (!restState.exe) restState.pendingUntil = Date.now() + 3 * 60 * 1000;
+}
+ipcMain.handle('rest:start', (_e, name) => { pauseForLaunch(name); return true; });
+// no helper on this PC (no C# compiler): a launch that never became a game doesn't keep the app stopped
+setInterval(() => { if (!sbw && restState.game && !gamesRunning && restState.pendingUntil && Date.now() > restState.pendingUntil) setRest(false, 'no game showed up'); }, 30000);
 async function startWatcher() {
   if (process.platform !== 'win32' || sbw) return;
-  const exe = await helperExe(); if (!exe) { log('helper: no C# compiler, rest follows launched games only'); return; }
+  const exe = await helperExe(); if (!exe) { log('helper: no C# compiler, pause follows launched games only'); return; }
   sbw = spawn(exe, [], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
-  log('rest helper running', path.basename(exe));
-  sbw.on('exit', (c) => { log('rest helper stopped', c); sbw = null; });
+  log('pause helper running', path.basename(exe));
+  sbw.on('exit', (c) => { log('pause helper stopped', c); sbw = null; });
   let buf = '';
   sbw.stdout.on('data', (d) => {
     buf += d; let i;
@@ -2254,10 +2282,21 @@ async function startWatcher() {
       const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
       let m; try { m = JSON.parse(line); } catch { continue; }
       restState.fg = m.fg; restState.fs = m.fs;
-      const ours = SELF.test(m.fg) || mainWin?.isFocused();
-      // a game: Windows says "full-screen game" (3), or something full screen that isn't a browser/player, or a game we started is in front
-      const game = !ours && (m.fs === 3 || (m.fs === 2 && !NOT_GAME.test(m.fg)) || (gamesRunning > 0 && !NOT_GAME.test(m.fg)));
-      setRest(game, m.fg);
+      const fg = String(m.fg || '').toLowerCase();
+      const ours = SELF.test(fg) || mainWin?.isFocused();
+      // a game in front: Windows says "full-screen game" (3), or something full screen that isn't a browser/player,
+      // or a game we started is in front
+      const game = !!fg && !ours && !NOT_GAME.test(fg) && (m.fs === 3 || m.fs === 2 || gamesRunning > 0 || restState.pendingUntil > Date.now());
+      if (restState.game) {
+        if (game && !restState.exe) { restState.exe = fg; restState.pendingUntil = 0; watchGame(fg); log('pause: watching', fg); }
+        if (restState.exe && m.alive === 0) setRest(false, restState.exe + ' closed');
+        else if (!restState.exe && restState.pendingUntil && Date.now() > restState.pendingUntil && !gamesRunning) setRest(false, 'no game showed up');
+      } else if (restState.skip) {
+        // you woke it by hand during this game: no pausing again until that game closes
+        if (m.alive === 0) { log('pause: ' + restState.skip + ' closed'); restState.skip = ''; watchGame(''); }
+      } else if (game) {
+        setRest(true, fg); restState.exe = fg; watchGame(fg);
+      }
     }
   });
 }
@@ -2294,7 +2333,9 @@ ipcMain.handle('overlay:note', (_e, icon, title, body) => {
     return true;
   } catch (e) { log('note failed', e.message); return false; }
 });
-ipcMain.handle('rest:wake', () => { setRest(false, 'esc'); return true; });
+// held Esc 3 seconds: back now; that same game won't pause the app again until it closes
+ipcMain.handle('rest:wake', () => { const g = restState.exe || ''; setRest(false, 'esc held'); if (g) { restState.skip = g; watchGame(g); } return true; });
+ipcMain.handle('rest:get', () => (restState.game ? 'game' : ''));
 // memory, measured: logged now and then so a heavy part shows up
 function memLog(tag) {
   try {
@@ -2605,6 +2646,7 @@ function steamDlScan() {
       // a new game: the manifest is written only now and then, so what already landed in its download folder is the live number
       // (not for an update: that folder also holds the old files being patched, which would show far too much)
       if (total && !(flags & 4) && got < total) got = Math.min(total, Math.max(got, dirSize(path.join(l, 'steamapps', 'downloading', id))));
+      const st = flags & 1048576 ? 'on' : flags & 512 ? 'paused' : 'queued'; // Steam's own state: downloading now / paused / waiting its turn
       let shownDone = got, shownTot = total;
       if (total && done >= total && sTot && sDone < sTot) { phase = 'stage'; shownDone = sDone; shownTot = sTot; }
       out.push({ id, name: tr?.name || String(getCI(a, 'name') || id), st, phase, upd: !!(flags & 4), pct: shownTot ? Math.min(99, Math.floor((shownDone / shownTot) * 100)) : 0, done: shownDone, total: shownTot });
@@ -2651,7 +2693,13 @@ async function steamAct(appid, act) {
   return { ok: false };
 }
 ipcMain.handle('steam:installed', () => { try { steamDlScan(); } catch {} return (steamDlScan.sig || '').split(',').filter(Boolean); });
-setInterval(() => { if (steamTracked.size || steamDlList.length || remoteApi) { try { steamDlScan(); } catch (e) { log('steam scan', e.message); } } }, 10000);
+// Steam downloads: every 10 s while something is downloading; otherwise once a minute for the phone, and not at all during a game
+let steamScanN = 0;
+setInterval(() => {
+  const busy = [...steamTracked.values()].some((t) => !t.doneAt) || steamDlList.some((x) => x.st !== 'done' && x.st !== 'paused');
+  if (!busy && (!remoteApi || isPaused() || ++steamScanN % 6)) return;
+  try { steamDlScan(); } catch (e) { log('steam scan', e.message); }
+}, 10000);
 
 // where a Steam game is installed (for mods / translations)
 async function steamGameDir(appid) {
@@ -2961,7 +3009,7 @@ app.whenReady().then(() => {
   roms = null;
   let tor = null;
   try {
-    roms = require('./roms').setupRoms({ ipcMain, app, net, log, EMU_ROOT, installedEmus, foundExe, run, sevenZip, download, trackSpawn, getWin: () => mainWin, repairTorrent: (f) => tor?.repair?.(f), steamGameDir, readLnk, extraBios: [path.join(SRC_DIR, 'bios'), path.join(SRC_DIR, 'BIOS')] });
+    roms = require('./roms').setupRoms({ ipcMain, app, net, log, isPaused: () => isPaused(), EMU_ROOT, installedEmus, foundExe, run, sevenZip, download, trackSpawn, getWin: () => mainWin, repairTorrent: (f) => tor?.repair?.(f), steamGameDir, readLnk, extraBios: [path.join(SRC_DIR, 'bios'), path.join(SRC_DIR, 'BIOS')] });
   } catch (e) { log('roms setup failed', e.message); }
   setTimeout(() => scanForEmus().catch((e) => log('emu scan', e.message)), 15000);
   setTimeout(() => backupSaves().catch((e) => log('saves', e.message)), 45000);
@@ -3022,7 +3070,6 @@ app.whenReady().then(() => {
     } catch (err) { log('download failed', err.message); }
   };
   try { session.fromPartition('persist:preview').on('will-download', onDownload); session.defaultSession.on('will-download', onDownload); } catch (e) { log('download hook failed', e.message); }
-  // Ctrl+Alt+Space from anywhere: bring Preview to front and listen for a voice command
   // Controllers: let the page talk to PlayStation pads directly (battery, light bar, rumble)
   session.defaultSession.on('select-hid-device', (event, details, callback) => {
     event.preventDefault();

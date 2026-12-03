@@ -29,7 +29,7 @@
       <button class="sp-btn sp-play" id="spPlay" title="تشغيل / إيقاف">⏯</button>
       <button class="sp-btn" id="spNext" title="التالية">⏭</button>
     </div>
-    <button id="importBtn" class="btn ghost" hidden>⤓ استيراد</button>
+    <button id="importBtn" class="btn ghost" hidden title="يجيب ألعابك من Steam و Epic وباقي المتاجر">⤓ ألعابي من المتاجر</button>
     <button id="emuBtn" class="btn ghost" hidden>⚙ المحاكيات</button>
     <button id="addBtn" class="btn primary" hidden>+ إضافة</button>
     <button id="rateBtn" class="btn ghost tb-big" title="قيّم ألعابك ورتّبها">⭐ التقييم</button>
@@ -50,11 +50,6 @@
   </aside>
   <div id="drawerShade"></div>
 
-  <div id="voiceUI" hidden>
-    <span class="mic-dot"></span>
-    <span id="voiceText">أسمعك…</span>
-    <span class="level"><i id="voiceLevel"></i></span>
-  </div>
 
   <div id="dropZone" hidden><div>أفلت البرنامج أو الاختصار هنا لإضافته</div></div>
 
@@ -151,7 +146,7 @@
     <p class="hint">لكل منصة: اختر برنامج المحاكي ومجلد الألعاب، والبرنامج يجيب الألعاب وصورها تلقائياً.</p>
     <div id="emuList"></div>
     <p class="hint">العب أي لعبة بدون ما تفتح محاكي: نزّل اللعبة (حتى لو مضغوطة) وتنضاف لحالها لصفحة الألعاب، وأول ما تفتحها يشتغل المحاكي المناسب على طول بملء الشاشة.</p>
-    <div class="row-btns"><button type="button" class="btn ghost" id="emuGames">📁 مجلد الألعاب</button><button type="button" class="btn ghost" id="emuBios">🧩 مجلد BIOS</button></div>
+    <div class="row-btns"><button type="button" class="btn ghost" id="emuGames">📁 مجلد الألعاب</button><button type="button" class="btn ghost" id="emuBios">🔑 مجلد البايوس</button></div>
     <button type="button" class="btn ghost" id="emuTorrent">🧲 حمّل لعبة من تورنت</button>
     <button type="button" class="btn primary" id="emuGet">⬇ حمّل المحاكيات المعروفة (اللي ناقصة)</button>
     <button type="button" class="btn ghost" id="emuDiscover">🔍 دوّر على المحاكيات والألعاب في جهازي</button>
@@ -181,7 +176,7 @@
 
   <dialog id="settings">
     <h2>الإعدادات</h2>
-    <div class="tabs"><button type="button" class="tab on" data-tab="general">عام</button><button type="button" class="tab" data-tab="look">شكلك</button><button type="button" class="tab" data-tab="keys">المفاتيح والبايوس</button><button type="button" class="tab" data-tab="plugins">الإضافات</button><button type="button" class="tab" data-tab="phone">الجوال</button><button type="button" class="tab" data-tab="moods">المودات</button><button type="button" class="tab" data-tab="controls">التحكم</button><button type="button" class="tab" data-tab="advanced">متقدم</button></div>
+    <div class="tabs"><button type="button" class="tab on" data-tab="general">عام</button><button type="button" class="tab" data-tab="look">الشكل والخلفية</button><button type="button" class="tab" data-tab="keys">المفاتيح والبايوس</button><button type="button" class="tab" data-tab="plugins">تشغيل وإطفاء المزايا</button><button type="button" class="tab" data-tab="phone">الجوال</button><button type="button" class="tab" data-tab="moods">المزاج</button><button type="button" class="tab" data-tab="controls">التحكم</button><button type="button" class="tab" data-tab="advanced">متقدم</button></div>
     <div id="setLook" hidden>
       <div class="set-row"><span>صورتك (تطلع فوق يمين)</span><button type="button" class="btn ghost sm" id="setAvatarPick">اختر صورة…</button><button type="button" class="btn ghost sm" id="setAvatarClear">بدون</button></div>
             <div class="set-row"><span>خلفية من عندك (صورة أو فيديو)</span><button type="button" class="btn ghost sm" id="setBgPick">اختر…</button><button type="button" class="btn ghost sm" id="setBgClear">بدون</button></div>
@@ -249,6 +244,7 @@
 
   <div id="ctx" class="ctx" hidden></div>
   <div id="toast"></div>
+  <script src="pause.js"></script>
   <script src="scenes.js"></script>
   <script src="pageart.js"></script>
   <script src="app.js"></script>
@@ -262,7 +258,6 @@
   <script src="sb.js"></script>
   <script src="profile.js"></script>
   <script src="pad.js"></script>
-  <script src="rest.js"></script>
   <script src="party.js"></script>
   <script src="deck.js"></script>
   <script src="i18n.js"></script>

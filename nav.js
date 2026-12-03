@@ -182,7 +182,6 @@
         else if (currentPageId) goHome();
         break;
       case 'menu': openDrawer(); setTimeout(() => document.querySelector('#drawerNav button.on, #drawerNav button')?.focus(), 50); break;
-      case 'voice': window.Voice?.start(); break;
       case 'prevTheme': case 'nextTheme': {
         const i = THEMES.findIndex((t) => t.id === data.theme);
         const t = THEMES[(i + (a === 'nextTheme' ? 1 : -1) + THEMES.length) % THEMES.length];
@@ -215,14 +214,25 @@
   const DIRS = { 12: 'up', 13: 'down', 14: 'left', 15: 'right' };
   const btnMap = () => {
     const m = { ...DIRS };
-    const p = window.controls ? controls().pad : { ok: 0, back: 1, music: 2, voice: 3, prevTheme: 4, nextTheme: 5, menu: 9 };
+    const p = window.controls ? controls().pad : { ok: 0, back: 1, music: 2, prevTheme: 4, nextTheme: 5, menu: 9 };
     for (const [a, i] of Object.entries(p)) if (i !== null && i !== undefined && i !== '') m[i] = a;
     return m;
   };
   const held = {};
   let padSeen = false;
+  let pauseHeld = false;
   function poll() {
     const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
+    // the app is paused for a game: the pad does nothing here, except holding "back" 3 seconds to bring it back
+    if (window.SB_PAUSED?.() === 'game') {
+      const backBtn = (window.controls ? controls().pad.back : 1) ?? 1;
+      const down = document.hasFocus() && pads.some((p) => p.buttons[backBtn]?.pressed);
+      if (down && !pauseHeld) window.PauseHold?.start(); else if (!down && pauseHeld) window.PauseHold?.cancel();
+      pauseHeld = down; for (const k in held) delete held[k];
+      setTimeout(poll, document.hasFocus() && pads.length ? 100 : 1000);
+      return;
+    }
+    pauseHeld = false;
     if (pads.length && document.hasFocus()) {
       if (!padSeen) { padSeen = true; toast(/054c|playstation|dualsense|dualshock|wireless controller/i.test(pads[0].id) ? '🎮 يد بلايستيشن متصلة: الأسهم للتنقل، ✕ تشغيل، ○ رجوع' : '🎮 اليد متصلة: الأسهم للتنقل، A تشغيل، B رجوع'); pv.log('gamepad: ' + pads[0].id); }
       const now = performance.now();

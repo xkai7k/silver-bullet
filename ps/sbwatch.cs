@@ -1,8 +1,10 @@
 // Silver Bullet helper: a few KB of memory, prints one line every 2 seconds:
-//   {"fs":3,"fg":"game.exe","idle":12}
+//   {"fs":3,"fg":"game.exe","idle":12,"alive":1}
 // fs = Windows' own "what is the user doing" (3 = a full-screen game, 2 = something full screen / presenting)
 // fg = the program in front, idle = minutes since the last key/mouse touch
-// It quits by itself when Silver Bullet closes (its stdin closes).
+// alive = is the game we were told about still running (1 / 0), or -1 when no game is being watched.
+// Silver Bullet tells it which game to watch by writing a line on its input: "watch game.exe" (or "watch" to stop).
+// It quits by itself when Silver Bullet closes (its input closes).
 using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -14,8 +16,22 @@ class SbWatch {
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [StructLayout(LayoutKind.Sequential)] struct LII { public uint cbSize; public uint dwTime; }
   [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LII p);
+  static volatile string watchName = "";
   static void Main() {
-    var t = new Thread(() => { try { while (Console.In.ReadLine() != null) { } } catch { } Environment.Exit(0); });
+    var t = new Thread(() => {
+      try {
+        string l;
+        while ((l = Console.In.ReadLine()) != null) {
+          l = l.Trim();
+          if (l.StartsWith("watch", StringComparison.OrdinalIgnoreCase)) {
+            string n = l.Substring(5).Trim();
+            if (n.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) n = n.Substring(0, n.Length - 4);
+            watchName = n;
+          }
+        }
+      } catch { }
+      Environment.Exit(0);
+    });
     t.IsBackground = true; t.Start();
     string last = "";
     int same = 0;
@@ -25,7 +41,12 @@ class SbWatch {
       try { uint pid; GetWindowThreadProcessId(GetForegroundWindow(), out pid); using (var p = Process.GetProcessById((int)pid)) fg = p.ProcessName + ".exe"; } catch { }
       var li = new LII(); li.cbSize = 8; long idle = 0;
       try { if (GetLastInputInfo(ref li)) idle = ((long)(uint)Environment.TickCount - li.dwTime) / 60000; } catch { }
-      string line = "{\"fs\":" + st + ",\"fg\":\"" + fg.Replace("\\", "").Replace("\"", "") + "\",\"idle\":" + (idle < 0 ? 0 : idle) + "}";
+      int alive = -1;
+      string w = watchName;
+      if (w.Length > 0) {
+        try { var ps = Process.GetProcessesByName(w); alive = ps.Length > 0 ? 1 : 0; foreach (var x in ps) x.Dispose(); } catch { alive = 1; }
+      }
+      string line = "{\"fs\":" + st + ",\"fg\":\"" + fg.Replace("\\", "").Replace("\"", "") + "\",\"idle\":" + (idle < 0 ? 0 : idle) + ",\"alive\":" + alive + "}";
       // only what changed (and a heartbeat every ~30 s), so it costs nothing
       if (line != last || ++same >= 15) { Console.Out.WriteLine(line); Console.Out.Flush(); last = line; same = 0; }
       Thread.Sleep(2000);
