@@ -4,7 +4,7 @@
   // ---------- default controls ----------
   const PAD_NAMES = { 0: 'A / ✕', 1: 'B / ○', 2: 'X / □', 3: 'Y / △', 4: 'LB / L1', 5: 'RB / R1', 6: 'LT / L2', 7: 'RT / R2', 8: 'Back / Share', 9: 'Start / Options', 10: 'L3', 11: 'R3', 16: 'Home / PS' };
   const ACTIONS = {
-    ok: 'تشغيل / اختيار', back: 'رجوع (مطوّل ٣ ثواني وقت اللعب: يرجّع البرنامج)', menu: 'القائمة ☰', music: 'الألحان (تشغيل/إيقاف)',
+    ok: 'تشغيل / اختيار', back: 'رجوع (مطوّل ٣ ثواني وقت اللعب: يرجّع البرنامج)', menu: 'القائمة ☰', music: 'سبوتيفاي (تشغيل / إيقاف)',
     prevTheme: 'الثيم السابق', nextTheme: 'الثيم التالي', home: 'الرئيسية',
   };
   const DEFAULTS = {
@@ -35,6 +35,9 @@
     const pads = [...(navigator.getGamepads?.() || [])].filter(Boolean).map((g) => ({ name: g.id.replace(/\s*\(.*$/, ''), kind: 'pad' }));
     for (const w of [...wireless, ...pads]) {
       if (w.kind === 'receiver' || w.kind === 'phone' || w.wired) continue;
+      // already one of that kind with a real number (a headset, a pad): no second icon without a number next to it
+      const kindOf = (a) => a.kind || (iconFor(a.name) === '🎧' ? 'audio' : iconFor(a.name) === '🎮' ? 'pad' : iconFor(a.name) === '🖱' ? 'mouse' : '');
+      if (all.some((a) => a.pct != null && kindOf(a) === (w.kind === 'audio' ? 'audio' : w.kind))) continue;
       if (all.some((a) => flat(a.name).includes(flat(w.name).slice(0, 8)) || flat(w.name).includes(flat(a.name).slice(0, 8)) || (w.kind === 'pad' && /controller|xbox|dualsense|wireless controller/i.test(a.name)))) continue;
       all.push({ name: w.name, pct: null });
     }
@@ -84,7 +87,7 @@
   function batteryLoop() {
     clearTimeout(batT);
     const paused = window.SB_PAUSED?.() === 'game';
-    batT = setTimeout(async () => { await refreshBattery(false); batteryLoop(); }, paused ? 5 * 60e3 : btList.length ? 60e3 : 40e3);
+    batT = setTimeout(async () => { await refreshBattery(false); batteryLoop(); }, paused ? 5 * 60e3 : btList.length ? 120e3 : 60e3); // every 2 minutes is plenty: a battery doesn't drop faster than that
   }
   // a device was just switched on / off: ask now, and again a bit later (Windows takes a few seconds to know its battery)
   let soonT = [];
@@ -305,6 +308,7 @@
       data.pad ||= { autoColor: true, color: '#5078ff' };
       // older versions switched the battery off on first start when the headset / pad happened to be off: on again, once
       if (!data.settings.batteryBack) { data.settings.batteryBack = 1; if (data.settings.plugins?.battery === false) delete data.settings.plugins.battery; save(); }
+      pv.log('battery: init');
       refreshBattery(true).then(batteryLoop);
       window.addEventListener('gamepadconnected', () => { drawChips(); batterySoon(); });
       window.addEventListener('gamepaddisconnected', () => { drawChips(); batterySoon(); });
@@ -316,7 +320,9 @@
     },
     syncLight,
     setWireless(list) { wireless = list || []; drawChips(); },
-    refresh: (force) => refreshBattery(force), redraw: () => drawChips(),
+    refresh: (force) => refreshBattery(force), redraw: () => drawChips(), list: () => btList,
     PAD_NAMES, ACTIONS,
   };
+  // safety net: if the start-up didn't ask for the batteries (it happened), ask 10 s after the window opens
+  setTimeout(() => { if (!lastAsk && inElectron) { pv.log('battery: late start'); refreshBattery(true).then(batteryLoop); } }, 10000);
 })();

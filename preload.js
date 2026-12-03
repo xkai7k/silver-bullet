@@ -68,6 +68,8 @@ contextBridge.exposeInMainWorld('api', {
   restWake: () => ipcRenderer.invoke('rest:wake'),
   restStart: (name) => ipcRenderer.invoke('rest:start', name),
   restGet: () => ipcRenderer.invoke('rest:get'),
+  restManual: () => ipcRenderer.invoke('rest:manual'),
+  srcJunk: () => ipcRenderer.invoke('src:junk'),
   overlayNote: (icon, title, body) => ipcRenderer.invoke('overlay:note', icon, title, body),
   memLog: (t) => ipcRenderer.invoke('mem:log', t),
   freeMemory: () => { try { require('electron').webFrame.clearCache(); } catch {} try { global.gc?.(); } catch {} },

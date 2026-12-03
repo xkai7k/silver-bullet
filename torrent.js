@@ -171,6 +171,13 @@ function setupTorrents(ctx) {
   app.on('will-quit', () => { try { rpc('aria2.saveSession').catch(() => {}); setTimeout(() => { try { proc?.kill(); } catch {} }, 300); } catch {} });
   // downloads from last time carry on by themselves
   if (fs.existsSync(path.join(TOOL, 'session.txt')) && fs.statSync(path.join(TOOL, 'session.txt')).size > 0) setTimeout(() => ensure().catch(() => {}), 8000);
-  return { dir: OUT, fastGet, repair, add: addTorrent };
+  // while you play: downloads keep going but slowly (1 MB/s down, 50 KB/s up), so the game's connection and ping stay clean;
+  // full speed again when the game closes. Nothing is started if no download is running.
+  async function gameMode(on) {
+    if (!proc) return;
+    try { await rpc('aria2.changeGlobalOption', [on ? { 'max-overall-download-limit': '1M', 'max-overall-upload-limit': '50K' } : { 'max-overall-download-limit': '0', 'max-overall-upload-limit': '0' }]); log(on ? 'torrents slowed for the game' : 'torrents back to full speed'); }
+    catch (e) { log('torrent speed change failed', e.message); }
+  }
+  return { dir: OUT, fastGet, repair, add: addTorrent, gameMode };
 }
 module.exports = { setupTorrents };

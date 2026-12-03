@@ -1128,7 +1128,7 @@ let batteryPending = null, btCache = { at: 0, list: [] };
 const withTimeout = (p, ms, fallback) => Promise.race([p, new Promise((r) => setTimeout(() => r(fallback), ms))]);
 ipcMain.handle('bt:battery', (_e, force) => {
   if (batteryPending) return batteryPending; // one query at a time
-  const fresh = (force && !isPaused()) || Date.now() - btCache.at > (isPaused() ? 10 : 3) * 60 * 1000; // during a game: PowerShell at most every 10 minutes
+  const fresh = (force && !isPaused()) || Date.now() - btCache.at > (isPaused() ? 10 : 5) * 60 * 1000; // during a game: PowerShell at most every 10 minutes
   const bt = fresh ? withTimeout(readBattery(), 25000, null).then((l) => { if (l) btCache = { at: Date.now(), list: l }; else log('battery: Bluetooth part too slow, using the last answer'); return btCache.list; }) : Promise.resolve(btCache.list);
   batteryPending = Promise.all([bt, withTimeout(padBatteries(), 9000, [])]).then(([btl, pads]) => {
     // the same device can come from both sides: keep the best reading (read live from the device > Windows' copy)
@@ -1137,7 +1137,13 @@ ipcMain.handle('bt:battery', (_e, force) => {
     const score = (d) => (d.battery == null ? 0 : 10) + (d.cls === 'WGI' || d.live ? 4 : d.pad || d.kind ? (d.approx ? 2 : 3) : 1);
     const best = new Map();
     for (const d of [...btl, ...pads]) { if (!d?.name) continue; const k = fam(d.name); const o = best.get(k); if (!o || score(d) > score(o)) best.set(k, d); }
-    return [...best.values()];
+    // a headset read live from its own dongle wins over Windows' stored number for another (or the same) headset:
+    // Windows keeps the last battery of a paired Bluetooth headset even when it's off, so the two never agree
+    const isAudio = (d) => d.kind === 'audio' || /head|bud|pods|hands-?free|audio|sound|speaker|g435|g535|g733|pro x|arctis|cloud|wh-|wf-|jbl|beats|سماع/i.test(d.name);
+    const live = (d) => d.cls === 'WGI' || d.live || d.pad || d.kind;
+    let list = [...best.values()];
+    if (list.some((d) => isAudio(d) && live(d) && d.battery != null)) list = list.filter((d) => !isAudio(d) || live(d));
+    return list;
   }).catch((e) => { log('battery failed', e.message); return []; }).finally(() => { batteryPending = null; });
   return batteryPending;
 });
@@ -2230,6 +2236,7 @@ ipcMain.handle('play:limit', (_e, min) => setPlayLimit(min));
 // no PowerShell, lower priority, memory handed back. It STAYS stopped even if you come back into the app during the game.
 // It comes back when that game closes, or when you hold Esc for 3 seconds inside the app.
 // A tiny helper (compiled once on this PC with Windows' own C# compiler, a few KB in memory) tells what is in front.
+let torApi = null; // the torrent part, so a game can slow its downloads
 const restState = { game: false, fg: '', fs: 0, reason: '', exe: '', since: 0, pendingUntil: 0, skip: '' };
 const isPaused = () => restState.game;
 let sbw = null;
@@ -2257,6 +2264,7 @@ function setRest(next, why) {
   if (next) { restState.since = Date.now(); } else { restState.exe = ''; restState.pendingUntil = 0; watchGame(''); }
   log(next ? `pause: on (${why})` : `pause: off (${why})`);
   appPriority(next);
+  try { torApi?.gameMode?.(next); } catch {}
   try { mainWin?.webContents.setBackgroundThrottling(true); mainWin?.webContents.send('rest', next ? 'game' : '', why); } catch {}
   if (next) setTimeout(() => { if (restState.game) try { mainWin?.webContents.session.clearCache(); } catch {} }, 6000);
 }
@@ -2267,6 +2275,8 @@ function pauseForLaunch(name) {
   if (!restState.exe) restState.pendingUntil = Date.now() + 3 * 60 * 1000;
 }
 ipcMain.handle('rest:start', (_e, name) => { pauseForLaunch(name); return true; });
+// "⏸ أوقف الحين": stop now, before a game you start from outside; it learns the game once its window is in front
+ipcMain.handle('rest:manual', () => { restState.skip = ''; restState.pendingUntil = 0; setRest(true, 'by hand'); return true; });
 // no helper on this PC (no C# compiler): a launch that never became a game doesn't keep the app stopped
 setInterval(() => { if (!sbw && restState.game && !gamesRunning && restState.pendingUntil && Date.now() > restState.pendingUntil) setRest(false, 'no game showed up'); }, 30000);
 async function startWatcher() {
@@ -2419,6 +2429,31 @@ ipcMain.handle('paths:check', async (_e, items) => {
   }
   return out;
 });
+// 🧹 Leftovers in the program's folder: old test scripts, logs and copies nothing uses any more (listed first; you confirm)
+ipcMain.handle('src:junk', () => {
+  const out = [], dir = SRC_DIR;
+  const size = (f) => { try { const st = fs.statSync(f); if (!st.isDirectory()) return st.size; let n = 0; for (const x of fs.readdirSync(f)) n += size(path.join(f, x)); return n; } catch { return 0; } };
+  let code = '';
+  const html = (() => { try { return fs.readFileSync(path.join(dir, 'index.html'), 'utf8'); } catch { return ''; } })();
+  for (const f of (() => { try { return fs.readdirSync(dir); } catch { return []; } })()) if (/\.(js|html|bat|vbs)$/i.test(f)) { try { code += fs.readFileSync(path.join(dir, f), 'utf8'); } catch {} }
+  const KEEP_JS = /^(main|preload|roms|boot|remote|torrent|deals)\.js$/i;
+  let top = []; try { top = fs.readdirSync(dir, { withFileTypes: true }); } catch {}
+  for (const e of top) {
+    const f = path.join(dir, e.name), n = e.name;
+    const junk = e.isFile() && (/^_(rt\w*|gaudit|datacopy)\.(txt|json)$/i.test(n) || /^_.*\.zip$/i.test(n) || /^(battery-debug\.txt|push-msg\.txt|preview-snap\.png|preview-log\.txt\.old|silver bullet\.zip)$/i.test(n)
+      || (/\.js$/i.test(n) && !KEEP_JS.test(n) && !html.includes(`src="${n}"`) && !code.includes(`'./${n.replace(/\.js$/i, '')}'`)));
+    if (junk) out.push({ file: f, name: n, size: size(f) });
+  }
+  let ps = []; try { ps = fs.readdirSync(path.join(dir, 'ps')); } catch {}
+  for (const n of ps) {
+    if (!/\.(ps1|cs)$/i.test(n)) continue;
+    const base = n.replace(/\.(ps1|cs)$/i, '');
+    if (/^(gitpush|zipsb)$/i.test(base)) continue; // the tools that publish the app (GitHub, the zip)
+    if (code.includes(n) || code.includes(`'${base}'`) || code.includes(`"${base}"`)) continue; // the app uses it
+    const f = path.join(dir, 'ps', n); out.push({ file: f, name: 'ps\\' + n, size: size(f) });
+  }
+  return out;
+});
 ipcMain.handle('file:trash', async (_e, files) => { let n = 0; for (const f of files || []) { try { await shell.trashItem(f); n++; } catch (e) { log('trash failed', f, e.message); } } return n; });
 ipcMain.handle('data:open', () => shell.openPath(app.getPath('userData')));
 // Spotify's own volume in the Windows mixer (or the whole PC when Spotify isn't making sound)
@@ -2464,14 +2499,27 @@ const VIDEO_JS = `(() => {
   const v = vids.sort((a, b) => b.duration - a.duration)[0];
   return { t: v.currentTime, d: v.duration, playing: !v.paused };
 })()`;
+// The frame that holds the video is remembered: asked first next time, so a site full of ad frames isn't searched every
+// second or two (that searching is what made pages stutter). When it isn't found, a full look happens at most every 6 s.
+const videoFrame_ = new Map(); // web tab id -> { pid, rid, lastFull }
+const frameKey = (f) => { try { return f.processId + ':' + f.routingId; } catch { return ''; } };
 async function eachFrame(wcId, fn) {
   const wc = webContents.fromId(wcId);
   if (!wc || wc.isDestroyed()) return null;
-  for (const f of wc.mainFrame.framesInSubtree) {
-    try { const r = await fn(f); if (r) return r; } catch {}
+  const memo = videoFrame_.get(wcId);
+  let frames = []; try { frames = wc.mainFrame.framesInSubtree; } catch { return null; }
+  if (memo?.key) {
+    const f = frames.find((x) => frameKey(x) === memo.key);
+    if (f) { try { const r = await fn(f); if (r) return r; } catch {} }
+  }
+  if (memo && Date.now() - (memo.lastFull || 0) < 6000) return null;
+  const m = { key: '', lastFull: Date.now() }; videoFrame_.set(wcId, m);
+  for (const f of frames) {
+    try { const r = await fn(f); if (r) { m.key = frameKey(f); return r; } } catch {}
   }
   return null;
 }
+app.on('web-contents-created', (_e, c) => { const id = c.id; c.once('destroyed', () => videoFrame_.delete(id)); });
 ipcMain.handle('video:state', (_e, wcId) => eachFrame(wcId, (f) => f.executeJavaScript(VIDEO_JS)));
 ipcMain.handle('video:seek', (_e, wcId, t) => eachFrame(wcId, (f) => f.executeJavaScript(`(() => {
   const vids = [...document.querySelectorAll('video')].filter(v => v.duration && isFinite(v.duration) && v.duration > 30);
@@ -3014,21 +3062,25 @@ app.whenReady().then(() => {
   setTimeout(() => scanForEmus().catch((e) => log('emu scan', e.message)), 15000);
   setTimeout(() => backupSaves().catch((e) => log('saves', e.message)), 45000);
   try {
-    tor = require('./torrent').setupTorrents({ ipcMain, app, net, log, download, run, EMU_ROOT, phoneNote: (t, m) => remoteApi?.notifyPhone?.(t, m), getWin: () => mainWin, importGame: (f, mv) => roms?.importFile(f, mv) });
+    tor = torApi = require('./torrent').setupTorrents({ ipcMain, app, net, log, download, run, EMU_ROOT, phoneNote: (t, m) => remoteApi?.notifyPhone?.(t, m), getWin: () => mainWin, importGame: (f, mv) => roms?.importFile(f, mv) });
   } catch (e) { log('torrent setup failed', e.message); }
   try { require('./deals')({ ipcMain, app, net, log, shell, phoneNote: (t, m) => remoteApi?.notifyPhone?.(t, m) }); } catch (e) { log('deals setup failed', e.message); }
   ipcMain.handle('phone:note', (_e, t, m) => remoteApi?.notifyPhone?.(String(t).slice(0, 80), String(m).slice(0, 400)));
   // the phone page works even if the torrent part failed to start
   try { remoteApi = require('./remote')({ ipcMain, app, net, log, wakeHelper, getWin: () => mainWin, mediaAsk, mediaKey: mediaKeyPress, setVolume: setAppVolume, torAdd: (w) => tor?.add?.(w) || { ok: false }, lanAddress, qrSvgOf, pcAction, pcInfo, steamInstall: steamRemoteInstall, steamDl: () => steamDlList, steamAct, steamUpdates: () => steamUpdates, steamUpdateNow, pcInput, mixer, deckGet: () => deckCfg(), deckSet: (d) => { deckCache = { ...deckClean(d), kairos: 1 }; fs.writeFileSync(deckFile(), JSON.stringify(deckCache)); try { mainWin?.webContents.send('deck:changed'); } catch {} return deckCache; }, screenFrame, playInfo, setPlayLimit, shareFile, sharedList, sharedDel, phoneVersion, phoneSmall, phoneClip, clipMeta, videoFrame, steamClear: () => { for (const [id, t] of steamTracked) if (t.doneAt) steamTracked.delete(id); steamDlList = steamDlList.filter((x) => x.st !== 'done'); } }); } catch (e) { log('phone remote failed', e.message); }
   unpackTools();
-  // Block common ad / pop-up networks inside the in-app web tabs (movie sites are full of them)
-  const AD_RE = /(^|\.)(doubleclick\.net|googlesyndication\.com|googleadservices\.com|adservice\.google\.[a-z.]+|popads\.net|popcash\.net|propellerads\.com|exoclick\.com|exosrv\.com|juicyads\.com|adsterra\.com|a-ads\.com|hilltopads\.net|adcash\.com|onclickads\.net|clickadu\.com|trafficjunky\.net|mgid\.com|revcontent\.com|taboola\.com|outbrain\.com|adnxs\.com|rubiconproject\.com|pubmatic\.com|criteo\.com|zedo\.com|yllix\.com|monetag\.com|highperformanceformat\.com|bidgear\.com)$/i;
+  // Block common ad / pop-up networks inside the in-app web tabs (movie sites are full of them).
+  // Only requests to those networks are looked at: every other request (the video itself) goes straight through,
+  // instead of every single video piece stopping by here first (that made videos and "watch with me" stutter).
+  const AD_HOSTS = ['doubleclick.net', 'googlesyndication.com', 'googleadservices.com', 'popads.net', 'popcash.net', 'propellerads.com', 'exoclick.com', 'exosrv.com', 'juicyads.com', 'adsterra.com', 'a-ads.com', 'hilltopads.net', 'adcash.com', 'onclickads.net', 'clickadu.com', 'trafficjunky.net', 'mgid.com', 'revcontent.com', 'taboola.com', 'outbrain.com', 'adnxs.com', 'rubiconproject.com', 'pubmatic.com', 'criteo.com', 'zedo.com', 'yllix.com', 'monetag.com', 'highperformanceformat.com', 'bidgear.com'];
   try {
-    session.fromPartition('persist:preview').webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (d, cb) => {
-      let host = ''; try { host = new URL(d.url).hostname; } catch {}
-      cb({ cancel: AD_RE.test(host) });
-    });
-  } catch (e) { log('adblock failed', e.message); }
+    const wses = session.fromPartition('persist:preview');
+    wses.webRequest.onBeforeRequest({ urls: AD_HOSTS.flatMap((h) => [`*://${h}/*`, `*://*.${h}/*`]) }, (_d, cb) => cb({ cancel: true }));
+    // sites see a normal Chrome browser: some video servers refuse to play inside anything that says "Electron"
+    const ua = wses.getUserAgent().replace(/\s+(Electron|silver-bullet|Silver Bullet|preview)\/[^\s]+/gi, '');
+    wses.setUserAgent(ua);
+    log('web tabs: browser name', ua.slice(0, 140));
+  } catch (e) { log('web tab setup failed', e.message); }
   installApp();
   // Downloads from sites opened inside the app go straight to the Downloads folder (with progress),
   // where game files are picked up automatically

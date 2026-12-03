@@ -208,8 +208,6 @@
       <div id="pluginList"></div>
     </div>
     <div id="setAdvanced" hidden>
-      <label>صوت الألحان (القرص) <input type="range" id="advMusicVol" min="0" max="100" step="5"></label>
-      <label class="check"><input type="checkbox" id="advDuck"> لما يشتغل سبوتيفاي أو فيديو، الألحان توقف لحالها</label>
       <label class="check"><input type="checkbox" id="advLite"> وضع خفيف: حركات أقل (للأجهزة الضعيفة أو اللابتوب على البطارية)</label>
       <label class="check"><input type="checkbox" id="advReduceFx"> بدون تمويه خلف القوائم (أسرع)</label>
       <label>💾 وين تنزل الألعاب (التورنت) <select id="advDrive"><option value="">اسألني كل مرة</option></select></label>
@@ -230,17 +228,6 @@
     </div>
   </dialog>
 
-  <div id="disc" title="ألحان الخلفية">
-    <div class="disc-info">
-      <div class="disc-top"><span class="disc-eq"><i></i><i></i><i></i><i></i></span><span class="disc-title"></span><button class="disc-more" title="خيارات الألحان">⋯</button></div>
-      <label class="disc-vol"><span>🔈</span><input type="range" min="0" max="100" step="1" class="disc-vol-range" aria-label="صوت الألحان"><span>🔊</span></label>
-    </div>
-    <div class="disc-deck">
-      <div class="disc-platter"><div class="disc-vinyl"><div class="disc-grooves"></div><div class="disc-label"><i></i></div></div></div>
-      <div class="disc-arm"><i class="arm-base"></i><i class="arm-rod"></i><i class="arm-head"></i></div>
-      <i class="disc-led"></i><i class="disc-knob"></i>
-    </div>
-  </div>
 
   <div id="ctx" class="ctx" hidden></div>
   <div id="toast"></div>
@@ -249,7 +236,6 @@
   <script src="pageart.js"></script>
   <script src="app.js"></script>
   <script src="calendar.js"></script>
-  <script src="music.js"></script>
   <script src="nav.js"></script>
   <script src="shots.js"></script>
   <script src="card.js"></script>

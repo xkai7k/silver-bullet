@@ -71,9 +71,11 @@
     while (data.pins.length < PIN_SLOTS) data.pins.push(null); // 7 quick slots at the top
     pinsEl.innerHTML = data.pins.map((id, n) => {
       const it = id && findItem(id)?.item;
-      return it ? `<button class="pin" data-n="${n}" title="${esc(it.name)}">${it.image ? `<img src="${esc(toImageUrl(it.image))}" alt="">` : it.icon ? `<img class="ico" src="${esc(it.icon)}" alt="">` : `<span>${esc(it.name[0])}</span>`}</button>`
+      return it ? `<button class="pin" data-n="${n}" title="${esc(it.name)}">${coverHtml(it, 'pin-cov')}</button>`
         : `<button class="pin empty" data-n="${n}" title="اسحب لعبة أو برنامج هنا">＋</button>`;
     }).join('');
+    pinsEl.querySelectorAll('.pin[data-n]').forEach((b) => { const id = data.pins[Number(b.dataset.n)]; if (id) b.dataset.item = id; });
+    wireImages(pinsEl); // a picture that fails gets another one, and any shape fits the little square
     pinsEl.querySelectorAll('.pin').forEach((b) => {
       const n = Number(b.dataset.n), it = data.pins[n] && findItem(data.pins[n])?.item;
       b.onclick = () => (it ? launchItem(it) : toast('اسحب أي لعبة أو برنامج وأفلته هنا، أو كليك يمين عليه ← ثبّت فوق'));

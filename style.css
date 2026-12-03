@@ -2098,3 +2098,27 @@ dialog { --muted: color-mix(in srgb, var(--panel-text) 74%, transparent); }
 .st-row.dl-w { grid-template-columns: 90px minmax(140px, 1fr) 80px 80px auto; }
 .dl-w img { width: 90px; height: 34px; object-fit: cover; border-radius: 6px; }
 .dl-add input { padding: 10px 14px; border-radius: 12px; border: 1px solid var(--line, rgba(255,255,255,.12)); background: var(--card); color: inherit; font: inherit; }
+
+/* a calmer top bar: Spotify and the mood picker live on the home screen (Spotify has its own page too) */
+body:not(.home) #spotifyBar, body:not(.home) #moodBar { display: none !important; }
+
+/* pinned slots at the top use the same picture as the game's tile (fits any shape, falls back to the name) */
+.pin .cover.pin-cov { position: relative; width: 100%; height: 100%; border-radius: inherit; display: grid; place-items: center; overflow: hidden; }
+.pin .cover.pin-cov .initial { font-size: 11px; line-height: 1.1; padding: 2px; text-align: center; overflow: hidden; }
+.pin .cover.pin-cov .initial b { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.pin .cover.pin-cov img.app-icon { width: 62%; height: 62%; object-fit: contain; position: relative; z-index: 1; }
+.pin .cover.pin-cov .icon-glow { display: none; }
+.pin .cover.pin-cov .initial.nm { padding: 3px; }
+.pin .cover.pin-cov .initial.nm b { font-size: 9px; -webkit-line-clamp: 3; }
+.pin .cover.pin-cov .initial.nm::after { display: none; }
+.pin .cover.pin-cov:has(.cov) .initial { opacity: 0; }
+
+dialog.clean-dlg { width: min(560px, 92vw); }
+.clean-dlg .cl-list { max-height: 50vh; overflow: auto; display: grid; gap: 4px; padding: 6px; border: 1px solid var(--border); border-radius: 12px; }
+.clean-dlg .cl-list small { opacity: .6; margin-inline-start: auto; }
+.clean-dlg .cl-list label { display: flex; gap: 8px; align-items: center; }
+/* after a game: how long you played, and what the batteries did */
+#gameSum { position: fixed; left: 22px; bottom: 22px; z-index: 85; min-width: 280px; max-width: 380px; padding: 14px 18px; border-radius: 16px; background: rgba(14,17,25,.95); color: #fff; border: 1px solid rgba(255,255,255,.12); box-shadow: 0 12px 40px rgba(0,0,0,.5); transform: translateY(140%); transition: transform .35s; direction: rtl; }
+#gameSum.show { transform: none; }
+#gameSum b { font-size: 16px; display: block; margin-bottom: 6px; }
+#gameSum div { font-size: 14px; opacity: .9; line-height: 1.7; }

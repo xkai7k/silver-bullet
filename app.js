@@ -165,9 +165,11 @@ function wireImages(root) {
     const watch = () => { clearTimeout(img._t); img._t = setTimeout(() => { if (img.isConnected && !img.naturalWidth && img.complete) img.onerror(); }, 25000); };
     img.onload = () => {
       clearTimeout(img._t);
-      // a wide picture in a tall tile: show it whole over a blurred copy instead of a zoomed-in crop
+      // a picture whose shape doesn't match its spot (a wide banner in a tall tile, tall box art in a wide or square one,
+      // a small logo): shown whole over a blurred copy of itself, instead of a zoomed-in crop. Works at any size: PC, phone, iPad.
       const c = img.closest('.cover');
-      if (c && img.naturalWidth > img.naturalHeight * 1.15 && c.clientHeight > c.clientWidth * 1.1) { c.classList.add('wide'); c.style.setProperty('--wbg', `url("${img.src.replace(/"/g, '%22')}")`); }
+      const ir = img.naturalWidth / Math.max(1, img.naturalHeight), tr = (c?.clientWidth || 1) / Math.max(1, c?.clientHeight || 1);
+      if (c && c.clientWidth && (ir > tr * 1.3 || ir < tr / 1.3 || img.naturalWidth < 160)) { c.classList.add('wide'); c.style.setProperty('--wbg', `url("${img.src.replace(/"/g, '%22')}")`); }
       else c?.classList.remove('wide');
       c?.classList.toggle('logo', /logo/i.test(img.src)); // just a logo (no box art anywhere): put it on a light card so it reads
     };
@@ -185,7 +187,12 @@ function wireImages(root) {
       // a Steam game, or a picture from Steam's store (newer games keep theirs at another address the store API knows)
       const m = it && (/^steam:\/\/(?:rungameid|install)\/(\d+)/.exec(it.target || '') || /steamstatic\.com\/steam\/apps\/(\d+)\//.exec(it.image || ''));
       if (it && !it.artTried && !it.artTried2 && !it.rom) pv.log(`art: ${it.name} has no Steam picture, looking elsewhere (${it.target})`);
-      if (!it || it.rom) return;
+      if (!it) return;
+      if (it.rom) { // a console game whose box art isn't in the archive under that name: look it up by name and console
+        if (it.artTried2) return; it.artTried2 = Date.now(); save();
+        pv.findCover(`${it.name} ${it.platformLabel || ''}`.trim()).then((a) => { pv.log(`art (console): ${it.name} -> ${a?.image || 'none'}`); if (a?.image) { it.image = a.image; save(); if (currentPageId) renderPage(); else renderHome(); } });
+        return;
+      }
       const use = (a) => { if (!a?.image || a.image === it.image) return false; it.image = a.image; if (a.hero) it.hero = a.hero; save(); if (currentPageId) renderPage(); else renderHome(); return true; };
       if (m && !it.artTried) {
         it.artTried = true; save();
@@ -940,6 +947,8 @@ function renderDrawer() {
     <button data-nav="deck"><span>🎛️</span>ستريم ديك<small>أزرار تتحكم بالكمبيوتر من الجوال</small></button>
     <button data-nav="mixer"><span>🎚️</span>الميكسر<small>صوت كل برنامج من الجوال</small></button>
     <div class="nav-sep">أدوات</div>
+    <button data-nav="pausenow"><span>⏸</span>أوقف البرنامج الحين<small>قبل لعبة تشغّلها من برا. يرجع لما تقفلها أو Esc مطوّل</small></button>
+    <button data-nav="cleanup"><span>🧹</span>نظّف مجلد البرنامج<small>ملفات تجارب قديمة ونسخ مكررة</small></button>
     <button data-nav="plugins"><span>🔌</span>تشغيل وإطفاء المزايا<small>طفّ اللي ما تحتاجه ويخف البرنامج</small></button>
     <button data-nav="newpage"><span>＋</span>صفحة جديدة<small>تظهر بطاقة في الرئيسية</small></button>
     <div class="dr-end"><button data-nav="restart"><span>🔄</span>إعادة تشغيل البرنامج</button><button data-nav="quit" class="danger"><span>⏻</span>إغلاق البرنامج</button></div>`;
@@ -968,8 +977,32 @@ function renderDrawer() {
       else if (v === 'logs') openLogs();
       else if (v === 'downloads') { const b = $('#torBox'); if (b && b.innerHTML && b._doneAt !== 1) { b.hidden = false; b.classList.add('tb-open'); } else openLogs('dl'); }
       else if (v === 'stores') addStores(true);
+      else if (v === 'pausenow') { pv.restManual?.(); }
+      else if (v === 'cleanup') cleanupFolder();
     };
   });
+}
+// ---------- 🧹 Clean the program's folder: leftovers nothing uses (shown first; they go to the Recycle Bin) ----------
+async function cleanupFolder() {
+  const list = (await pv.srcJunk?.().catch(() => [])) || [];
+  if (!list.length) return toast('🧹 المجلد نظيف، ما فيه شي زايد');
+  const mb = (b) => (b >= 1048576 ? (b / 1048576).toFixed(b >= 1e8 ? 0 : 1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB');
+  const total = list.reduce((a, x) => a + x.size, 0);
+  const d = document.createElement('dialog'); d.className = 'clean-dlg'; d.dir = 'rtl';
+  d.innerHTML = `<h2>🧹 نظّف مجلد البرنامج</h2><p class="hint">هذي ملفات قديمة (تجارب، سجلات قديمة، نسخ مكررة) البرنامج ما يستخدمها. تروح لسلة المحذوفات وتقدر ترجعها.</p>
+    <div class="cl-list">${list.map((x) => `<label class="check"><input type="checkbox" checked data-f="${esc(x.file)}"> <span dir="ltr">${esc(x.name)}</span> <small>${mb(x.size)}</small></label>`).join('')}</div>
+    <p><b>المجموع: ${mb(total)}</b></p>
+    <div class="actions"><button class="btn ghost" data-no>إلغاء</button><button class="btn primary" data-yes>🗑 انقلها لسلة المحذوفات</button></div>`;
+  document.body.appendChild(d); d.showModal();
+  d.querySelector('[data-no]').onclick = () => d.close();
+  d.querySelector('[data-yes]').onclick = async () => {
+    const files = [...d.querySelectorAll('[data-f]:checked')].map((c) => c.dataset.f);
+    d.close();
+    const n = await pv.trashFiles(files).catch(() => 0);
+    pv.log(`cleanup: ${n} of ${files.length} moved to the Recycle Bin`);
+    toast(`🧹 نقلت ${n} ملف لسلة المحذوفات`);
+  };
+  d.onclose = () => d.remove();
 }
 // ---------- Logs: what you downloaded, and everything that happened (errors in red) ----------
 const logsDlg = document.createElement('dialog'); logsDlg.id = 'logsDlg'; document.body.appendChild(logsDlg);
@@ -1664,6 +1697,7 @@ function openWeb(item) {
     if (!wcId || openItem !== item) return;
     waited += 2;
     const st = await pv.videoState(wcId).catch(() => null);
+    window.__wvVideo = { st, at: Date.now(), wcId }; // "watch with me" reads this instead of asking the page a second time
     if (!seeked) {
       if (st && st.d > resumeAt) {
         seeked = true;
@@ -1679,7 +1713,8 @@ function openWeb(item) {
     if (st && st.t > 5) {
       item.lastTime = st.t; item.lastDuration = st.d;
       note.hidden = false; note.textContent = `⏱ ${fmtClock(st.t)} / ${fmtClock(st.d)}`;
-      save();
+      // the minute is kept every 15 s (and when you leave), not every 2 s: writing all your data that often made videos stutter
+      if (!item._savedAt || Date.now() - item._savedAt > 15000 || !st.playing) { item._savedAt = Date.now(); save(); }
     }
   }, 2000);
 
@@ -2512,7 +2547,7 @@ function openSettings(tab = 'general') {
   if (tab === 'phone') drawRemote();
   if (tab === 'keys') keysStatus();
   if (tab === 'plugins') drawPlugins();
-  if (tab === 'advanced') { pv.drivesList?.().then((ds) => { const sel = $('#advDrive'); if (!sel || !ds) return; sel.innerHTML = '<option value="">اسألني كل مرة</option>' + ds.map((x) => `<option value="${esc(x.root)}">${esc(x.root)} — فاضي ${(x.free / 1073741824).toFixed(0)} GB</option>`).join(''); sel.value = data.settings.installDrive || ''; }); drawDevice(); $('#advMusicVol').value = Math.round((data.music?.volume ?? 0.4) * 100); $('#advDuck').checked = data.settings.duck !== false; $('#advLite').checked = !!data.settings.lite; $('#advReduceFx').checked = !!data.settings.noBlur; }
+  if (tab === 'advanced') { pv.drivesList?.().then((ds) => { const sel = $('#advDrive'); if (!sel || !ds) return; sel.innerHTML = '<option value="">اسألني كل مرة</option>' + ds.map((x) => `<option value="${esc(x.root)}">${esc(x.root)} — فاضي ${(x.free / 1073741824).toFixed(0)} GB</option>`).join(''); sel.value = data.settings.installDrive || ''; }); drawDevice(); $('#advLite').checked = !!data.settings.lite; $('#advReduceFx').checked = !!data.settings.noBlur; }
   $('#setLang').value = data.settings.lang || 'ar';
   if (tab === 'moods') window.renderMoodSettings?.($('#setMoods'));
   if (tab === 'controls') window.renderControlSettings?.($('#setControls'));
@@ -2582,19 +2617,16 @@ async function addKeys(files) {
 }
 // ---- plugins: optional extras, switch off what you don't need (lighter app) ----
 const PLUGINS = [
-  ['tunes', '💿', 'ألحان الخلفية (القرص)', 'موسيقى هادية لما ما فيه شي شغّال'],
   ['scenes', '🌄', 'المناظر المتحركة', 'السماء والنجوم والمباني خلف الصفحات'],
   ['party', '👥', 'تابع معي', 'زر المتابعة مع غيرك في صفحة المشاهدة'],
   ['battery', '🔋', 'شحن اليد والسماعة', 'يعرض نسبة الشحن فوق، وينبهك إذا قرب يخلص'],
 ];
 const plugOn = (k) => (data.settings.plugins || {})[k] !== false;
 function applyPlugins() {
-  document.body.classList.toggle('no-tunes', !plugOn('tunes'));
   document.body.classList.toggle('no-scenes', !plugOn('scenes'));
   document.body.classList.toggle('no-party', !plugOn('party'));
   document.body.classList.toggle('lite', !!data.settings.lite);
   document.body.classList.toggle('no-blur', !!data.settings.noBlur);
-  if (!plugOn('tunes')) window.Music?.pause?.();
   window.Pad?.redraw?.();
 }
 // ---------- Self test: walk through every screen and the read-only parts of the PC side; anything that breaks goes in the log ----------
@@ -2728,8 +2760,6 @@ function drawPlugins() {
   });
 }
 // ---- advanced ----
-$('#advMusicVol').oninput = () => window.Music?.setVol?.(Number($('#advMusicVol').value) / 100);
-$('#advDuck').onchange = () => { data.settings.duck = $('#advDuck').checked; save(); };
 $('#advLite').onchange = () => { data.settings.lite = $('#advLite').checked; save(); applyPlugins(); };
 $('#advReduceFx').onchange = () => { data.settings.noBlur = $('#advReduceFx').checked; save(); applyPlugins(); };
 $('#advOpenData').onclick = () => pv.openDataDir?.();
@@ -2974,16 +3004,19 @@ window.addEventListener('unhandledrejection', (e) => { if (/ERR_ABORTED|\(-3\)/.
     setTimeout(autoRetro, 40000); setInterval(autoRetro, 20 * 60 * 1000);
   }
   // every start: games still without a picture get one more search (one at a time, in the background)
+  if (!data.artV11) { allItems().forEach((i) => { if (i.artTried2 === true && !i.image) delete i.artTried2; }); data.artV11 = true; save(); }
   if (inElectron) setTimeout(artPass, 30000);
   async function artPass() {
-    const todo = (page('games')?.items || []).filter((x) => !x.image && !x.rom && !x.artTried2 && !x.noArt && !x.store);
+    // games still without a picture (console games too); one that found nothing is tried again after a week
+    const weekAgo = Date.now() - 7 * 864e5;
+    const todo = (page('games')?.items || []).filter((x) => !x.image && !x.noArt && !x.store && !x.owned && !(x.artTried2 && (x.artTried2 === true || x.artTried2 > weekAgo)) && !/^[\d\s._-]+$/.test(x.name || ''));
     pv.log(`art pass: ${todo.length} games without a picture`);
     const capped = (pr) => Promise.race([pr.catch(() => null), new Promise((r) => setTimeout(() => r(null), 40000))]);
     for (const i of todo) {
-      i.artTried2 = true;
+      i.artTried2 = Date.now();
       const m = /^steam:\/\/(?:rungameid|install)\/(\d+)/.exec(i.target || '');
       let a = m ? await capped(pv.steamApp(m[1])) : null;
-      if (!a?.image) a = await capped(pv.findCover(i.name));
+      if (!a?.image) a = await capped(pv.findCover(i.rom ? `${i.name} ${i.platformLabel || ''}`.trim() : i.name));
       pv.log(`art pass: ${i.name} -> ${a?.image || 'none'}`);
       if (a?.image) { i.image = a.image; if (a.hero) i.hero = a.hero; if (currentPageId === 'games') renderPage(); }
       save();

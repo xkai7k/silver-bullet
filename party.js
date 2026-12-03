@@ -87,9 +87,19 @@
       const tr = party.stream?.getTracks().find((x) => x.kind === kind);
       if (tr) await t.sender.replaceTrack(tr).catch(() => {});
     }
+    setTimeout(() => pc.getSenders().forEach(tuneSender), 1500); // once the link is up
     const ans = await pc.createAnswer();
     await pc.setLocalDescription(ans);
     send('ANSWER', src, { type: 'media', sdp: { type: 'answer', sdp: ans.sdp }, connectionId: 'sb' });
+  }
+  // the friend gets a smooth picture: keep the frame rate, let sharpness drop a little on a weak connection
+  function tuneSender(sender) {
+    try {
+      if (sender.track?.kind !== 'video') return;
+      const p = sender.getParameters(); p.degradationPreference = 'maintain-framerate';
+      p.encodings = (p.encodings && p.encodings.length ? p.encodings : [{}]).map((e) => ({ ...e, maxBitrate: 4500000, maxFramerate: 30 }));
+      sender.setParameters(p).catch(() => {});
+    } catch {}
   }
   function dropGuest(id, quiet) {
     const g = party?.guests.get(id); if (!g) return;
@@ -105,20 +115,30 @@
       try { party.stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: true }); }
       catch (e) { toastP('ما قدرت أشارك الشاشة: ' + e.message); party.sharing = false; drawPanel(); return; }
       party.stream.getVideoTracks()[0]?.addEventListener('ended', () => shareScreen(false));
+      try { const v = party.stream.getVideoTracks()[0]; if (v) v.contentHint = 'motion'; } catch {} // a moving picture (video), not text: smooth beats sharp
     }
     if (!on && party.stream) { party.stream.getTracks().forEach((t) => t.stop()); party.stream = null; }
     party.sharing = !!on;
     for (const g of party.guests.values()) for (const t of g.pc?.getTransceivers() || []) {
       const kind = t.receiver.track?.kind;
-      t.sender.replaceTrack(party.stream?.getTracks().find((x) => x.kind === kind) || null).catch(() => {});
+      t.sender.replaceTrack(party.stream?.getTracks().find((x) => x.kind === kind) || null).then(() => tuneSender(t.sender)).catch(() => {});
     }
     drawPanel(); pushState();
   }
 
-  async function pushState() {
-    if (!party) return;
+  let pushing = false;
+  async function pushState(force) {
+    if (!party || pushing) return;
+    // nobody watching yet: nothing to send, so the page isn't asked anything (no extra load while you browse)
+    if (!force && ![...party.guests.values()].some(isOpen) && stateMsg) return;
+    pushing = true;
+    try { await pushStateNow(); } finally { pushing = false; }
+  }
+  async function pushStateNow() {
     const id = wcId();
-    const st = id ? await api.videoState?.(id).catch(() => null) : null;
+    // the watch page already asks the video where it is every 2 s: use that answer when it's fresh
+    const c = window.__wvVideo;
+    const st = c && c.wcId === id && Date.now() - c.at < 2500 ? c.st : id ? await api.videoState?.(id).catch(() => null) : null;
     const url = (() => { try { return wv()?.getURL(); } catch { return ''; } })() || '';
     const title = ($('#webWrap')?.hidden ? '' : $('#wvTitle')?.textContent) || '';
     for (const g of [...party.guests.values()]) if (g.relay && !g.dc && Date.now() - (g.seen || 0) > 25000) dropGuest(g.id); // backup-path friends who went quiet
@@ -278,7 +298,7 @@
     party.link = `${GUEST_PAGE}?r=${party.id}`;
     party.qr = await api.qrSvg?.(party.link).catch(() => '') || '';
     connectSig();
-    party.poll = setInterval(pushState, 1500);
+    party.poll = setInterval(pushState, 2000); pushState(true);
     drawViewers(); openPanel();
   }
   function stop() {

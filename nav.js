@@ -187,7 +187,7 @@
         const t = THEMES[(i + (a === 'nextTheme' ? 1 : -1) + THEMES.length) % THEMES.length];
         setTheme(t.id); toast(`ثيم ${t.name}`); break;
       }
-      case 'music': window.Music?.isPlaying() ? window.Music.pause() : window.Music?.play(); break;
+      case 'music': if (typeof spKey === 'function') spKey('playpause'); break;
       case 'home': closeDetail(); goHome(); break;
     }
   }

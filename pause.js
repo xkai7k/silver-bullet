@@ -39,6 +39,21 @@
     stopped.clear();
   }
 
+  // ---- after the game: a small card with how long you played and what the batteries did ----
+  let session = null;
+  const batNow = () => { try { return Object.fromEntries((window.Pad?.list?.() || []).filter((d) => d.battery != null).map((d) => [d.name, d.battery])); } catch { return {}; } };
+  async function summary() {
+    const s = session; session = null; if (!s) return;
+    const min = Math.round((Date.now() - s.at) / 60000); if (min < 2) { toast?.('⚡ رجع البرنامج'); return; }
+    await window.Pad?.refresh?.(true).catch?.(() => {});
+    const now = batNow();
+    const h = min >= 60 ? `${Math.floor(min / 60)} ساعة${min % 60 ? ` و${min % 60} دقيقة` : ''}` : `${min} دقيقة`;
+    const bats = Object.keys(s.bat).filter((k) => now[k] != null).map((k) => `🔋 ${k}: ${s.bat[k]}% ← ${now[k]}%`);
+    let el = document.getElementById('gameSum'); if (!el) { el = document.createElement('div'); el.id = 'gameSum'; document.body.appendChild(el); }
+    el.innerHTML = `<b>🎮 خلصت اللعب</b><div>⏱ لعبت ${h}</div>${bats.map((x) => `<div>${x.replace(/[<>&]/g, '')}</div>`).join('')}`;
+    el.classList.add('show'); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('show'), 12000); el.onclick = () => el.classList.remove('show');
+    pv.log?.(`game summary: ${min} min; ${bats.join(', ')}`);
+  }
   function apply(next, why) {
     if (next === mode) return;
     const was = mode; mode = next;
@@ -48,6 +63,7 @@
     holdCancel();
     if (next === 'game') {
       pv.log?.(`pause on${why ? ' (' + why + ')' : ''}`);
+      session = { at: Date.now(), bat: batNow() };
       try { window.Music?.pauseForApp?.(); } catch {}
       try { typeof spDockSync === 'function' && spDockSync(false); } catch {} // Spotify docked in its page steps aside
       videos(false);
@@ -56,7 +72,7 @@
     } else if (next === 'watch') {
       setTimeout(() => { if (mode) pv.freeMemory?.(); }, 4000);
     } else if (was) {
-      if (was === 'game') { pv.log?.(`pause off${why ? ' (' + why + ')' : ''}`); videos(true); toast?.('⚡ رجع البرنامج'); }
+      if (was === 'game') { pv.log?.(`pause off${why ? ' (' + why + ')' : ''}`); videos(true); if (/closed/.test(why || '')) summary(); else toast?.('⚡ رجع البرنامج'); }
       // waking up: draw the page again calmly, once the window is idle
       const redraw = () => { try { if (typeof renderPage === 'function' && currentPageId) renderPage(); else if (typeof render === 'function') render(); } catch {} };
       (window.requestIdleCallback || setTimeout)(redraw, { timeout: 800 });
