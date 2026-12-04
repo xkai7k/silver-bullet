@@ -6,9 +6,12 @@ const { spawn, execFile } = require('child_process');
 const dataFile = () => path.join(app.getPath('userData'), 'preview-data.json');
 const isDrivePath = (t) => /^[a-zA-Z]:[\\/]/.test(t) || t.startsWith('\\\\');
 
-// Background tunes should start without waiting for a click.
+// Videos in the web tabs and the phone page may start without waiting for a click.
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 app.commandLine.appendSwitch('js-flags', '--expose-gc'); // lets the app hand memory back when it goes to rest
+// a video on a second screen keeps its full frame rate while a game is full screen on the other one
+// (Windows otherwise reports the app window as "covered" and Chrome slows its drawing down)
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 
 let mainWin = null;
 const SRC_DIR = process.env.PREVIEW_SRC || __dirname; // editable folder on the desktop
@@ -1147,6 +1150,8 @@ ipcMain.handle('bt:battery', (_e, force) => {
   }).catch((e) => { log('battery failed', e.message); return []; }).finally(() => { batteryPending = null; });
   return batteryPending;
 });
+// background helpers run at the lowest priority: a game (or a video) never feels them
+const lowPri = (child) => { try { if (child?.pid) require('os').setPriority(child.pid, require('os').constants.priority.PRIORITY_LOW); } catch {} return child; };
 const readBattery = () => new Promise((resolve) => {
   if (process.platform !== 'win32') return resolve([]);
   const t0 = Date.now();
@@ -1163,17 +1168,18 @@ const readBattery = () => new Promise((resolve) => {
       resolve(all.filter((d) => !(d.approx && btXbox)));
     } catch { resolve([]); }
   });
+  lowPri(child);
 });
 
 // controllers: Xbox pads through XInput, PlayStation pads from their own report (a small helper, a second or two)
 async function padBatteries() {
   if (process.platform !== 'win32') return [];
   const exe = await helperExe('sbpad').catch(() => null); if (!exe) return [];
-  return new Promise((res) => execFile(exe, [], { windowsHide: true, timeout: 9000, killSignal: 'SIGKILL' }, (err, out) => {
+  return new Promise((res) => lowPri(execFile(exe, [], { windowsHide: true, timeout: 9000, killSignal: 'SIGKILL' }, (err, out) => {
     let r = []; try { r = JSON.parse(String(out || '').trim() || '[]'); } catch {}
     if (!padBatteries.logged || r.length !== padBatteries.n) { padBatteries.logged = true; padBatteries.n = r.length; log('pad battery', err ? 'error ' + err.message : '', JSON.stringify(r).slice(0, 300)); }
     res(Array.isArray(r) ? r : []);
-  }));
+  })));
 }
 
 // ---------- My series & movies: video folders on this PC ----------
@@ -2326,7 +2332,17 @@ app.whenReady().then(() => setTimeout(() => startWatcher().catch((e) => log('res
 app.on('will-quit', () => { try { sbw?.kill(); } catch {} });
 // A small note in the bottom-left corner that shows even over a game (low battery…): its own tiny window, never takes focus
 let noteWin = null, noteT = null;
-ipcMain.handle('overlay:note', (_e, icon, title, body) => {
+// 🔋 a battery is running low: shown everywhere, even over a game
+ipcMain.handle('bat:low', (_e, icon, name, pct, level, away) => {
+  const title = level >= 3 ? 'الشحن بيخلص الحين!' : 'الشحن قرب يخلص';
+  const body = `${name} • باقي ${pct}%`;
+  log('low battery', name, pct + '%', 'level', level);
+  if (away) noteOverlay(icon, title, body, level >= 2 ? 15000 : 9000);
+  try { const { Notification } = require('electron'); if (Notification.isSupported()) new Notification({ title: `🔋 ${title}`, body: `${body} — اشحنه ${level >= 2 ? 'الحين' : 'قريب'}`, urgency: 'critical' }).show(); } catch {}
+  try { remoteApi?.notifyPhone?.(`🔋 ${title}`, body); } catch {}
+  return true;
+});
+function noteOverlay(icon, title, body, ms = 9000) {
   try {
     const d = screen.getPrimaryDisplay().workArea;
     if (!noteWin || noteWin.isDestroyed()) {
@@ -2337,11 +2353,12 @@ ipcMain.handle('overlay:note', (_e, icon, title, body) => {
     const esc = (x) => String(x || '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
     const html = `<!doctype html><meta charset="utf-8"><body style="margin:0;background:transparent;font-family:Segoe UI,Tahoma,sans-serif;direction:rtl"><div style="margin:6px;display:flex;gap:12px;align-items:center;padding:12px 16px;border-radius:16px;background:rgba(16,18,26,.92);color:#fff;border:1px solid rgba(255,90,90,.6);box-shadow:0 8px 30px rgba(0,0,0,.5)"><div style="font-size:30px">${esc(icon)}</div><div><b style="font-size:15px;display:block">${esc(title)}</b><span style="font-size:13px;opacity:.85" dir="auto">${esc(body)}</span></div></div></body>`;
     noteWin.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
-    noteWin.showInactive();
-    clearTimeout(noteT); noteT = setTimeout(() => { try { noteWin.hide(); } catch {} }, 9000);
+    noteWin.showInactive(); noteWin.moveTop?.();
+    clearTimeout(noteT); noteT = setTimeout(() => { try { noteWin.hide(); } catch {} }, ms);
     return true;
   } catch (e) { log('note failed', e.message); return false; }
-});
+}
+ipcMain.handle('overlay:note', (_e, icon, title, body) => noteOverlay(icon, title, body));
 // held Esc 3 seconds: back now; that same game won't pause the app again until it closes
 ipcMain.handle('rest:wake', () => { const g = restState.exe || ''; setRest(false, 'esc held'); if (g) { restState.skip = g; watchGame(g); } return true; });
 ipcMain.handle('win:throttle', (_e, on) => { try { mainWin?.webContents.setBackgroundThrottling(!!on); } catch {} return true; });

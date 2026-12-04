@@ -54,12 +54,14 @@
       const k = d.name, w = warned[k] || 0;
       if (d.pct == null || d.wired) continue; // no level known (a cable, or a device that doesn't tell): never a false alarm
       if (d.charging || d.pct > 35) { if (warned[k]) { delete warned[k]; keepWarned(); } continue; }
-      const level = d.pct <= 15 ? 2 : d.pct <= 30 ? 1 : 0;
+      const level = d.pct <= 5 ? 3 : d.pct <= 15 ? 2 : d.pct <= 30 ? 1 : 0;
       if (level > w) {
         warned[k] = level; keepWarned();
-        const msg = `${d.name}: باقي ${d.pct}% — اشحنه ${level === 2 ? 'الحين' : 'قريب'}`;
-        // over a game: a small note in the bottom-left that shows on top of it; in the app: the usual card
-        if (!document.hasFocus() && pv.overlayNote) pv.overlayNote(iconFor(d.name), 'الشحن قرب يخلص', `${d.name} • ${d.pct}%`); else try { new Notification('🔋 الشحن قرب يخلص', { body: msg, silent: false }); } catch {}
+        const msg = `${d.name}: باقي ${d.pct}% — اشحنه ${level >= 2 ? 'الحين' : 'قريب'}`;
+        // everywhere at once: a note on top of whatever is in front (the game too), a Windows notification,
+        // and the phone (if the ntfy notes are on)
+        if (pv.batLow) pv.batLow(iconFor(d.name, d.kind), d.name, d.pct, level, !document.hasFocus());
+        else if (!document.hasFocus() && pv.overlayNote) pv.overlayNote(iconFor(d.name), 'الشحن قرب يخلص', `${d.name} • ${d.pct}%`);
         let box = document.getElementById('lowBat');
         if (!box) { box = document.createElement('div'); box.id = 'lowBat'; document.body.appendChild(box); }
         box.innerHTML = `<span class="lb-ico">${iconFor(d.name)}</span><div><b>الشحن قرب يخلص</b><small>${esc(d.name)} • ${d.pct}%</small></div><i style="--p:${d.pct}%"></i>`;

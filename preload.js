@@ -73,6 +73,7 @@ contextBridge.exposeInMainWorld('api', {
   torGameSpeed: (m) => ipcRenderer.invoke('tor:gamespeed', m),
   torActive: () => ipcRenderer.invoke('tor:active'),
   overlayNote: (icon, title, body) => ipcRenderer.invoke('overlay:note', icon, title, body),
+  batLow: (icon, name, pct, level, away) => ipcRenderer.invoke('bat:low', icon, name, pct, level, away),
   memLog: (t) => ipcRenderer.invoke('mem:log', t),
   freeMemory: () => { try { require('electron').webFrame.clearCache(); } catch {} try { global.gc?.(); } catch {} },
   openDataDir: () => ipcRenderer.invoke('data:open'),

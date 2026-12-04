@@ -259,6 +259,7 @@ const playMinutes = (i) => Math.round((i.playtime || 0) / 60) + (i.steamMinutes 
 const fmtTime = (m) => m >= 60 ? `${Math.floor(m / 60)} س${m % 60 ? ` ${m % 60} د` : ''}` : `${m} د`;
 // Which season / episode a site is on, read from the page's title and address ("الموسم الاول الحلقة 17", "S02E05",
 // ".../season-1/episode-10", "الحلقة-10"). Shown on the Watch tiles, "كمّل من وين وقفت" and the "watch with me" page.
+const decodeURIComponentSafe = (u) => { try { return decodeURIComponent(u || ''); } catch { return u || ''; } };
 const AR_NUM = { 'الاول': 1, 'الأول': 1, 'الثاني': 2, 'الثالث': 3, 'الرابع': 4, 'الخامس': 5, 'السادس': 6, 'السابع': 7, 'الثامن': 8, 'التاسع': 9, 'العاشر': 10 };
 function epOf(title, url) {
   let u = ''; try { u = decodeURIComponent(url || ''); } catch { u = url || ''; }
@@ -1709,6 +1710,33 @@ function openWeb(item) {
     try { if (wv.canGoBack()) wv.goBack(); } catch {}
   });
   wv.addEventListener('did-navigate', remember);
+  // ⏩ skip the intro / ▶ next episode: two buttons over the video, bottom corner
+  const epBox = document.createElement('div'); epBox.id = 'wvEp'; epBox.hidden = true; host.appendChild(epBox);
+  let nextUrl = null, nextFor = '', introDone = false, epShown = '';
+  wv.addEventListener('did-navigate', () => { nextUrl = null; nextFor = ''; introDone = false; epBox.hidden = true; epShown = ''; });
+  const epButtons = (st) => {
+    if (!st || !st.d || st.d < 300 || item._away) { if (!epBox.hidden) { epBox.hidden = true; epShown = ''; } return; }
+    const url = wv.getURL();
+    let title = ''; try { title = wv.getTitle(); } catch {}
+    if (!/الحلقة|الحلقه|حلقة|episode|\bep\s*\d|s\d{1,2}e\d/i.test(`${title} ${decodeURIComponentSafe(url)}`)) { if (!epBox.hidden) { epBox.hidden = true; epShown = ''; } return; } // only on an episode
+    const near = st.d - st.t < 150 || st.t / st.d > 0.93;
+    const intro = !introDone && st.t > 2 && st.t < 240;
+    if (near && nextFor !== url) { nextFor = url; nextUrl = null; wv.executeJavaScript('window.__sbNext ? window.__sbNext() : null').then((u) => { if (nextFor === url) { nextUrl = u || null; epButtons(st); } }).catch(() => {}); }
+    const want = (intro ? 'i' : '') + (near && nextUrl ? 'n' : '');
+    if (want === epShown) return;
+    epShown = want; epBox.hidden = !want;
+    epBox.innerHTML = (intro ? '<button class="btn ghost" data-ep="intro">⏩ تخطّى المقدمة</button>' : '') + (near && nextUrl ? '<button class="btn primary" data-ep="next">▶ الحلقة التالية</button>' : '');
+  };
+  epBox.onclick = async (e) => {
+    const b = e.target.closest('[data-ep]'); if (!b) return;
+    if (b.dataset.ep === 'intro') {
+      introDone = true; epShown = ''; epBox.hidden = true;
+      const st = window.__wvVideo?.st; if (st) await pv.videoSeek(wcId, Math.min(st.d - 5, st.t + (item.introSkip || 85))).catch(() => {});
+    } else if (b.dataset.ep === 'next' && nextUrl) {
+      pv.log('next episode -> ' + nextUrl); toast('▶ الحلقة التالية…');
+      item.lastTime = 0; wv.loadURL(nextUrl);
+    }
+  };
   wv.addEventListener('did-navigate-in-page', (e) => { if (e.isMainFrame) remember(e); });
   wv.addEventListener('page-title-updated', (e) => {
     $('#wvTitle').textContent = `${item.name} — ${e.title}`;
@@ -1741,6 +1769,7 @@ function openWeb(item) {
       // the minute is kept every 15 s (and when you leave), not every 2 s: writing all your data that often made videos stutter
       if (!item._savedAt || Date.now() - item._savedAt > 15000 || !st.playing) { item._savedAt = Date.now(); save(); }
     }
+    epButtons(st);
   }, 2000);
 
   $('#wvBack').onclick = () => wv.canGoBack() && wv.goBack();

@@ -2,6 +2,8 @@
 //  - Episode buttons whose number got cut off by the site ("الحلـ…"): the whole label shows.
 //  - Season buttons the site left without a number ("الموسم"): each one asks the site which season it is
 //    (the same request the site makes when you click it) and gets its number, and the list is put in order.
+//  - window.__sbNext(): the address of the next episode (the site's own "next" button, or episode n+1 in its list,
+//    or episode 1 of the next season), for the app's "▶ الحلقة التالية" button.
 (() => {
   if (window.__sbFix) return; window.__sbFix = 1;
   const css = document.createElement('style');
@@ -23,6 +25,7 @@
     if (!pid) return;
     const url = (typeof window.AjaxtURL === 'string' ? window.AjaxtURL : '/wp-content/themes/weegy/Ajaxt/') + 'Single/Episodes.php';
     const cacheK = 'sbSeasons:' + pid; let cache = {}; try { cache = JSON.parse(localStorage.getItem(cacheK) || '{}'); } catch {}
+    window.__sbSeasonLinks = links; window.__sbAjax = { url, pid };
     await Promise.all(links.map(async (a) => {
       const id = a.dataset.season; let n = cache[id];
       if (!n) {
@@ -31,13 +34,48 @@
           const m = /href="([^"]+)"/.exec(h); n = m ? numOf(m[1]) : 0; if (n) cache[id] = n;
         } catch {}
       }
-      if (n) a.textContent = 'الموسم ' + n;
+      if (n) { a.textContent = 'الموسم ' + n; a.dataset.sbn = n; }
     }));
     try { localStorage.setItem(cacheK, JSON.stringify(cache)); } catch {}
     const ul = links[0].closest('ul');
     if (ul && links.every((a) => /\d/.test(a.textContent))) [...ul.children].sort((x, y) => (+(x.textContent.match(/\d+/) || [0])[0]) - (+(y.textContent.match(/\d+/) || [0])[0])).forEach((li) => ul.appendChild(li));
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', seasons); else seasons();
+  let seasonsDone = null;
+  const startSeasons = () => { seasonsDone = seasons().catch(() => {}); };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', startSeasons); else startSeasons();
+
+  // ---- the next episode ----
+  const norm = (x) => String(x || '').replace(/[أإآ]/g, 'ا').replace(/ه(?=\s|$)/g, 'ة').replace(/\s+/g, ' ').trim();
+  const epIn = (x) => { const m = /(?:الحلقة|حلقة|episode|ep)\s*[-_.]?\s*(\d{1,4})/i.exec(norm(x)); return m ? +m[1] : 0; };
+  const hrefText = (a) => { let h = ''; try { h = decodeURIComponent(a.href); } catch { h = a.href; } return h.replace(/[-_/]+/g, ' '); };
+  window.__sbNext = async () => {
+    const here = location.href.split('#')[0];
+    const links = [...document.querySelectorAll('a[href]')].filter((a) => a.host === location.host && a.href.split('#')[0] !== here);
+    // 1) the site's own "next episode" button
+    const own = links.find((a) => /(الحلقة التالية|next episode|episode suivant|التالي)/i.test(norm(a.textContent + ' ' + (a.title || '') + ' ' + (a.getAttribute('aria-label') || ''))) && !/(السابق|previous|prev)/i.test(norm(a.textContent)));
+    if (own) return own.href;
+    // 2) episode n+1 in the list of episodes
+    let hereText = ''; try { hereText = decodeURIComponent(here).replace(/[-_/]+/g, ' '); } catch {}
+    const cur = epIn(document.title) || epIn(hereText);
+    if (cur) {
+      const next = links.find((a) => epIn(a.textContent) === cur + 1 && epIn(hrefText(a)) === cur + 1) || links.find((a) => epIn(a.textContent) === cur + 1);
+      if (next) return next.href;
+    }
+    // 3) the last episode of a season: episode 1 of the next season
+    if (seasonsDone) await seasonsDone;
+    const ajax = window.__sbAjax, seas = window.__sbSeasonLinks || [...document.querySelectorAll('a[data-season]')];
+    const sNow = numOf(here) || +(document.querySelector('li.active > a[data-season]')?.dataset.sbn || 0);
+    const nextSeason = sNow && seas.find((a) => +a.dataset.sbn === sNow + 1);
+    if (nextSeason && ajax?.pid) {
+      try {
+        const h = await (await fetch(ajax.url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'X-Requested-With': 'XMLHttpRequest' }, body: 'season=' + encodeURIComponent(nextSeason.dataset.season) + '&post_id=' + ajax.pid })).text();
+        const doc = new DOMParser().parseFromString(h, 'text/html');
+        const eps = [...doc.querySelectorAll('a[href]')].map((a) => ({ href: a.getAttribute('href'), n: epIn(a.textContent) })).filter((x) => x.n).sort((a, b) => a.n - b.n);
+        if (eps.length) return new URL(eps[0].href, location.href).href;
+      } catch {}
+    }
+    return null;
+  };
   // Download / watch servers on another site ("تحميل من voe.sx"…) open in a new window, which the app blocks
   // (that's how most pop-up ads come). A real button you clicked opens right here in the same tab instead.
   const AD = /(doubleclick|googlesyndication|popads|popcash|propellerads|exoclick|exosrv|juicyads|adsterra|a-ads|hilltopads|adcash|onclickads|clickadu|trafficjunky|mgid|revcontent|taboola|outbrain|adnxs|monetag|highperformanceformat|bidgear|yllix)\./i;
