@@ -2122,3 +2122,10 @@ body:not(.home) #spotifyBar, body:not(.home) #moodBar { display: none !important
 /* which season / episode a site is on */
 .tile .sub.ep { color: var(--accent); font-weight: 700; opacity: 1; }
 .resume em.ep { display: block; font-style: normal; font-size: 12px; font-weight: 700; color: var(--accent); margin: 1px 0; border: 0 !important; background: none !important; padding: 0 !important; box-shadow: none !important; }
+
+/* a site is open: nothing behind it is drawn or animated (smooth video, even with the mouse over the player) */
+body.web-on #scene, body.web-on .scene, body.web-on #bg, body.web-on #view, body.web-on #dock, body.web-on .topbar, body.web-on #pageArt { visibility: hidden !important; }
+body.web-on #view { content-visibility: hidden; }
+body.web-on *:not(#webWrap, #webWrap *, dialog, dialog *, #partyPanel, #partyPanel *, #partyChat, #partyChat *, #toast) { animation-play-state: paused !important; }
+body.web-on *, body.web-on *::before, body.web-on *::after { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+body.web-on #webWrap { background: #0b0d12; }

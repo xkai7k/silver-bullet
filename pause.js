@@ -92,6 +92,10 @@
     };
     pv.onRest?.((m, why) => { gameOn = m === 'game'; if (gameOn && !session) session = { at: Date.now(), bat: batNow() }; settle(why); });
     const ww = document.getElementById('webWrap');
+    // a site open in the app: everything behind it (moving scenery, blur, animations) stops drawing, so moving the mouse
+    // over the video or its bar (which makes the player redraw) doesn't make it stutter
+    const webOn = () => document.body.classList.toggle('web-on', webOpen());
+    if (ww) { new MutationObserver(webOn).observe(ww, { attributes: true, attributeFilter: ['hidden'] }); webOn(); }
     if (ww) new MutationObserver(() => { if (gameOn) settle('video ' + (webOpen() ? 'opened' : 'closed')); }).observe(ww, { attributes: true, attributeFilter: ['hidden'] });
     pv.restGet?.().then((m) => { if (m) { gameOn = true; settle('already on'); } }).catch(() => {});
     // watching full screen inside the app: the rest of the app rests
