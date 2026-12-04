@@ -3350,7 +3350,7 @@ async function pushRemote() {
   const shots = window.Shots?.recent?.(300) || [];
   // the battery of the controllers and headsets (shown fixed at the top of the phone page) and your Spotify playlists (playable on the phone itself)
   const bat = window.Pad?.chips?.() || [];
-  const spl = (data.spLists || []).map((x) => ({ name: x.name, icon: x.icon || '🎵', url: String(x.uri || '').replace(/^spotify:collection:tracks$/, 'https://open.spotify.com/collection/tracks').replace(/^spotify:(playlist|album|artist|track|show|episode):(\w+).*$/, 'https://open.spotify.com/$1/$2') })).filter((x) => /^https:/.test(x.url));
+  const spl = (data.spLists || []).map((x) => ({ name: x.name, icon: x.icon || '🎵', uri: String(x.uri || ''), url: String(x.uri || '').replace(/^spotify:collection:tracks$/, 'https://open.spotify.com/collection/tracks').replace(/^spotify:(playlist|album|artist|track|show|episode):(\w+).*$/, 'https://open.spotify.com/$1/$2') })).filter((x) => /^https:/.test(x.url));
   pv.remoteState({ games, lib, watch, shows, shots, torrents, bat, spl, name: data.user?.name || '', lang: data.settings.lang || 'ar' });
 }
 setInterval(() => { if (!window.SB_PAUSED?.()) pushRemote(); }, 15000); setTimeout(pushRemote, 4000);
