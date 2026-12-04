@@ -76,6 +76,19 @@
     }
     return null;
   };
+  // ---- ✓ on the episodes you already finished (the app hands the list in window.__sbWatched) ----
+  const key = (u) => String(u || '').split('#')[0].split('?')[0].replace(/\/+$/, '');
+  css.textContent += 'a.sbSeen{opacity:.6}a.sbSeen::after{content:" ✓";color:#4ade80;font-weight:700}';
+  window.__sbMark = () => {
+    const seen = new Set((window.__sbWatched || []).map(key)); if (!seen.size) return;
+    for (const a of document.querySelectorAll('a[href]')) if (!a.classList.contains('sbSeen') && seen.has(key(a.href)) && epIn(a.textContent + ' ' + hrefText(a))) a.classList.add('sbSeen');
+  };
+  let markT = 0;
+  new MutationObserver((ms) => { // only when links were added (an episode list loading), not the player redrawing
+    if (!window.__sbWatched || markT || !ms.some((m) => [...m.addedNodes].some((n) => n.nodeType === 1 && (n.tagName === 'A' || n.getElementsByTagName('a').length)))) return;
+    markT = setTimeout(() => { markT = 0; window.__sbMark(); }, 1500);
+  }).observe(document.documentElement, { childList: true, subtree: true });
+  window.__sbMark();
   // Download / watch servers on another site ("تحميل من voe.sx"…) open in a new window, which the app blocks
   // (that's how most pop-up ads come). A real button you clicked opens right here in the same tab instead.
   const AD = /(doubleclick|googlesyndication|popads|popcash|propellerads|exoclick|exosrv|juicyads|adsterra|a-ads|hilltopads|adcash|onclickads|clickadu|trafficjunky|mgid|revcontent|taboola|outbrain|adnxs|monetag|highperformanceformat|bidgear|yllix)\./i;

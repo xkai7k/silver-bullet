@@ -1710,32 +1710,47 @@ function openWeb(item) {
     try { if (wv.canGoBack()) wv.goBack(); } catch {}
   });
   wv.addEventListener('did-navigate', remember);
-  // ⏩ skip the intro / ▶ next episode: two buttons over the video, bottom corner
+  // ▶ next episode: a button over the video near the end; when the episode ends it counts 10 s and goes on (✕ stops it)
   const epBox = document.createElement('div'); epBox.id = 'wvEp'; epBox.hidden = true; host.appendChild(epBox);
-  let nextUrl = null, nextFor = '', introDone = false, epShown = '';
-  wv.addEventListener('did-navigate', () => { nextUrl = null; nextFor = ''; introDone = false; epBox.hidden = true; epShown = ''; });
+  let nextUrl = null, nextFor = '', epShown = '', cdTimer = null, cdLeft = 0, cdOff = false;
+  const epKey = (u) => String(u || '').split('#')[0].split('?')[0].replace(/\/+$/, '');
+  const markWatched = () => { try { wv.executeJavaScript(`window.__sbWatched=${JSON.stringify(item.watched || [])};window.__sbMark&&window.__sbMark()`).catch(() => {}); } catch {} };
+  wv.addEventListener('dom-ready', markWatched);
+  const stopCd = () => { clearTimeout(cdTimer); cdTimer = null; cdLeft = 0; };
+  const goNext = () => {
+    if (!nextUrl) return; stopCd();
+    pv.log('next episode -> ' + nextUrl); toast('▶ الحلقة التالية…');
+    item.lastTime = 0; wv.loadURL(nextUrl);
+  };
+  const drawEp = () => {
+    const want = cdLeft ? 'c' + cdLeft : nextUrl ? 'n' : '';
+    if (want === epShown) return;
+    epShown = want; epBox.hidden = !want;
+    epBox.innerHTML = cdLeft
+      ? `<button class="btn primary" data-ep="next">▶ الحلقة التالية بعد ${cdLeft}</button><button class="btn ghost" data-ep="stop">✕</button>`
+      : nextUrl ? '<button class="btn primary" data-ep="next">▶ الحلقة التالية</button>' : '';
+  };
+  const tick = () => { if (!cdLeft) return; cdLeft--; if (!cdLeft) return goNext(); drawEp(); cdTimer = setTimeout(tick, 1000); };
+  wv.addEventListener('did-navigate', () => { nextUrl = null; nextFor = ''; stopCd(); cdOff = false; epBox.hidden = true; epShown = ''; });
   const epButtons = (st) => {
-    if (!st || !st.d || st.d < 300 || item._away) { if (!epBox.hidden) { epBox.hidden = true; epShown = ''; } return; }
+    if (!st || !st.d || st.d < 300 || item._away) { if (!cdLeft && !epBox.hidden) { epBox.hidden = true; epShown = ''; } return; }
     const url = wv.getURL();
     let title = ''; try { title = wv.getTitle(); } catch {}
     if (!/الحلقة|الحلقه|حلقة|episode|\bep\s*\d|s\d{1,2}e\d/i.test(`${title} ${decodeURIComponentSafe(url)}`)) { if (!epBox.hidden) { epBox.hidden = true; epShown = ''; } return; } // only on an episode
     const near = st.d - st.t < 150 || st.t / st.d > 0.93;
-    const intro = !introDone && st.t > 2 && st.t < 240;
-    if (near && nextFor !== url) { nextFor = url; nextUrl = null; wv.executeJavaScript('window.__sbNext ? window.__sbNext() : null').then((u) => { if (nextFor === url) { nextUrl = u || null; epButtons(st); } }).catch(() => {}); }
-    const want = (intro ? 'i' : '') + (near && nextUrl ? 'n' : '');
-    if (want === epShown) return;
-    epShown = want; epBox.hidden = !want;
-    epBox.innerHTML = (intro ? '<button class="btn ghost" data-ep="intro">⏩ تخطّى المقدمة</button>' : '') + (near && nextUrl ? '<button class="btn primary" data-ep="next">▶ الحلقة التالية</button>' : '');
+    if (!near) { if (cdLeft) stopCd(); if (!epBox.hidden) { epBox.hidden = true; epShown = ''; } return; }
+    // watched: kept so the episode gets a ✓ in the site's list
+    const k = epKey(url); item.watched = item.watched || [];
+    if (!item.watched.includes(k)) { item.watched.push(k); watchAdd(item, 0, 1); if (item.watched.length > 600) item.watched.splice(0, item.watched.length - 600); save(); markWatched(); }
+    if (nextFor !== url) { nextFor = url; nextUrl = null; wv.executeJavaScript('window.__sbNext ? window.__sbNext() : null').then((u) => { if (nextFor === url) { nextUrl = u || null; drawEp(); } }).catch(() => {}); }
+    const over = st.ended || (st.d - st.t < 2 && !st.playing);
+    if (over && nextUrl && !cdLeft && !cdOff && data.settings.autoNext !== false) { cdLeft = 10; cdTimer = setTimeout(tick, 1000); }
+    drawEp();
   };
-  epBox.onclick = async (e) => {
+  epBox.onclick = (e) => {
     const b = e.target.closest('[data-ep]'); if (!b) return;
-    if (b.dataset.ep === 'intro') {
-      introDone = true; epShown = ''; epBox.hidden = true;
-      const st = window.__wvVideo?.st; if (st) await pv.videoSeek(wcId, Math.min(st.d - 5, st.t + (item.introSkip || 85))).catch(() => {});
-    } else if (b.dataset.ep === 'next' && nextUrl) {
-      pv.log('next episode -> ' + nextUrl); toast('▶ الحلقة التالية…');
-      item.lastTime = 0; wv.loadURL(nextUrl);
-    }
+    if (b.dataset.ep === 'stop') { stopCd(); cdOff = true; epShown = ''; drawEp(); }
+    else if (b.dataset.ep === 'next') goNext();
   };
   wv.addEventListener('did-navigate-in-page', (e) => { if (e.isMainFrame) remember(e); });
   wv.addEventListener('page-title-updated', (e) => {
@@ -1769,6 +1784,7 @@ function openWeb(item) {
       // the minute is kept every 15 s (and when you leave), not every 2 s: writing all your data that often made videos stutter
       if (!item._savedAt || Date.now() - item._savedAt > 15000 || !st.playing) { item._savedAt = Date.now(); save(); }
     }
+    if (st && st.playing && !item._away) watchAdd(item, 2);
     epButtons(st);
   }, 2000);
 
@@ -2601,7 +2617,7 @@ function openSettings(tab = 'general') {
   if (tab === 'phone') drawRemote();
   if (tab === 'keys') keysStatus();
   if (tab === 'plugins') drawPlugins();
-  if (tab === 'advanced') { pv.drivesList?.().then((ds) => { const sel = $('#advDrive'); if (!sel || !ds) return; sel.innerHTML = '<option value="">اسألني كل مرة</option>' + ds.map((x) => `<option value="${esc(x.root)}">${esc(x.root)} — فاضي ${(x.free / 1073741824).toFixed(0)} GB</option>`).join(''); sel.value = data.settings.installDrive || ''; }); drawDevice(); $('#advLite').checked = !!data.settings.lite; $('#advTorGame').value = data.settings.torGame || ''; $('#advReduceFx').checked = !!data.settings.noBlur; }
+  if (tab === 'advanced') { pv.drivesList?.().then((ds) => { const sel = $('#advDrive'); if (!sel || !ds) return; sel.innerHTML = '<option value="">اسألني كل مرة</option>' + ds.map((x) => `<option value="${esc(x.root)}">${esc(x.root)} — فاضي ${(x.free / 1073741824).toFixed(0)} GB</option>`).join(''); sel.value = data.settings.installDrive || ''; }); drawDevice(); $('#advLite').checked = !!data.settings.lite; $('#advTorGame').value = data.settings.torGame || ''; $('#advReduceFx').checked = !!data.settings.noBlur; $('#advAutoNext').checked = data.settings.autoNext !== false; }
   $('#setLang').value = data.settings.lang || 'ar';
   if (tab === 'moods') window.renderMoodSettings?.($('#setMoods'));
   if (tab === 'controls') window.renderControlSettings?.($('#setControls'));
@@ -2814,6 +2830,7 @@ function drawPlugins() {
   });
 }
 // ---- advanced ----
+$('#advAutoNext').onchange = () => { data.settings.autoNext = $('#advAutoNext').checked; save(); };
 $('#advLite').onchange = () => { data.settings.lite = $('#advLite').checked; save(); applyPlugins(); };
 $('#advTorGame').onchange = () => { data.settings.torGame = $('#advTorGame').value; save(); if (data.settings.torGame) pv.torGameSpeed?.(data.settings.torGame); };
 $('#advReduceFx').onchange = () => { data.settings.noBlur = $('#advReduceFx').checked; save(); applyPlugins(); };
@@ -3513,7 +3530,7 @@ function renderStats(seg) {
   const wk = weekGames();
   const wkMax = Math.max(1, ...wk.map((x) => x.m));
   view.innerHTML = seg + `
-    <div class="st-cards"><div><b>${fmtTime(total)}</b><small>كل وقتك</small></div><div><b>${fmtTime(week)}</b><small>آخر ٧ أيام</small></div><div><b>${fmtTime(month)}</b><small>آخر ٣٠ يوم</small></div><div><b>${games.length}</b><small>لعبة لعبتها</small></div></div>
+    <div class="st-cards"><div><b>${fmtTime(total)}</b><small>كل وقتك</small></div><div><b>${fmtTime(week)}</b><small>آخر ٧ أيام</small></div><div><b>${fmtTime(month)}</b><small>آخر ٣٠ يوم</small></div><div><b>${games.length}</b><small>لعبة لعبتها</small></div><div><b>${fmtTime(weekWatch().reduce((a, x) => a + x.m, 0))}</b><small>📺 تابعت آخر ٧ أيام</small></div></div>
     <div class="st-days">${days.map((x) => `<div title="${when(x.d)}: ${fmtTime(x.m)}"><i style="height:${Math.round((x.m / maxD) * 100)}%"></i><small>${x.d.getDate()}</small></div>`).join('')}</div>
     <h3 class="st-h">🗓 هالأسبوع${wk[0] ? ` <small>أكثر لعبة: <b dir="auto">${esc(wk[0].item.name)}</b></small>` : ''}</h3>
     <div class="st-list st-week">${wk.slice(0, 10).map((x, n) => `<div class="st-row" data-item="${x.item.id}"><span class="st-n">${n + 1}</span><b dir="auto">${esc(x.item.name)}</b><span class="st-bar"><i style="width:${Math.max(2, Math.round((x.m / wkMax) * 100))}%"></i></span><span class="st-t">${fmtTime(x.m)}</span><small>${x.n} ${x.n === 1 ? 'مرة' : 'مرات'}</small></div>`).join('') || '<div class="empty small">ما لعبت شي آخر ٧ أيام</div>'}</div>
@@ -3626,3 +3643,39 @@ async function installMods(g, files) {
   document.addEventListener('visibilitychange', () => { if (document.hidden) goIdle(); });
   window.addEventListener('focus', () => clearTimeout(idleT));
 }
+
+// ---------- watching time (per day, per show) and the weekly summary ----------
+const dayKey = (t = Date.now()) => { const d = new Date(t); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
+function watchAdd(item, sec, eps = 0) {
+  const log = data.watchLog ||= {}; const k = dayKey();
+  const day = log[k] ||= {}; const e = day[item.id] ||= [0, 0]; e[0] += sec; e[1] += eps;
+  const keys = Object.keys(log); if (keys.length > 60) keys.sort((a, b) => new Date(a) - new Date(b)).slice(0, keys.length - 60).forEach((x) => delete log[x]);
+}
+function weekWatch() {
+  const by = new Map();
+  for (let i = 0; i < 7; i++) {
+    const day = (data.watchLog || {})[dayKey(Date.now() - i * 864e5)]; if (!day) continue;
+    for (const [id, [s, n]] of Object.entries(day)) { const f = findItem(id); if (!f) continue; const e = by.get(id) || { item: f.item, s: 0, n: 0 }; e.s += s; e.n += n; by.set(id, e); }
+  }
+  return [...by.values()].map((e) => ({ ...e, m: Math.round(e.s / 60) })).filter((e) => e.m > 0 || e.n > 0).sort((a, b) => b.m - a.m);
+}
+function weeklySummary(force) {
+  const last = data.settings.weeklyAt || 0;
+  if (!force && (document.body.classList.contains('sb-rest') || Date.now() - last < 7 * 864e5)) return;
+  if (!last && !force) { data.settings.weeklyAt = Date.now(); save(); return; } // the first week starts counting now
+  data.settings.weeklyAt = Date.now(); save();
+  const g = weekGames(), w = weekWatch();
+  const gm = g.reduce((a, x) => a + x.m, 0), wm = w.reduce((a, x) => a + x.m, 0), eps = w.reduce((a, x) => a + x.n, 0);
+  if (!gm && !wm && !force) return;
+  const lines = [
+    `🎮 لعبت ${fmtTime(gm)}${g[0] ? ` — أكثر شي ${g[0].item.name} (${fmtTime(g[0].m)})` : ''}`,
+    `📺 تابعت ${fmtTime(wm)}${eps ? ` و${eps} حلقة` : ''}${w[0] ? ` — أكثر شي ${w[0].item.name}` : ''}`,
+  ];
+  let el = document.getElementById('gameSum'); if (!el) { el = document.createElement('div'); el.id = 'gameSum'; document.body.appendChild(el); }
+  el.innerHTML = `<b>🗓 ملخص أسبوعك</b>${lines.map((x) => `<div dir="auto">${esc(x)}</div>`).join('')}`;
+  el.classList.add('show'); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('show'), 30000); el.onclick = () => el.classList.remove('show');
+  pv.phoneNote?.('🗓 ملخص أسبوعك', lines.join('\n')).catch?.(() => {});
+  pv.log(`weekly summary: games ${gm} min, watch ${wm} min, ${eps} eps`);
+}
+setTimeout(() => weeklySummary(), 90000);
+setInterval(() => weeklySummary(), 3600000);

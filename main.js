@@ -2491,7 +2491,7 @@ const VIDEO_JS = `(() => {
   const vids = [...document.querySelectorAll('video')].filter(v => v.duration && isFinite(v.duration) && v.duration > 30);
   if (!vids.length) return null;
   const v = vids.sort((a, b) => b.duration - a.duration)[0];
-  return { t: v.currentTime, d: v.duration, playing: !v.paused };
+  return { t: v.currentTime, d: v.duration, playing: !v.paused, ended: v.ended };
 })()`;
 // The frame that holds the video is remembered: asked first next time, so a site full of ad frames isn't searched every
 // second or two (that searching is what made pages stutter). When it isn't found, a full look happens at most every 6 s.
@@ -2654,9 +2654,9 @@ async function steamUpdateNow(ids) {
 let steamPaused = false; // Steam closed from the phone to hold its downloads
 let steamDlList = [], steamRootCached = null;
 steamRoot().then((r) => { steamRootCached = r; });
-function dirSize(d, depth = 0) {
+function dirSizeSync(d, depth = 0) { // (same name as the async one above used to replace it: the storage page froze the app while it counted)
   let n = 0; let ents = []; try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch { return 0; }
-  for (const e of ents) { const f = path.join(d, e.name); if (e.isDirectory()) { if (depth < 12) n += dirSize(f, depth + 1); } else { try { n += fs.statSync(f).size; } catch {} } }
+  for (const e of ents) { const f = path.join(d, e.name); if (e.isDirectory()) { if (depth < 12) n += dirSizeSync(f, depth + 1); } else { try { n += fs.statSync(f).size; } catch {} } }
   return n;
 }
 function steamDlScan() {
@@ -2687,7 +2687,7 @@ function steamDlScan() {
       let got = Math.min(done, total || done), phase = 'dl';
       // a new game: the manifest is written only now and then, so what already landed in its download folder is the live number
       // (not for an update: that folder also holds the old files being patched, which would show far too much)
-      if (total && !(flags & 4) && got < total) got = Math.min(total, Math.max(got, dirSize(path.join(l, 'steamapps', 'downloading', id))));
+      if (total && !(flags & 4) && got < total) got = Math.min(total, Math.max(got, dirSizeSync(path.join(l, 'steamapps', 'downloading', id))));
       const st = flags & 1048576 ? 'on' : flags & 512 ? 'paused' : 'queued'; // Steam's own state: downloading now / paused / waiting its turn
       let shownDone = got, shownTot = total;
       if (total && done >= total && sTot && sDone < sTot) { phase = 'stage'; shownDone = sDone; shownTot = sTot; }
