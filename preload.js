@@ -68,6 +68,7 @@ contextBridge.exposeInMainWorld('api', {
   restWake: () => ipcRenderer.invoke('rest:wake'),
   restStart: (name) => ipcRenderer.invoke('rest:start', name),
   restGet: () => ipcRenderer.invoke('rest:get'),
+  restWeb: (on) => ipcRenderer.invoke('rest:web', !!on),
   throttle: (on) => ipcRenderer.invoke('win:throttle', !!on),
   torGameSpeed: (m) => ipcRenderer.invoke('tor:gamespeed', m),
   torActive: () => ipcRenderer.invoke('tor:active'),

@@ -63,7 +63,7 @@
     holdCancel();
     if (next === 'game') {
       pv.log?.(`pause on${why ? ' (' + why + ')' : ''}`);
-      session = { at: Date.now(), bat: batNow() };
+      session ||= { at: Date.now(), bat: batNow() };
       try { window.Music?.pauseForApp?.(); } catch {}
       try { typeof spDockSync === 'function' && spDockSync(false); } catch {} // Spotify docked in its page steps aside
       videos(false);
@@ -73,6 +73,7 @@
       setTimeout(() => { if (mode) pv.freeMemory?.(); }, 4000);
     } else if (was) {
       if (was === 'game') { pv.log?.(`pause off${why ? ' (' + why + ')' : ''}`); videos(true); if (/closed/.test(why || '')) summary(); else toast?.('⚡ رجع البرنامج'); }
+      else if (was === 'watch' && /closed/.test(why || '')) summary();
       // waking up: draw the page again calmly, once the window is idle
       const redraw = () => { try { if (typeof renderPage === 'function' && currentPageId) renderPage(); else if (typeof render === 'function') render(); } catch {} };
       (window.requestIdleCallback || setTimeout)(redraw, { timeout: 800 });
@@ -80,13 +81,24 @@
   }
   window.Rest = { set: apply, get: () => mode };
   window.addEventListener('DOMContentLoaded', () => {
-    pv.onRest?.((m, why) => { if (m) apply(m, why); else if (mode === 'game') apply('', why); });
-    pv.restGet?.().then((m) => { if (m) apply(m, 'already on'); }).catch(() => {});
+    // A game started while you watch something here (on a second screen): the video keeps playing at full speed and only
+    // the rest of the app rests. Close the video and the full pause takes over.
+    const webOpen = () => { const w = document.getElementById('webWrap'); return !!w && !w.hidden; };
+    let gameOn = false;
+    const settle = (why) => {
+      if (gameOn && webOpen()) { pv.restWeb?.(true); apply('watch', why || 'game + video'); }
+      else if (gameOn) { pv.restWeb?.(false); apply('game', why); }
+      else if (mode === 'game' || (mode === 'watch' && !document.body.classList.contains('wv-full'))) apply('', why);
+    };
+    pv.onRest?.((m, why) => { gameOn = m === 'game'; if (gameOn && !session) session = { at: Date.now(), bat: batNow() }; settle(why); });
+    const ww = document.getElementById('webWrap');
+    if (ww) new MutationObserver(() => { if (gameOn) settle('video ' + (webOpen() ? 'opened' : 'closed')); }).observe(ww, { attributes: true, attributeFilter: ['hidden'] });
+    pv.restGet?.().then((m) => { if (m) { gameOn = true; settle('already on'); } }).catch(() => {});
     // watching full screen inside the app: the rest of the app rests
     new MutationObserver(() => {
       const full = document.body.classList.contains('wv-full');
       if (full && !mode) apply('watch', 'full-screen video');
-      else if (!full && mode === 'watch') apply('', 'video done');
+      else if (!full && mode === 'watch' && !gameOn) apply('', 'video done');
     }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
   });
 

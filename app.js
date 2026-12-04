@@ -1672,6 +1672,7 @@ function openWeb(item) {
   const wv = document.createElement('webview');
   wv.setAttribute('partition', 'persist:preview'); // keeps your logins (YouTube, etc.)
   wv.setAttribute('allowpopups', '');
+  wv.setAttribute('webpreferences', 'backgroundThrottling=no'); // keeps playing smoothly on a second screen while a game has the focus
   wv.setAttribute('src', url);
   host.appendChild(wv);
 
@@ -1685,18 +1686,33 @@ function openWeb(item) {
   // Sites change the address while a video plays (time stamps, tracking bits): only a different
   // page/episode starts the minute counter over
   const samePage = (a, b) => { try { const x = new URL(a), y = new URL(b); const keep = (u) => [...u.searchParams].filter(([k]) => !/^(t|time|start|s|ts|pos|position|utm_.*|ref|si|feature|pp|list|index|autoplay)$/i.test(k)).sort().join('&'); return x.host === y.host && x.pathname.replace(/\/$/, '') === y.pathname.replace(/\/$/, '') && keep(x) === keep(y); } catch { return a === b; } };
+  // where you are is kept only for the item's own site: a download or watch server on another site ("mixdrop", "voe"…)
+  // doesn't replace the episode and minute you were at
+  const siteOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, '').split('.').slice(-2).join('.'); } catch { return ''; } };
+  const homeSite = siteOf(item.target);
   const remember = (e) => {
     if (e.url && !e.url.startsWith('about:')) $('#wvUrl').value = e.url;
     if (!e.url || e.url.startsWith('about:')) return;
+    if (homeSite && siteOf(e.url) !== homeSite && siteOf(item.lastUrl || item.target) !== siteOf(e.url)) { item._away = true; return; }
+    item._away = false;
     if (!item.lastUrl || !samePage(e.url, item.lastUrl)) { item.lastTime = 0; item.lastDuration = 0; }
     item.lastUrl = e.url;
     item.lastOpened = Date.now();
     save();
   };
+  // a server that doesn't open (down, or blocked where you are): say so and go back, instead of a black page
+  wv.addEventListener('did-fail-load', (e) => {
+    if (!e.isMainFrame || e.errorCode === -3) return; // -3 = cancelled by the site itself (a redirect): not a failure
+    let host = ''; try { host = new URL(e.validatedURL).host; } catch {}
+    pv.log(`web: ${host} did not open (${e.errorCode} ${e.errorDescription})`);
+    toast(`⚠️ ${host || 'الصفحة'} ما فتح (ممكن السيرفر واقف أو محجوب عندك). جرّب سيرفر ثاني`, 6000);
+    try { if (wv.canGoBack()) wv.goBack(); } catch {}
+  });
   wv.addEventListener('did-navigate', remember);
   wv.addEventListener('did-navigate-in-page', (e) => { if (e.isMainFrame) remember(e); });
   wv.addEventListener('page-title-updated', (e) => {
     $('#wvTitle').textContent = `${item.name} — ${e.title}`;
+    if (item._away) return; // a page on another site (a server): not the episode you're on
     item.lastNote = e.title;
     save();
   });
@@ -1719,7 +1735,7 @@ function openWeb(item) {
       if (waited >= 30) { seeked = true; toast(`وقفت عند الدقيقة ${fmtClock(resumeAt)}`); }
       return;
     }
-    if (st && st.t > 5) {
+    if (st && st.t > 5 && !item._away) {
       item.lastTime = st.t; item.lastDuration = st.d;
       note.hidden = false; note.textContent = `⏱ ${fmtClock(st.t)} / ${fmtClock(st.d)}`;
       // the minute is kept every 15 s (and when you leave), not every 2 s: writing all your data that often made videos stutter
@@ -3015,6 +3031,17 @@ window.addEventListener('unhandledrejection', (e) => { if (/ERR_ABORTED|\(-3\)/.
     setTimeout(autoRetro, 40000); setInterval(autoRetro, 20 * 60 * 1000);
   }
   // every start: games still without a picture get one more search (one at a time, in the background)
+  // a server page (another site) had replaced where you were in a series: back to the episode and minute
+  if (!data.awayFixV1) {
+    for (const i of allItems()) {
+      if (!i.lastUrl || !/mixdrop|mxdrop|voe\.sx|file not found/i.test(`${i.lastUrl} ${i.lastNote || ''}`)) continue;
+      if (/topcinema/.test(i.target || '') && /friends/i.test(i.name + (i.target || '') + JSON.stringify(i.categories || '')) || i.name === 'فريندز') {
+        i.lastUrl = 'https://topcinema.guru/%d9%85%d8%b4%d8%a7%d9%87%d8%af%d8%a9-%d9%85%d8%b3%d9%84%d8%b3%d9%84-friends-%d8%a7%d9%84%d9%85%d9%88%d8%b3%d9%85-%d8%a7%d9%84%d8%a7%d9%88%d9%84-%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-17-%d8%a7%d9%84/';
+        i.lastNote = 'مشاهدة مسلسل Friends الموسم الاول الحلقة 17 السابعة عشر مترجمة (مشاهدة عائلية) | توب سينما'; i.lastTime = i.lastTime || 582;
+      } else { delete i.lastUrl; delete i.lastNote; }
+    }
+    data.awayFixV1 = true; save();
+  }
   if (!data.artV11) { allItems().forEach((i) => { if (i.artTried2 === true && !i.image) delete i.artTried2; }); data.artV11 = true; save(); }
   if (inElectron) setTimeout(artPass, 30000);
   async function artPass() {

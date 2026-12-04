@@ -2121,4 +2121,4 @@ body:not(.home) #spotifyBar, body:not(.home) #moodBar { display: none !important
 
 /* which season / episode a site is on */
 .tile .sub.ep { color: var(--accent); font-weight: 700; opacity: 1; }
-.resume em.ep { display: block; font-style: normal; font-size: 12px; font-weight: 700; color: var(--accent); margin: 1px 0; }
+.resume em.ep { display: block; font-style: normal; font-size: 12px; font-weight: 700; color: var(--accent); margin: 1px 0; border: 0 !important; background: none !important; padding: 0 !important; box-shadow: none !important; }

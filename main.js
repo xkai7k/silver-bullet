@@ -2263,7 +2263,8 @@ function setRest(next, why) {
   restState.game = next; restState.reason = why;
   if (next) { restState.since = Date.now(); } else { restState.exe = ''; restState.pendingUntil = 0; watchGame(''); }
   log(next ? `pause: on (${why})` : `pause: off (${why})`);
-  appPriority(next);
+  appPriority(next && !restState.web);
+  if (!next) restState.web = false;
   try { torApi?.gameMode?.(next); } catch {}
   try { mainWin?.webContents.send('rest', next ? 'game' : '', why); } catch {}
   if (next) setTimeout(() => { if (restState.game) try { mainWin?.webContents.session.clearCache(); } catch {} }, 6000);
@@ -2344,6 +2345,8 @@ ipcMain.handle('overlay:note', (_e, icon, title, body) => {
 // held Esc 3 seconds: back now; that same game won't pause the app again until it closes
 ipcMain.handle('rest:wake', () => { const g = restState.exe || ''; setRest(false, 'esc held'); if (g) { restState.skip = g; watchGame(g); } return true; });
 ipcMain.handle('win:throttle', (_e, on) => { try { mainWin?.webContents.setBackgroundThrottling(!!on); } catch {} return true; });
+// a video is playing in the app while you play (second screen): the app keeps its normal priority so the video stays smooth
+ipcMain.handle('rest:web', (_e, on) => { restState.web = !!on; appPriority(restState.game && !restState.web); try { mainWin?.webContents.setBackgroundThrottling(!on); } catch {} return true; });
 ipcMain.handle('rest:get', () => (restState.game ? 'game' : ''));
 // memory, measured: logged now and then so a heavy part shows up
 function memLog(tag) {
@@ -2935,8 +2938,12 @@ ipcMain.handle('import:owned', async () => {
 });
 
 // Tabs inside the app: open same-site popups in place, block the rest (mostly ads).
+// small fixes for the sites themselves (cut-off episode numbers, seasons without a number, server buttons): webfix.js
+let webFixCode = null;
+const webFix = () => { if (webFixCode === null) { try { webFixCode = fs.readFileSync(path.join(__dirname, 'webfix.js'), 'utf8'); } catch { webFixCode = ''; } } return webFixCode; };
 app.on('web-contents-created', (_e, contents) => {
   if (contents.getType() !== 'webview') return;
+  contents.on('dom-ready', () => { const code = webFix(); if (code) contents.executeJavaScript(code).catch(() => {}); });
   contents.setWindowOpenHandler(({ url }) => {
     try {
       const cur = new URL(contents.getURL()).hostname.replace(/^www\./, '');
