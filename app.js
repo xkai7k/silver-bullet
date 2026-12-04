@@ -2392,6 +2392,7 @@ async function media(k, label) {
 function openSpotify() {
   if (page('music')) { goPage('music'); return; }
   const sp = allItems().find((i) => /^spotify:/i.test(i.target));
+  if (data.settings.spWeb && pv.spWebOpen) { toast('🎵 أشغّل سبوتيفاي في Brave بالخلفية…'); pv.spWebOpen(sp ? sp.target : 'spotify:').then((r) => { if (!r?.ok) toast(r?.msg || 'ما قدرت أفتح Brave'); }); return; }
   pv.launch(sp ? sp.target : 'spotify:', sp?.id);
 }
 // ---------- Spotify bar (always at the top) ----------
@@ -2482,7 +2483,7 @@ function drawSpLists() {
     if (rm) { e.stopPropagation(); data.spLists.splice(Number(rm.dataset.rm), 1); save(); drawSpLists(); return; }
     const x = data.spLists[Number(b.dataset.i)];
     window.Music?.pauseForApp();
-    await pv.launch(x.uri);
+    if (data.settings.spWeb && pv.spWebOpen) await pv.spWebOpen(x.uri); else await pv.launch(x.uri);
     toast(`🎵 فتحت "${x.name}" في سبوتيفاي`);
     setTimeout(pollSpotify, 2500);
   });
@@ -2618,7 +2619,7 @@ function openSettings(tab = 'general') {
   if (tab === 'phone') drawRemote();
   if (tab === 'keys') keysStatus();
   if (tab === 'plugins') drawPlugins();
-  if (tab === 'advanced') { pv.drivesList?.().then((ds) => { const sel = $('#advDrive'); if (!sel || !ds) return; sel.innerHTML = '<option value="">اسألني كل مرة</option>' + ds.map((x) => `<option value="${esc(x.root)}">${esc(x.root)} — فاضي ${(x.free / 1073741824).toFixed(0)} GB</option>`).join(''); sel.value = data.settings.installDrive || ''; }); drawDevice(); $('#advLite').checked = !!data.settings.lite; $('#advTorGame').value = data.settings.torGame || ''; $('#advReduceFx').checked = !!data.settings.noBlur; $('#advAutoNext').checked = data.settings.autoNext !== false; }
+  if (tab === 'advanced') { pv.drivesList?.().then((ds) => { const sel = $('#advDrive'); if (!sel || !ds) return; sel.innerHTML = '<option value="">اسألني كل مرة</option>' + ds.map((x) => `<option value="${esc(x.root)}">${esc(x.root)} — فاضي ${(x.free / 1073741824).toFixed(0)} GB</option>`).join(''); sel.value = data.settings.installDrive || ''; }); drawDevice(); $('#advLite').checked = !!data.settings.lite; $('#advTorGame').value = data.settings.torGame || ''; $('#advReduceFx').checked = !!data.settings.noBlur; $('#advAutoNext').checked = data.settings.autoNext !== false; $('#advSpWeb').checked = !!data.settings.spWeb; }
   $('#setLang').value = data.settings.lang || 'ar';
   if (tab === 'moods') window.renderMoodSettings?.($('#setMoods'));
   if (tab === 'controls') window.renderControlSettings?.($('#setControls'));
@@ -2832,6 +2833,7 @@ function drawPlugins() {
 }
 // ---- advanced ----
 $('#advAutoNext').onchange = () => { data.settings.autoNext = $('#advAutoNext').checked; save(); };
+$('#advSpWeb').onchange = async () => { const on = $('#advSpWeb').checked; if (on && !(await pv.spWebHas?.())) { $('#advSpWeb').checked = false; return toast('ما لقيت Brave على الجهاز'); } data.settings.spWeb = on; save(); pushRemote(); toast(on ? '🎵 سبوتيفاي صار يشتغل في Brave بالخلفية' : '🎵 سبوتيفاي يشتغل بالتطبيق'); };
 $('#advLite').onchange = () => { data.settings.lite = $('#advLite').checked; save(); applyPlugins(); };
 $('#advTorGame').onchange = () => { data.settings.torGame = $('#advTorGame').value; save(); if (data.settings.torGame) pv.torGameSpeed?.(data.settings.torGame); };
 $('#advReduceFx').onchange = () => { data.settings.noBlur = $('#advReduceFx').checked; save(); applyPlugins(); };
@@ -3351,7 +3353,7 @@ async function pushRemote() {
   // the battery of the controllers and headsets (shown fixed at the top of the phone page) and your Spotify playlists (playable on the phone itself)
   const bat = window.Pad?.chips?.() || [];
   const spl = (data.spLists || []).map((x) => ({ name: x.name, icon: x.icon || '🎵', uri: String(x.uri || ''), url: String(x.uri || '').replace(/^spotify:collection:tracks$/, 'https://open.spotify.com/collection/tracks').replace(/^spotify:(playlist|album|artist|track|show|episode):(\w+).*$/, 'https://open.spotify.com/$1/$2') })).filter((x) => /^https:/.test(x.url));
-  pv.remoteState({ games, lib, watch, shows, shots, torrents, bat, spl, name: data.user?.name || '', lang: data.settings.lang || 'ar' });
+  pv.remoteState({ games, lib, watch, shows, shots, torrents, bat, spl, spWeb: !!data.settings.spWeb, name: data.user?.name || '', lang: data.settings.lang || 'ar' });
 }
 setInterval(() => { if (!window.SB_PAUSED?.()) pushRemote(); }, 15000); setTimeout(pushRemote, 4000);
 pv.onRemote((c) => {

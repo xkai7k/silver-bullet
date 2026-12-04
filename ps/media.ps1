@@ -9,12 +9,17 @@ function Await($op, [Type]$t) { $task = $asTask.MakeGenericMethod($t).Invoke($nu
 [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType = WindowsRuntime] | Out-Null
 [Windows.Storage.Streams.IRandomAccessStreamWithContentType, Windows.Storage.Streams, ContentType = WindowsRuntime] | Out-Null
 [Windows.Storage.Streams.DataReader, Windows.Storage.Streams, ContentType = WindowsRuntime] | Out-Null
+[Windows.Storage.Streams.IRandomAccessStream, Windows.Storage.Streams, ContentType = WindowsRuntime] | Out-Null
+[Windows.Storage.Streams.IContentTypeProvider, Windows.Storage.Streams, ContentType = WindowsRuntime] | Out-Null
 $mgr = Await ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
 
 function Session {
   $all = $mgr.GetSessions()
   $sp = $all | Where-Object { $_.SourceAppUserModelId -like '*Spotify*' } | Select-Object -First 1
   if ($sp) { return $sp }
+  # Spotify's web player playing in Brave (the app can run it there in the background instead of the Spotify app)
+  $br = $all | Where-Object { $_.SourceAppUserModelId -like '*brave*' } | Select-Object -First 1
+  if ($br) { return $br }
   return $null
 }
 function Out($o) { [Console]::Out.WriteLine(($o | ConvertTo-Json -Compress -Depth 3)); [Console]::Out.Flush() }
@@ -28,6 +33,7 @@ while ($true) {
     $s = Session
     if (-not $s) { Out @{ id = $id; ok = $true; none = $true }; continue }
     $parts = $line.Split(' ')
+    if ($parts[0] -eq 'play') { $r = Await ($s.TryPlayAsync()) ([bool]); Out @{ id = $id; ok = $r }; continue }
     if ($parts[0] -eq 'seek') {
       $ticks = [long]([double]$parts[1] * 10000000)
       $r = Await ($s.TryChangePlaybackPositionAsync($ticks)) ([bool])
@@ -47,14 +53,18 @@ while ($true) {
       else {
         try {
           $st = Await ($p.Thumbnail.OpenReadAsync()) ([Windows.Storage.Streams.IRandomAccessStreamWithContentType])
-          $size = [uint32]$st.Size
-          $reader = [Windows.Storage.Streams.DataReader]::new($st.GetInputStreamAt(0))
+          # the stream comes back as a bare COM object in Windows PowerShell: reach its members through the interface type
+          $ras = [Windows.Storage.Streams.IRandomAccessStream]
+          $size = [uint32]$ras.GetProperty('Size').GetValue($st)
+          $inp = $ras.GetMethod('GetInputStreamAt').Invoke($st, @([uint64]0))
+          $reader = [Windows.Storage.Streams.DataReader]::new($inp)
           [void](Await ($reader.LoadAsync($size)) ([uint32]))
           $bytes = New-Object byte[] $size
           $reader.ReadBytes($bytes)
-          $type = if ($st.ContentType) { $st.ContentType } else { 'image/jpeg' }
+          $type = 'image/jpeg'
+          try { $ct = [Windows.Storage.Streams.IContentTypeProvider].GetProperty('ContentType').GetValue($st); if ($ct) { $type = $ct } } catch {}
           $o.thumb = 'data:' + $type + ';base64,' + [Convert]::ToBase64String($bytes)
-          $reader.Dispose(); $st.Dispose()
+          $reader.Dispose(); try { [System.IDisposable].GetMethod('Dispose').Invoke($st, @()) } catch {}
         } catch { $o.thumbError = $_.Exception.Message }
       }
     }

@@ -1113,6 +1113,31 @@ ipcMain.handle('bt:scan', async (_e, secs = 10) => { const r = await btRun(['sca
 ipcMain.handle('bt:pair', async (_e, id) => { const r = await btRun(['pair', '-id', String(id)], 90000); log(`bt pair: ${r.status} ${r.error || ''}`); return r; });
 ipcMain.handle('bt:unpair', async (_e, id) => { const r = await btRun(['unpair', '-id', String(id)], 40000); log(`bt unpair: ${r.status} ${r.error || ''}`); return r; });
 ipcMain.handle('bt:settings', () => shell.openExternal('ms-settings:bluetooth'));
+// Spotify's web player in Brave, kept in the background (minimised, never brought to the front): played and
+// controlled from the app and the phone like the Spotify app. Brave is the user's own browser with their sign-in.
+const braveExe = () => [path.join(process.env.LOCALAPPDATA || '', 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe'),
+  path.join(process.env.ProgramFiles || 'C:\\Program Files', 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe'),
+  path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe')].find((p) => { try { return fs.existsSync(p); } catch { return false; } });
+const spWebUrl = (u) => { const m = String(u || '').match(/^spotify:(playlist|album|artist|track|show|episode):(\w+)/); return m ? `https://open.spotify.com/${m[1]}/${m[2]}` : /^spotify:collection/.test(u || '') ? 'https://open.spotify.com/collection/tracks' : /^https:\/\/open\.spotify\.com\//.test(u || '') ? u : 'https://open.spotify.com/'; };
+const hideSpWin = () => new Promise((r) => { // minimise Brave's Spotify window without taking the focus
+  const ps = "Add-Type -Namespace SB -Name W -MemberDefinition '[DllImport(\"user32.dll\")] public static extern bool ShowWindowAsync(IntPtr h, int c);'; Get-Process brave -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -match 'Spotify' } | ForEach-Object { [void][SB.W]::ShowWindowAsync($_.MainWindowHandle, 7) }";
+  lowPri(execFile('powershell', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true, timeout: 15000 }, () => r()));
+});
+async function spWebOpen(uri) {
+  const exe = braveExe();
+  if (!exe) { log('spotify web: Brave not found'); return { ok: false, msg: 'ما لقيت Brave على الجهاز' }; }
+  const url = spWebUrl(uri);
+  const child = require('child_process').spawn(exe, [`--app=${url}`, '--start-minimized'], { detached: true, stdio: 'ignore', windowsHide: true });
+  child.unref();
+  log('spotify web: ' + url);
+  // once the page is up: tuck the window away and start playing
+  for (const ms of [2500, 5000, 9000]) setTimeout(hideSpWin, ms);
+  setTimeout(() => { mediaAsk('play', 6000).then((r) => log('spotify web play: ' + JSON.stringify(r).slice(0, 80))).catch(() => {}); }, 9500);
+  return { ok: true };
+}
+global.sbSpWeb = spWebOpen;
+ipcMain.handle('spweb:open', (_e, uri) => spWebOpen(uri));
+ipcMain.handle('spweb:has', () => !!braveExe());
 ipcMain.handle('pad:ds4on', () => new Promise((r) => execFile('tasklist', ['/FI', 'IMAGENAME eq DS4Windows.exe', '/NH'], { windowsHide: true }, (_e, out) => r(/ds4windows\.exe/i.test(out || ''))))); // a PlayStation pad shown to games as an Xbox one
 ipcMain.handle('tools:ds4', () => {
   const exe = path.join(SRC_DIR, 'Tools', 'DS4Windows', 'DS4Windows.exe');

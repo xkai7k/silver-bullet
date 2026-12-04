@@ -137,6 +137,8 @@ contextBridge.exposeInMainWorld('api', {
   ds4Path: () => ipcRenderer.invoke('tools:ds4'),
   ds4On: () => ipcRenderer.invoke('pad:ds4on'),
   btList: () => ipcRenderer.invoke('bt:list'),
+  spWebOpen: (uri) => ipcRenderer.invoke('spweb:open', uri),
+  spWebHas: () => ipcRenderer.invoke('spweb:has'),
   btScan: (secs) => ipcRenderer.invoke('bt:scan', secs),
   btPair: (id) => ipcRenderer.invoke('bt:pair', id),
   btUnpair: (id) => ipcRenderer.invoke('bt:unpair', id),
