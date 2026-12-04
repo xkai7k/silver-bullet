@@ -1,3 +1,6 @@
+// Dates follow the language (set here because this file loads first): an Arabic locale becomes the English one, same calendar and options
+window.LOC = (loc) => ((typeof data !== 'undefined' && data?.settings?.lang) === 'en' ? String(loc).replace(/^ar(-SA)?/, 'en-GB') : loc);
+window.DTF = (loc, opts) => { const c = {}; return { format: (d) => { const l = window.LOC(loc); return (c[l] ||= new Intl.DateTimeFormat(l, opts)).format(d); } }; };
 // Full pause ("إيقاف كامل") while you play. Loaded first, so every part of the app follows it.
 //  - game: a game started (from here, or any full-screen game in front). Everything stops: timers, drawing,
 //    animations, videos, background tunes, the controller and the keyboard. It stays stopped even if you come back

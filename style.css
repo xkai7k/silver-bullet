@@ -1289,7 +1289,7 @@ img.pg-ico { object-fit: cover; border-radius: 22%; }
 .pad-stick { fill: color-mix(in srgb, var(--panel, #11151f) 60%, #000); stroke: rgba(255,255,255,.35); stroke-width: 2; }
 .pad-stick.on { stroke: var(--accent); stroke-width: 3; }
 .pad-lbl { font: 700 15px var(--font); fill: var(--text); text-anchor: middle; pointer-events: none; }
-#pcPads:not(.ps) #pb0 { fill: rgba(80,200,80,.3); } #pcPads:not(.ps) #pb1 { fill: rgba(230,70,70,.3); } #pcPads:not(.ps) #pb2 { fill: rgba(70,140,255,.3); } #pcPads:not(.ps) #pb3 { fill: rgba(240,200,60,.3); }
+#pcPads:not(.ps):not(.ns) #pb0 { fill: rgba(80,200,80,.3); } #pcPads:not(.ps):not(.ns) #pb1 { fill: rgba(230,70,70,.3); } #pcPads:not(.ps):not(.ns) #pb2 { fill: rgba(70,140,255,.3); } #pcPads:not(.ps):not(.ns) #pb3 { fill: rgba(240,200,60,.3); }
 #pcPads .pad-btn.face.on { fill: var(--accent) !important; }
 .pad-name { font-weight: 700; } .pad-last { color: var(--muted); font-size: 13px; }
 /* the song cover replaces the Spotify logo in the bar */
@@ -2135,3 +2135,29 @@ body.web-on #webWrap { background: #0b0d12; }
 #wvEp[hidden] { display: none; }
 #wvEp .btn { font-size: 15px; padding: 10px 18px; box-shadow: 0 6px 24px rgba(0,0,0,.55); }
 #wvEp .btn.ghost { background: rgba(10,12,18,.82); color: #fff; border: 1px solid rgba(255,255,255,.25); }
+
+/* controllers drawn in their own layout (Xbox, PlayStation, Switch) + the list of every kind */
+.pico { width: 22px; height: 15px; vertical-align: -2px; color: var(--text); }
+.pad-ring { fill: rgba(0,0,0,.25); stroke: rgba(255,255,255,.1); }
+.pad-sm { font: 600 11px var(--font); fill: var(--muted, #9aa3b5); text-anchor: middle; pointer-events: none; }
+.pad-light { fill: var(--accent); opacity: .8; }
+.pad-body.joy-l { fill: color-mix(in srgb, #00b8e6 45%, var(--panel, #1b2030)); }
+.pad-body.joy-r { fill: color-mix(in srgb, #ff5a4e 45%, var(--panel, #1b2030)); }
+.pad-kind { text-align: center; font-weight: 700; opacity: .8; margin-top: 2px; }
+.pad-gal { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.pg-card { background: rgba(127,127,127,.1); border: 1px solid var(--border); border-radius: 12px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; }
+.pg-card.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.pg-card svg { width: 100%; height: auto; }
+.pg-card small { opacity: .75; font-size: 11.5px; line-height: 1.4; }
+.pg-card .pg-works { opacity: .6; }
+.pg-ico { font-size: 44px; line-height: 1; text-align: center; padding: 18px 0 12px; display: block; }
+/* Bluetooth devices window */
+#btCenter { width: min(640px, 94vw); }
+.bt-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; background: rgba(127,127,127,.08); margin-bottom: 6px; }
+.bt-row.on { box-shadow: inset 3px 0 0 #4ade80; }
+.bt-ico { font-size: 20px; width: 26px; text-align: center; }
+.bt-name { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.bt-name b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bt-name small { opacity: .7; }
+.bt-row.on .bt-name small { color: #4ade80; opacity: 1; }
+.btn.danger { color: #ff8a8a; }

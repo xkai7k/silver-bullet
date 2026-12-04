@@ -110,13 +110,29 @@
 
   // ---------- Spatial navigation ----------
   const visible = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight + 400; };
+  // the top bar and the dock are reachable with the pad too (menu, ratings, help, Spotify, themes)
+  const bars = () => [...document.querySelectorAll('.topbar button, .topbar .bchip, #dock button')].filter((b) => !b.hidden && b.offsetParent !== null && visible(b));
   function candidates() {
-    if (!det.hidden) return [...det.querySelectorAll('[data-act]')];
-    if (!currentPageId) return [...view.querySelectorAll('#openFocused, .mini, .recent, .resume')].filter(visible);
-    return [...view.querySelectorAll('.chip, .tile, .pod, .ranklist li, .cal-cell[data-day], .cd, [data-cal]')].filter(visible);
+    if (!det.hidden) return [...det.querySelectorAll('[data-act], #dMods button')];
+    if (!currentPageId) return [...view.querySelectorAll('#openFocused, .mini, .recent, .resume, .pin, [data-pin]'), ...bars()].filter(visible);
+    return [...view.querySelectorAll('.chip, .tile, .pod, .ranklist li, .cal-cell[data-day], .cd, [data-cal], .seg button, .tabs button'), ...bars()].filter(visible);
   }
-  function move(dir) {
-    const list = candidates();
+  // inside a window (settings, the controller center, help…): every button, box and list in it
+  const FOCUSABLE = 'button:not([disabled]), input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea, a[href], summary, [tabindex]:not([tabindex="-1"])';
+  const inside = (root) => [...root.querySelectorAll(FOCUSABLE)].filter((el) => el.offsetParent !== null && !el.closest('[hidden]') && el.getBoundingClientRect().width > 0);
+  function step(el, dir) { // a slider or a list moves with left / right
+    if (el.type === 'range') { const st = +el.step || 1; el.value = +el.value + (dir === 'right' ? st : -st) * (document.dir === 'rtl' ? -1 : 1); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); return true; }
+    if (el.tagName === 'SELECT') { const n = el.options.length; if (!n) return false; el.selectedIndex = (el.selectedIndex + ((dir === 'right') === (document.dir !== 'rtl') ? 1 : -1) + n) % n; el.dispatchEvent(new Event('change', { bubbles: true })); return true; }
+    return false;
+  }
+  function press(el) {
+    if (!el) return;
+    if (el.tagName === 'SELECT') return step(el, document.dir === 'rtl' ? 'left' : 'right');
+    if (el.tagName === 'INPUT' && !/checkbox|radio|button|submit|color|file/.test(el.type) || el.tagName === 'TEXTAREA') { el.focus(); el.select?.(); return; }
+    el.click();
+  }
+  function move(dir, only) {
+    const list = only || candidates();
     if (!list.length) return false;
     const cur = list.includes(document.activeElement) ? document.activeElement : null;
     if (!cur) { focusEl(list.find((x) => x.classList.contains('tile') || x.classList.contains('mini') || x.classList.contains('d-play')) || list[0]); return true; }
@@ -149,14 +165,24 @@
     if (window.Series?.isOpen()) { if (a === 'back') Series.close(); return; }
     if (document.body.classList.contains('afk')) return; // first touch just wakes the screen
     if (window.Shots?.isOpen()) return Shots.navigate(a);
-    if (anyDialog()) { if (a === 'back') anyDialog().close(); return; }
+    if (anyDialog()) {
+      const d = anyDialog();
+      if (a === 'back') { if (typing()) document.activeElement.blur(); else d.close(); return; }
+      const list = inside(d);
+      if (a === 'ok') { if (list.includes(document.activeElement)) press(document.activeElement); else if (list[0]) focusEl(list[0]); return; }
+      if ((a === 'left' || a === 'right') && list.includes(document.activeElement) && step(document.activeElement, a)) return;
+      if (['up', 'down', 'left', 'right'].includes(a)) { if (!list.includes(document.activeElement)) { if (list[0]) focusEl(list[0]); } else move(a, list); }
+      return;
+    }
     if (!ctx.hidden) { if (a === 'back') hideCtx(); return; }
     if (document.body.classList.contains('drawer-open')) {
       if (a === 'back' || a === 'menu') return closeDrawer();
-      const items = [...document.querySelectorAll('#drawerNav button')];
-      const i = items.indexOf(document.activeElement);
-      if (a === 'down' || a === 'up') return items[(i + (a === 'down' ? 1 : -1) + items.length) % items.length]?.focus();
-      if (a === 'ok') return document.activeElement?.click();
+      const items = [...document.querySelectorAll('#drawerNav button, #drawerClose')].filter((b) => b.offsetParent !== null);
+      if (!items.includes(document.activeElement)) { if (['up', 'down', 'left', 'right', 'ok'].includes(a)) focusEl(items.find((b) => b.dataset.nav) || items[0]); return; }
+      if (a === 'ok') return document.activeElement.click();
+      if (['up', 'down', 'left', 'right'].includes(a) && !move(a, items) && (a === 'up' || a === 'down')) { // past the end: wrap around
+        const i = items.indexOf(document.activeElement); focusEl(items[(i + (a === 'down' ? 1 : -1) + items.length) % items.length]);
+      }
       return;
     }
     if (!$('#webWrap').hidden) { if (a === 'back') closeWeb(); return; }
@@ -204,7 +230,7 @@
       if (a && (e.ctrlKey || e.altKey || e.metaKey)) a = null;
     }
     if (!a) return;
-    if (a === 'ok' && anyDialog()) return; // let forms submit normally
+    if (anyDialog() && a !== 'back') return; // in a window the keyboard keeps its own behaviour (Tab, arrows, Enter); the pad moves through it
     if (a === 'back' && e.key === 'Backspace' && anyDialog()) return;
     e.preventDefault();
     act(a);
@@ -234,7 +260,7 @@
     }
     pauseHeld = false;
     if (pads.length && document.hasFocus()) {
-      if (!padSeen) { padSeen = true; toast(/054c|playstation|dualsense|dualshock|wireless controller/i.test(pads[0].id) ? '🎮 يد بلايستيشن متصلة: الأسهم للتنقل، ✕ تشغيل، ○ رجوع' : '🎮 اليد متصلة: الأسهم للتنقل، A تشغيل، B رجوع'); pv.log('gamepad: ' + pads[0].id); }
+      if (!padSeen) { padSeen = true; pv.log('gamepad: ' + pads[0].id); }
       const now = performance.now();
       const pressed = {};
       const BTN = btnMap();

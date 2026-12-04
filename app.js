@@ -381,7 +381,7 @@ function render() {
   $('#emuBtn').hidden = !(p && p.type === 'emu');
   $('#addBtn').hidden = true; // adding happens from the + tile / card
   if (p) $('#title').innerHTML = `${pageIcon(p, 'title-ico')}<span>${esc(p.name)}</span>`; else $('#title').textContent = greeting();
-  $('#subtitle').textContent = p ? pageCount(p, true) : [new Date().toLocaleDateString('ar-SA-u-ca-gregory', { weekday: 'long', day: 'numeric', month: 'long' }), new Date().toLocaleDateString('ar-SA-u-ca-islamic-umalqura', { day: 'numeric', month: 'long' }), window.nextEventLine?.() || ''].filter(Boolean).join('، ');
+  $('#subtitle').textContent = p ? pageCount(p, true) : [new Date().toLocaleDateString(LOC('ar-SA-u-ca-gregory'), { weekday: 'long', day: 'numeric', month: 'long' }), new Date().toLocaleDateString(LOC('ar-SA-u-ca-islamic-umalqura'), { day: 'numeric', month: 'long' }), window.nextEventLine?.() || ''].filter(Boolean).join(window.I18n?.en?.() ? ' • ' : '، ');
   setBackground('');
   renderDrawer();
   window.SB?.drawTop();
@@ -946,7 +946,7 @@ function renderDrawer() {
   const nav = $('#drawerNav');
   const quick = [
     ['home', '🏠', 'الرئيسية'], ['ratings', '⭐', 'التقييم'], ['theme', '🎨', 'الثيمات'], ['settings', '⚙️', 'الإعدادات'],
-    ['pad', '🎮', 'اليد والأجهزة'], ['emu', '🕹️', 'المحاكيات'], ['help', '؟', 'التعليمات'],
+    ['pad', '🎮', 'اليد والأجهزة'], ['bt', '📶', 'البلوتوث'], ['emu', '🕹️', 'المحاكيات'], ['help', '؟', 'التعليمات'],
     ['downloads', '⬇', 'التحميلات'], ['logs', '📜', 'السجلات'], ['stores', '🛒', 'المتاجر'], ['features', '✨', 'وش يسوي البرنامج'],
   ];
   // only what isn't already on the screen: the top bar (rating, help), the dock (themes) and the home page cards (games, emulators…)
@@ -985,6 +985,7 @@ function renderDrawer() {
       else if (v === 'theme') openThemePicker();
       else if (v === 'settings') openSettings();
       else if (v === 'pad') window.openPadCenter?.();
+      else if (v === 'bt') window.openBtCenter?.();
       else if (v === 'ratings') window.SB?.openRatings('tiers');
       else if (v === 'help') window.Help?.open();
       else if (v === 'features') window.Help?.features();
@@ -1016,7 +1017,7 @@ const LOG_FIXES = [
 const logFix = (l) => (LOG_FIXES.find(([re]) => re.test(l)) || [])[1] || 'جرّب تسوي الشي مرة ثانية. لو تكرر، صوّر السطر هذا وأرسله.';
 async function openLogs(tab = 'dl') {
   const r = await pv.logsGet();
-  const when = (t) => new Date(t).toLocaleString('ar-SA-u-ca-gregory-nu-latn', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+  const when = (t) => new Date(t).toLocaleString(LOC('ar-SA-u-ca-gregory-nu-latn'), { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
   // whole words only ("Terrors" or "Deadly Sins" in a game name aren't errors), and normal notes (pictures, a site that moved) aren't either
   const isErr = (l) => !/\b(ui: )?(console )?art: |ERR_ABORTED|ui froze|transformers@|gpu hiccup/i.test(l) && /\b(fail(ed|ure)?|errors?|exception|crash(ed)?|corrupt|invalid|refused|denied|not found|path missing)\b|ما قدرت/i.test(l) || (!/ERR_ABORTED/.test(l) && /\b[A-Z][a-z]*Error\b|rejection:|Uncaught/.test(l));
   let onlyErr = false;
@@ -3239,7 +3240,7 @@ function drawNtfy(r) {
   box.innerHTML = r.ntfyOn && r.ntfy ? `<p class="hint">نزّل تطبيق <b>ntfy</b> (مجاني، آيفون وأندرويد)، اضغط <b>+</b> واكتب هالاسم بالضبط:</p><b dir="ltr" class="share-url">${esc(r.ntfy)}</b><p class="hint">أو افتح من الجوال: <span dir="ltr">ntfy.sh/${esc(r.ntfy)}</span>. وصلتك رسالة تجربة الحين. لا تعطي الاسم لأحد.</p>` : '';
 }
 // 🔒 the PIN the phone asks for before the PC controls
-const drawDevs = (r) => { const el = $('#remoteDevs'); if (!el) return; const ds = r?.devices || []; const ago = (x) => { const m = Math.round((Date.now() - x) / 60000); return m < 2 ? 'الحين' : m < 60 ? `قبل ${m} دقيقة` : m < 1440 ? `قبل ${Math.round(m / 60)} ساعة` : new Date(x).toLocaleDateString('ar-SA-u-ca-gregory-nu-latn'); };
+const drawDevs = (r) => { const el = $('#remoteDevs'); if (!el) return; const ds = r?.devices || []; const ago = (x) => { const m = Math.round((Date.now() - x) / 60000); return m < 2 ? 'الحين' : m < 60 ? `قبل ${m} دقيقة` : m < 1440 ? `قبل ${Math.round(m / 60)} ساعة` : new Date(x).toLocaleDateString(LOC('ar-SA-u-ca-gregory-nu-latn')); };
   el.innerHTML = ds.length ? `<p class="hint">📱 الأجهزة اللي استخدمت الرابط (🏠 من البيت، 🌍 من برا):</p>${ds.map((d) => `<div class="hint">${d.via === 'wifi' ? '🏠' : '🌍'} <b dir="auto">${esc(d.name)}</b> — آخر مرة ${ago(d.last)}</div>`).join('')}` : ''; };
 const drawPin = (r) => { const el = $('#remotePinState'); drawDevs(r); if (el) el.textContent = r?.pinSet ? '✓ فيه رمز محفوظ. اكتب رمز جديد وتغيّره، أو خلها فاضية واحفظ عشان تشيله.' : '⚠ ما فيه رمز، فالتحكم من الجوال مقفول لين تحط واحد.'; };
 pv.remoteInfo?.().then(drawPin).catch(() => {});
@@ -3347,7 +3348,10 @@ async function pushRemote() {
   // only real downloads: running now (the downloader saw it in the last 2 minutes), or finished/failed in the last day, and not cleared
   const torrents = (data.torLib || []).filter((t) => !t.cleared && (t.state === 'downloading' ? Date.now() - (t.seenAt || 0) < 120000 : (t.state === 'done' || t.state === 'dead') && Date.now() - (t.doneAt || t.seenAt || 0) < 864e5)).slice(0, 20).map((t) => ({ id: t.id, title: t.title, state: t.state, pct: t.pct, paused: !!t.paused, ...(torLive.get(t.id) || {}) }));
   const shots = window.Shots?.recent?.(300) || [];
-  pv.remoteState({ games, lib, watch, shows, shots, torrents, name: data.user?.name || '', lang: data.settings.lang || 'ar' });
+  // the battery of the controllers and headsets (shown fixed at the top of the phone page) and your Spotify playlists (playable on the phone itself)
+  const bat = window.Pad?.chips?.() || [];
+  const spl = (data.spLists || []).map((x) => ({ name: x.name, icon: x.icon || '🎵', url: String(x.uri || '').replace(/^spotify:collection:tracks$/, 'https://open.spotify.com/collection/tracks').replace(/^spotify:(playlist|album|artist|track|show|episode):(\w+).*$/, 'https://open.spotify.com/$1/$2') })).filter((x) => /^https:/.test(x.url));
+  pv.remoteState({ games, lib, watch, shows, shots, torrents, bat, spl, name: data.user?.name || '', lang: data.settings.lang || 'ar' });
 }
 setInterval(() => { if (!window.SB_PAUSED?.()) pushRemote(); }, 15000); setTimeout(pushRemote, 4000);
 pv.onRemote((c) => {
@@ -3526,7 +3530,7 @@ function renderStats(seg) {
   // last 14 days, minutes per day
   const days = Array.from({ length: 14 }, (_, k) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - (13 - k)); const a = d.getTime(), b = a + 864e5; return { d, m: Math.round(log.filter((x) => x.t >= a && x.t < b).reduce((s, x) => s + x.s, 0) / 60) }; });
   const maxD = Math.max(1, ...days.map((x) => x.m)), max = Math.max(1, ...games.map(playMinutes));
-  const when = (t) => !t ? '' : new Date(t).toLocaleDateString('ar-SA-u-ca-gregory-nu-latn', { day: 'numeric', month: 'short' });
+  const when = (t) => !t ? '' : new Date(t).toLocaleDateString(LOC('ar-SA-u-ca-gregory-nu-latn'), { day: 'numeric', month: 'short' });
   const wk = weekGames();
   const wkMax = Math.max(1, ...wk.map((x) => x.m));
   view.innerHTML = seg + `
@@ -3588,7 +3592,7 @@ setTimeout(() => { for (const it of (page('watch')?.items || [])) if (it.added &
 // ---------- Mods & translations page: drop the file, pick the game, done ----------
 function renderMods(p) {
   const log = (data.modsLog || []).slice().reverse();
-  const when = (t) => new Date(t).toLocaleDateString('ar-SA-u-ca-gregory-nu-latn', { day: 'numeric', month: 'short' });
+  const when = (t) => new Date(t).toLocaleDateString(LOC('ar-SA-u-ca-gregory-nu-latn'), { day: 'numeric', month: 'short' });
   view.innerHTML = `
     <div class="mods-drop" id="modsDrop">
       <div class="md-ic">🧩</div>

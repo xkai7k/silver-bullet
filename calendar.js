@@ -2,10 +2,10 @@
 (() => {
   const HIJ = 'en-u-ca-islamic-umalqura-nu-latn';
   const hFmt = new Intl.DateTimeFormat(HIJ, { day: 'numeric', month: 'numeric', year: 'numeric' });
-  const hMonthAr = new Intl.DateTimeFormat('ar-SA-u-ca-islamic-umalqura-nu-latn', { month: 'long' });
-  const hFullAr = new Intl.DateTimeFormat('ar-SA-u-ca-islamic-umalqura-nu-latn', { day: 'numeric', month: 'long', year: 'numeric' });
-  const gMonthAr = new Intl.DateTimeFormat('ar-u-nu-latn', { month: 'long' });
-  const gFullAr = new Intl.DateTimeFormat('ar-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const hMonthAr = DTF('ar-SA-u-ca-islamic-umalqura-nu-latn', { month: 'long' });
+  const hFullAr = DTF('ar-SA-u-ca-islamic-umalqura-nu-latn', { day: 'numeric', month: 'long', year: 'numeric' });
+  const gMonthAr = DTF('ar-u-nu-latn', { month: 'long' });
+  const gFullAr = DTF('ar-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   const DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
   const COLORS = ['#4f8cff', '#22c55e', '#f59e0b', '#ef4444', '#a855f7', '#ec4899', '#14b8a6'];
   const REMIND = { none: 'بدون تذكير', day: 'قبلها بيوم', week: 'قبلها بأسبوع', both: 'قبلها بأسبوع وبيوم' };
@@ -279,6 +279,7 @@
     const up = events().map((e) => ({ e, at: nextOccur(e) })).filter((x) => x.at > Date.now()).sort((a, b) => a.at - b.at)[0];
     if (!up) return '';
     const days = Math.ceil((new Date(up.at.getFullYear(), up.at.getMonth(), up.at.getDate()) - new Date(new Date().setHours(0, 0, 0, 0))) / 86400000);
+    if (window.I18n?.en?.()) return `📅 ${up.e.title}: ${days <= 0 ? 'today' : days === 1 ? 'tomorrow' : `in ${days} days`}`;
     return `📅 ${up.e.title} ${days <= 0 ? 'اليوم' : days === 1 ? 'بكرة' : `بعد ${days} يوم`}`;
   };
   window.Calendar = { render: draw, add: (day) => openEvent(null, day),

@@ -24,8 +24,24 @@
   document.querySelector('.topbar .spacer')?.after(chips);
   let btList = [], padBattery = null, wireless = [];
   const iconFor = (n, kind) => kind === 'audio' || /head|bud|air|pods|sound|audio|سماع|wh-|wf-|jbl|beats|g435|g535|g733|arctis|cloud/i.test(n) ? '🎧'
-    : /controller|gamepad|xbox|dualsense|dualshock|wireless controller|ds4/i.test(n) ? '🎮'
+    : /controller|gamepad|xbox|dualsense|dualshock|wireless controller|ds4|joy-?con|057e/i.test(n) ? '🎮'
     : /mouse|ماوس|mx /i.test(n) ? '🖱' : /keyboard|كيبورد/i.test(n) ? '⌨' : '🔋';
+  // a PlayStation pad, also when DS4Windows shows it to games as an Xbox 360 one
+  const PS_RE = /054c|playstation|dualsense|dualshock|wireless controller|ds4/i;
+  let ds4On = false;
+  const isPs = (id) => (PS_RE.test(id) && !/xbox|045e/i.test(id)) || (ds4On && /xbox 360|xinput/i.test(id) && !hid); // "Xbox Wireless Controller" is not a PlayStation pad
+  // the controller in the top bar is drawn as the one you hold: Xbox (sticks offset) or PlayStation (sticks side by side, light bar)
+  const PAD_ICO = {
+    xb: '<svg class="pico" viewBox="0 0 32 22"><path d="M8 2h16c3 0 5 2 6 5l1.6 9c.5 3-2 5-4.2 3.6L24 16H8l-3.4 3.6C2.4 21 0 19 .4 16L2 7c1-3 3-5 6-5z" fill="currentColor" opacity=".9"/><circle cx="9" cy="8" r="2.6" fill="#0008"/><circle cx="19.5" cy="12.5" r="2.6" fill="#0008"/><circle cx="24" cy="7" r="1.3" fill="#0008"/></svg>',
+    ps: '<svg class="pico" viewBox="0 0 32 22"><path d="M7 2h18c3 0 4.6 1.6 5.4 4.6L32 16c.4 3.4-2.6 5.4-5 3.6L23 15H9l-4 4.6C2.6 21.4-.4 19.4 0 16L1.6 6.6C2.4 3.6 4 2 7 2z" fill="currentColor" opacity=".9"/><rect x="12" y="3.5" width="8" height="4.5" rx="1.2" fill="#0006"/><circle cx="12" cy="12" r="2.4" fill="#0008"/><circle cx="20" cy="12" r="2.4" fill="#0008"/></svg>',
+  };
+  PAD_ICO.ns = '<svg class="pico" viewBox="0 0 32 22"><rect x="1" y="2" width="13" height="18" rx="6" fill="#00b8e6"/><rect x="18" y="2" width="13" height="18" rx="6" fill="#ff5a4e"/><circle cx="7.5" cy="8" r="2.4" fill="#0008"/><circle cx="24.5" cy="14" r="2.4" fill="#0008"/></svg>';
+  const chipIcon = (d) => {
+    if (!(d.kind === 'pad' || iconFor(d.name, d.kind) === '🎮')) return iconFor(d.name, d.kind);
+    if (d === padBattery || isPs(d.name)) return PAD_ICO.ps;
+    return /057e|joy-?con|pro controller|nintendo|switch/i.test(d.name) ? PAD_ICO.ns : PAD_ICO.xb;
+  };
+  let lastAll = []; // what the top bar shows, also sent to the phone
   const batteryOn = () => (typeof data === 'undefined' || (data.settings?.plugins || {}).battery !== false);
   function drawChips() {
     if (!batteryOn()) { chips.innerHTML = ''; return; }
@@ -42,8 +58,9 @@
       all.push({ name: w.name, pct: null });
     }
     if (all.length > 6) all.length = 6;
+    lastAll = all.map((d) => { const ic = chipIcon(d); return { name: d.name, pct: d.pct ?? null, charging: !!d.charging, wired: !!d.wired, approx: !!d.approx, ic: ic === PAD_ICO.ps ? 'ps' : ic === PAD_ICO.ns ? 'ns' : ic === PAD_ICO.xb ? 'xb' : ic }; });
     chips.innerHTML = all.map((d) => `<span class="bchip ${d.pct != null && d.pct <= 20 ? 'low' : ''}" title="${esc(d.name)}${d.charging ? ' (يشحن)' : ''}">
-      ${iconFor(d.name, d.kind)}${d.wired ? ' 🔌' : d.pct == null ? '' : d.approx ? ` ~${d.pct}%` : ` ${d.pct}%`}${d.charging ? '⚡' : ''}</span>`).join('');
+      ${chipIcon(d)}${d.wired ? ' 🔌' : d.pct == null ? '' : d.approx ? ` ~${d.pct}%` : ` ${d.pct}%`}${d.charging ? '⚡' : ''}</span>`).join('');
   }
   // ---------- low battery: one alert at 30% (again at 15%), bottom-left, even while you're in a game ----------
   // remembered between launches, so opening the app again doesn't repeat the same alert
@@ -119,6 +136,7 @@
       try { await dev.receiveFeatureReport(hidInfo.type === 'ds4' ? 0x05 : 0x05); } catch {} // asks a Bluetooth pad for full reports
       dev.addEventListener('inputreport', onReport);
       pv.log(`pad: ${dev.productName} (${hidInfo.type})`);
+      toast(`🎮 ربطت ${hidInfo.type === 'ds5' ? 'DualSense' : 'DualShock 4'} ✓ الشحن وضوء اليد صاروا يشتغلون`);
       setTimeout(() => syncLight(), 600);
       drawCenter();
     } catch (e) { pv.log(`pad attach failed: ${e.message}`); }
@@ -174,6 +192,65 @@
     } catch (e) { toast('ما قدرت أوصل لليد'); pv.log(`pad request failed: ${e.message}`); }
   }
 
+  // ---------- Bluetooth: every device paired with the PC, remove one, pair a new one (by hand or by itself) ----------
+  const btDlg = document.createElement('dialog'); btDlg.id = 'btCenter'; document.body.appendChild(btDlg);
+  let btPaired = null, btFound = [], btScanning = false, btAuto = false, btAutoT = 0, btBusy = '';
+  const AUTO_RE = /controller|gamepad|xbox|dualsense|dualshock|wireless controller|joy-?con|pro controller|8bitdo|head|bud|pods|audio|sound|g435|pro x|arctis|wh-|wf-|jbl|beats|mouse|keyboard/i;
+  const btIcon = (n) => { const i = iconFor(n); return i === '🔋' ? '📶' : i; };
+  const btBattery = (n) => { const f = (x) => String(x).toLowerCase().replace(/[^a-z0-9]/g, ''); const d = btList.find((b) => f(b.name).includes(f(n).slice(0, 8)) || f(n).includes(f(b.name).slice(0, 8))); return d && d.battery != null ? `${d.approx ? '~' : ''}${d.battery}%` : ''; };
+  function drawBt() {
+    if (!btDlg.open) return;
+    const row = (d, found) => `<div class="bt-row ${d.connected ? 'on' : ''}"><span class="bt-ico">${btIcon(d.name)}</span>
+      <div class="bt-name"><b dir="auto">${esc(d.name)}</b><small>${found ? (d.type === 'le' ? 'Bluetooth LE' : 'Bluetooth') + ' • جاهز للاقتران' : d.connected ? '● متصل' : '○ مو متصل'}${!found && btBattery(d.name) ? ' • 🔋 ' + btBattery(d.name) : ''}</small></div>
+      ${found ? `<button class="btn primary sm" data-pair="${esc(d.id)}" ${btBusy ? 'disabled' : ''}>${btBusy === d.id ? '⏳ يقترن…' : '🔗 اقتران'}</button>`
+        : `<button class="btn ghost sm" data-conn="1" title="ويندوز ما يسمح للبرامج تتصل بالجهاز مباشرة: يفتح لك صفحة البلوتوث تضغط عليه">${d.connected ? '⏏ فصل' : '🔌 اتصال'}</button><button class="btn ghost sm danger" data-unpair="${esc(d.id)}" data-name="${esc(d.name)}" ${btBusy ? 'disabled' : ''}>${btBusy === d.id ? '⏳' : '🗑 احذف'}</button>`}</div>`;
+    btDlg.innerHTML = `<h2>📶 أجهزة البلوتوث</h2>
+      <div class="pc-sec"><h3>المقترنة بجهازك ${btPaired ? `(${btPaired.length})` : ''} <button class="btn ghost sm" id="btRe">↻</button></h3>
+        ${btPaired === null ? '<p class="hint">أجيب الأجهزة…</p>' : btPaired.length ? btPaired.map((d) => row(d)).join('') : '<p class="hint">ما فيه أجهزة مقترنة.</p>'}</div>
+      <div class="pc-sec"><h3>جهاز جديد</h3>
+        <p class="hint">حط الجهاز على وضع الاقتران (اليد: زر المشاركة + PS، أو زر الاقتران في يد إكس بوكس والسماعة)، بعدين دوّر.</p>
+        <div class="pc-row"><button class="btn primary" id="btScan" ${btScanning ? 'disabled' : ''}>${btScanning ? '⏳ أدوّر… (تقريباً ٢٠ ثانية)' : '🔍 دوّر على أجهزة قريبة'}</button>
+          <label class="check"><input type="checkbox" id="btAuto" ${btAuto ? 'checked' : ''}> 🤖 اقتران تلقائي: أي يد أو سماعة أو ماوس يطلع، أقترن فيه لحالي</label></div>
+        ${btFound.length ? btFound.map((d) => row(d, true)).join('') : btScanning ? '' : '<p class="hint">ما فيه أجهزة جديدة للحين.</p>'}</div>
+      <div class="actions"><button class="btn ghost" id="btWin">⚙ إعدادات البلوتوث في ويندوز</button><button class="btn ghost" id="btClose">تم</button></div>`;
+    btDlg.querySelector('#btClose').onclick = () => btDlg.close();
+    btDlg.querySelector('#btWin').onclick = () => pv.btSettings();
+    btDlg.querySelector('#btRe').onclick = () => btLoad();
+    btDlg.querySelector('#btScan').onclick = () => btScan();
+    btDlg.querySelector('#btAuto').onchange = (e) => { btAuto = e.target.checked; if (btAuto) { toast('🤖 الاقتران التلقائي شغّال: حط الجهاز على وضع الاقتران'); btScan(); } else clearTimeout(btAutoT); };
+    btDlg.querySelectorAll('[data-conn]').forEach((b) => b.onclick = () => { pv.btSettings(); toast('فتحت لك بلوتوث ويندوز: اضغط الجهاز واختر اتصال أو فصل'); });
+    btDlg.querySelectorAll('[data-unpair]').forEach((b) => b.onclick = async () => {
+      if (!confirm(`أحذف ${b.dataset.name} من أجهزة البلوتوث؟ عشان يرجع لازم تقترن فيه من جديد.`)) return;
+      btBusy = b.dataset.unpair; drawBt();
+      const r = await pv.btUnpair(b.dataset.unpair); btBusy = '';
+      toast(r.ok ? `🗑 انحذف ${b.dataset.name}` : `ما قدرت أحذفه (${r.status})`); btLoad();
+    });
+    btDlg.querySelectorAll('[data-pair]').forEach((b) => b.onclick = () => btPair(btFound.find((d) => d.id === b.dataset.pair)));
+  }
+  async function btLoad() { const r = await pv.btList(); btPaired = r.ok ? r.devices || [] : []; if (!r.ok) toast(`ما قدرت أقرأ البلوتوث (${r.status})`); drawBt(); }
+  async function btPair(d) {
+    if (!d || btBusy) return;
+    btBusy = d.id; drawBt(); toast(`🔗 أقترن بـ ${d.name}… لو طلع لك طلب من ويندوز وافق عليه`);
+    const r = await pv.btPair(d.id); btBusy = '';
+    toast(r.ok ? `✓ اقترنت بـ ${d.name}` : `✗ ما اقترن ${d.name} (${r.status}). تأكد إنه على وضع الاقتران`);
+    if (r.ok) { btFound = btFound.filter((x) => x.id !== d.id); batterySoon(); }
+    btLoad();
+  }
+  async function btScan() {
+    if (btScanning || !btDlg.open) return;
+    btScanning = true; drawBt();
+    const r = await pv.btScan(10); btScanning = false;
+    btFound = r.ok ? (r.devices || []).filter((d) => !(btPaired || []).some((p) => p.name === d.name)) : [];
+    drawBt();
+    if (btAuto && btDlg.open) {
+      const want = btFound.find((d) => AUTO_RE.test(d.name));
+      if (want) await btPair(want);
+      btAutoT = setTimeout(btScan, 4000); // keeps looking while the window is open
+    }
+  }
+  btDlg.addEventListener('close', () => { clearTimeout(btAutoT); btAuto = false; });
+  window.openBtCenter = () => { if (!pv.btList) return toast('هذي الميزة تشتغل داخل البرنامج'); btPaired = null; btFound = []; btDlg.showModal(); drawBt(); btLoad(); };
+
   // ---------- controller center ----------
   const dlg = document.createElement('dialog');
   dlg.id = 'padCenter';
@@ -190,6 +267,10 @@
         <div id="pcPads"><p class="hint">حرّك اليد أو اضغط أي زر عشان تظهر هنا.</p></div>
         <div class="pc-row"><button class="btn primary" id="pcStandard">✓ اضبطها على الإعدادات العادية</button>
           <span class="hint">A / ✕ للاختيار والدخول، B / ○ للرجوع، والباقي على المعتاد.</span></div>
+      </div>
+      <div class="pc-sec">
+        <h3>الأيادي والأجهزة اللي يعرفها البرنامج</h3>
+        <div id="pcGal">${padGallery(((g) => (g ? padType(g.id) : ''))([...(navigator.getGamepads?.() || [])].filter(Boolean)[0]))}</div>
       </div>
       <div class="pc-sec">
         <h3>يد بلايستيشن (DualShock 4 / DualSense)</h3>
@@ -209,7 +290,8 @@
         <p class="hint">يخلي يد البلايستيشن تشتغل في كل الألعاب كأنها يد إكس بوكس. أول تشغيل يطلب منك يثبّت تعريف ViGEmBus و.NET، وهذي تحتاج موافقتك.</p>
         ${ds4 ? `<button class="btn primary" id="pcDs4">تشغيل DS4Windows</button>` : '<p class="hint">يتجهز… افتح البرنامج من جديد بعد شوي.</p>'}
       </div>
-      <div class="actions"><button class="btn ghost" id="pcClose">تم</button><button class="btn ghost" id="pcSettings">⚙ تخصيص الأزرار</button></div>`;
+      <div class="actions"><button class="btn ghost" id="pcClose">تم</button><button class="btn ghost" id="pcBt">📶 أجهزة البلوتوث</button><button class="btn ghost" id="pcSettings">⚙ تخصيص الأزرار</button></div>`;
+    dlg.querySelector('#pcBt').onclick = () => { dlg.close(); window.openBtCenter(); };
     dlg.querySelector('#pcClose').onclick = () => dlg.close();
     dlg.querySelector('#pcStandard').onclick = async () => {
       data.controls = { ...(data.controls || {}), pad: { ...DEFAULTS.pad } }; controls(); save();
@@ -218,49 +300,110 @@
     };
     dlg.querySelector('#pcSettings').onclick = () => { dlg.close(); openSettings('controls'); };
     dlg.querySelector('#pcConnect')?.addEventListener('click', connectPad);
-    dlg.querySelector('#pcDs4')?.addEventListener('click', () => pv.launch(ds4));
+    dlg.querySelector('#pcDs4')?.addEventListener('click', () => {
+      pv.launch(ds4); toast('▶ فتحت DS4Windows… لو ما بدأ لحاله اضغط Start فيه');
+      let done = false; const ok = () => { done = true; toast('✓ DS4Windows شغّال: يدك صارت تشتغل في كل الألعاب'); };
+      window.addEventListener('sb-pad', ok, { once: true });
+      setTimeout(async () => { window.removeEventListener('sb-pad', ok); if (done) return; ds4On = !!(await pv.ds4On?.().catch(() => false)); toast(ds4On ? '✓ DS4Windows شغّال. لو اليد ما تتحرك: شغّلها (زر PS) أو اضغط Start فيه' : '✗ DS4Windows ما اشتغل، جرّب تفتحه مرة ثانية'); }, 15000);
+    });
     dlg.querySelector('#pcRumble')?.addEventListener('click', async () => { await output({ rumble: [200, 120] }); setTimeout(() => output(), 500); });
     dlg.querySelector('#pcAuto')?.addEventListener('change', (e) => { data.pad.autoColor = e.target.checked; save(); dlg.querySelector('#pcColor').disabled = e.target.checked; syncLight(); });
     dlg.querySelector('#pcColor')?.addEventListener('input', (e) => { data.pad.color = e.target.value; save(); output(); });
   }
-  // A drawn controller that lights up as you press: buttons glow, sticks move, triggers fill
-  const PAD_SVG = `
-    <svg class="pad-svg" viewBox="0 0 520 330">
-      <path class="pad-body" d="M150 70 Q120 70 98 92 Q40 150 28 250 Q22 312 70 318 Q110 322 140 270 L170 226 Q190 206 220 206 L300 206 Q330 206 350 226 L380 270 Q410 322 450 318 Q498 312 492 250 Q480 150 422 92 Q400 70 370 70 Z"/>
-      <rect id="pb6" class="pad-trig" x="96" y="22" width="80" height="26" rx="10"/><rect id="pb6f" class="pad-trig-fill" x="96" y="22" width="0" height="26" rx="10"/>
-      <rect id="pb7" class="pad-trig" x="344" y="22" width="80" height="26" rx="10"/><rect id="pb7f" class="pad-trig-fill" x="344" y="22" width="0" height="26" rx="10"/>
-      <rect id="pb4" class="pad-btn" x="104" y="54" width="86" height="18" rx="9"/><rect id="pb5" class="pad-btn" x="330" y="54" width="86" height="18" rx="9"/>
-      <g class="pad-stick-ring"><circle cx="150" cy="140" r="34"/><circle cx="318" cy="214" r="34"/></g>
-      <circle id="ps0" class="pad-stick" cx="150" cy="140" r="22"/><circle id="ps1" class="pad-stick" cx="318" cy="214" r="22"/>
-      <g id="pdpad"><rect id="pb12" class="pad-btn" x="190" y="172" width="22" height="26" rx="4"/><rect id="pb13" class="pad-btn" x="190" y="222" width="22" height="26" rx="4"/>
-        <rect id="pb14" class="pad-btn" x="162" y="198" width="28" height="24" rx="4"/><rect id="pb15" class="pad-btn" x="212" y="198" width="28" height="24" rx="4"/></g>
-      <circle id="pb3" class="pad-btn face" cx="400" cy="108" r="17"/><text x="400" y="114" class="pad-lbl">Y</text>
-      <circle id="pb2" class="pad-btn face" cx="368" cy="140" r="17"/><text x="368" y="146" class="pad-lbl">X</text>
-      <circle id="pb1" class="pad-btn face" cx="432" cy="140" r="17"/><text x="432" y="146" class="pad-lbl">B</text>
-      <circle id="pb0" class="pad-btn face" cx="400" cy="172" r="17"/><text x="400" y="178" class="pad-lbl">A</text>
-      <rect id="pb8" class="pad-btn" x="222" y="124" width="26" height="14" rx="7"/><rect id="pb9" class="pad-btn" x="272" y="124" width="26" height="14" rx="7"/>
-      <circle id="pb16" class="pad-btn" cx="260" cy="92" r="14"/>
-    </svg>
-    <div class="pad-name"></div><div class="pad-last">اضغط أي زر…</div>`;
+  // A drawn controller that lights up as you press, in the layout of the one you hold:
+  // Xbox, PlayStation, Switch Pro, two Joy-Cons, one Joy-Con held sideways, or any other pad
+  const padType = (id) => {
+    const t = String(id || '');
+    if (/057e/i.test(t) || /joy-?con|pro controller|nintendo|switch/i.test(t)) {
+      if (/joy-?con \(l\/r\)|200e/i.test(t)) return 'ns2';
+      if (/joy-?con \(l\)|2006/i.test(t)) return 'nsl';
+      if (/joy-?con \(r\)|2007/i.test(t)) return 'nsr';
+      return 'nspro';
+    }
+    if (isPs(t)) return 'ps';
+    if (/xbox|xinput|045e/i.test(t)) return 'xb';
+    return 'gen';
+  };
+  const PAD_TYPES = {
+    xb: { name: 'يد إكس بوكس', sub: 'Xbox Series / One / 360 — سلك أو بلوتوث أو دونقل', works: 'الأزرار • الشحن من ويندوز • الاهتزاز' },
+    ps: { name: 'يد بلايستيشن', sub: 'DualShock 4 / DualSense / DualSense Edge', works: 'الأزرار • الشحن • لون الضوء • الاهتزاز • DS4Windows للألعاب' },
+    nspro: { name: 'يد سويتش برو', sub: 'Nintendo Switch Pro Controller', works: 'الأزرار • تنقرى بالبلوتوث أو السلك' },
+    ns2: { name: 'جوي كون (ثنتين مع بعض)', sub: 'Joy-Con L + R كيد وحدة', works: 'الأزرار • تحتاج BetterJoy أو Steam عشان تصير يد وحدة' },
+    nsl: { name: 'جوي كون يسار (بالعرض)', sub: 'Joy-Con (L) لحالها', works: 'الأزرار • مناسبة للعب ثنين' },
+    nsr: { name: 'جوي كون يمين (بالعرض)', sub: 'Joy-Con (R) لحالها', works: 'الأزرار • مناسبة للعب ثنين' },
+    gen: { name: 'أي يد ثانية', sub: '8BitDo، Logitech F310، يد عامة…', works: 'الأزرار (تقدر تعيّنها من تخصيص الأزرار)' },
+  };
+  const padSvg = (type) => {
+    const stick = (n, x, y, r = 22) => `<circle class="pad-ring" cx="${x}" cy="${y}" r="${r + 12}"/><circle id="ps${n}" class="pad-stick" data-x="${x}" data-y="${y}" cx="${x}" cy="${y}" r="${r}"/>`;
+    const dpad = (x, y) => `<g id="pdpad"><rect id="pb12" class="pad-btn" x="${x - 11}" y="${y - 38}" width="22" height="28" rx="4"/><rect id="pb13" class="pad-btn" x="${x - 11}" y="${y + 10}" width="22" height="28" rx="4"/>
+      <rect id="pb14" class="pad-btn" x="${x - 38}" y="${y - 11}" width="28" height="22" rx="4"/><rect id="pb15" class="pad-btn" x="${x + 10}" y="${y - 11}" width="28" height="22" rx="4"/></g>`;
+    const arrows = (x, y) => [[12, 0, -26], [14, -26, 0], [15, 26, 0], [13, 0, 26]].map(([i, dx, dy]) => `<circle id="pb${i}" class="pad-btn" cx="${x + dx}" cy="${y + dy}" r="12"/>`).join(''); // Joy-Con: four round buttons
+    // positions: top, left, right, bottom (the browser numbers them 3, 2, 1, 0 on every pad)
+    const face = (x, y, L, r = 16, g = 30) => [[3, 0, -g], [2, -g, 0], [1, g, 0], [0, 0, g]].map(([i, dx, dy], k) =>
+      `<circle id="pb${i}" class="pad-btn face f${i}" cx="${x + dx}" cy="${y + dy}" r="${r}"/><text x="${x + dx}" y="${y + dy + 6}" class="pad-lbl">${L[k]}</text>`).join('');
+    const top = (l1 = 'LB', l2 = 'LT', r1 = 'RB', r2 = 'RT') => `<rect id="pb6" class="pad-trig" x="96" y="20" width="80" height="26" rx="10"/><rect id="pb6f" class="pad-trig-fill" x="96" y="20" width="0" height="26" rx="10"/>
+      <rect id="pb7" class="pad-trig" x="344" y="20" width="80" height="26" rx="10"/><rect id="pb7f" class="pad-trig-fill" x="344" y="20" width="0" height="26" rx="10"/>
+      <rect id="pb4" class="pad-btn" x="100" y="52" width="90" height="16" rx="8"/><rect id="pb5" class="pad-btn" x="330" y="52" width="90" height="16" rx="8"/>
+      <text x="136" y="38" class="pad-sm">${l2}</text><text x="384" y="38" class="pad-sm">${r2}</text>`;
+    const XB_BODY = 'M120 70 C90 70 70 85 58 110 C40 150 22 225 24 268 C26 300 46 318 74 316 C100 314 116 290 132 262 C146 238 162 226 190 226 L330 226 C358 226 374 238 388 262 C404 290 420 314 446 316 C474 318 494 300 496 268 C498 225 480 150 462 110 C450 85 430 70 400 70 Z';
+    const open = (c) => `<svg class="pad-svg ${c}" data-type="${c}" viewBox="0 0 520 330">`;
+    switch (type) {
+      case 'ps': return `${open('ps')}${top('L1', 'L2', 'R1', 'R2')}
+        <path class="pad-body" d="M130 74 L390 74 C430 74 455 90 468 120 C488 170 500 240 498 280 C496 312 474 326 450 320 C428 314 416 294 402 268 L372 228 L148 228 L118 268 C104 294 92 314 70 320 C46 326 24 312 22 280 C20 240 32 170 52 120 C65 90 90 74 130 74 Z"/>
+        <rect id="pb17" class="pad-btn" x="205" y="84" width="110" height="60" rx="10"/><rect class="pad-light" x="215" y="78" width="90" height="5" rx="2"/>
+        <rect id="pb8" class="pad-btn" x="176" y="86" width="12" height="22" rx="5"/><rect id="pb9" class="pad-btn" x="332" y="86" width="12" height="22" rx="5"/>
+        ${dpad(132, 140)}${face(388, 140, ['△', '□', '○', '✕'])}${stick(0, 205, 196)}${stick(1, 315, 196)}
+        <circle id="pb16" class="pad-btn" cx="260" cy="170" r="12"/></svg>`;
+      case 'nspro': return `${open('nspro')}${top('L', 'ZL', 'R', 'ZR')}
+        <path class="pad-body" d="${XB_BODY}"/>
+        ${stick(0, 140, 132)}${dpad(198, 196)}${stick(1, 322, 196)}${face(392, 132, ['X', 'Y', 'A', 'B'])}
+        <rect id="pb8" class="pad-btn" x="222" y="100" width="20" height="8" rx="3"/><rect id="pb9" class="pad-btn" x="278" y="96" width="8" height="20" rx="3"/><rect class="pad-btn" x="272" y="102" width="20" height="8" rx="3" pointer-events="none"/>
+        <circle id="pb16" class="pad-btn" cx="286" cy="140" r="11"/><rect id="pb17" class="pad-btn" x="226" y="132" width="16" height="16" rx="3"/></svg>`;
+      case 'ns2': return `${open('ns2')}${top('L', 'ZL', 'R', 'ZR')}
+        <path class="pad-body joy-l" d="M180 70 L240 70 L240 300 L180 300 C130 300 100 270 100 230 L100 140 C100 100 130 70 180 70 Z"/>
+        <path class="pad-body joy-r" d="M280 70 L340 70 C390 70 420 100 420 140 L420 230 C420 270 390 300 340 300 L280 300 Z"/>
+        ${stick(0, 170, 125, 20)}${arrows(170, 215)}${face(350, 125, ['X', 'Y', 'A', 'B'], 13, 25)}${stick(1, 350, 215, 20)}
+        <rect id="pb8" class="pad-btn" x="214" y="88" width="18" height="7" rx="3"/><rect id="pb9" class="pad-btn" x="300" y="84" width="7" height="18" rx="3"/>
+        <rect id="pb17" class="pad-btn" x="212" y="262" width="14" height="14" rx="3"/><circle id="pb16" class="pad-btn" cx="300" cy="268" r="10"/></svg>`;
+      case 'nsl': case 'nsr': return `${open(type)}
+        <rect class="pad-body ${type === 'nsl' ? 'joy-l' : 'joy-r'}" x="110" y="110" width="300" height="130" rx="62"/>
+        <rect id="pb4" class="pad-btn" x="170" y="102" width="60" height="10" rx="4"/><rect id="pb5" class="pad-btn" x="290" y="102" width="60" height="10" rx="4"/>
+        <text x="200" y="96" class="pad-sm">SL</text><text x="320" y="96" class="pad-sm">SR</text>
+        ${stick(0, 190, 175, 20)}${face(330, 175, ['', '', '', ''], 12, 24)}
+        <rect id="pb9" class="pad-btn" x="128" y="168" width="8" height="16" rx="3"/><circle id="pb16" class="pad-btn" cx="390" cy="175" r="9"/></svg>`;
+      default: { const gen = type === 'gen'; return `${open(gen ? 'gen' : 'xb')}${top()}
+        <path class="pad-body" d="${XB_BODY}"/>
+        ${stick(0, 140, 132)}${dpad(198, 196)}${stick(1, 322, 196)}${face(392, 132, gen ? ['4', '3', '2', '1'] : ['Y', 'X', 'B', 'A'])}
+        <rect id="pb8" class="pad-btn" x="222" y="124" width="24" height="14" rx="7"/><rect id="pb9" class="pad-btn" x="274" y="124" width="24" height="14" rx="7"/>
+        <circle id="pb16" class="pad-btn guide" cx="260" cy="92" r="15"/></svg>`; }
+    }
+  };
+  // every kind of controller the app knows, drawn, with what works on each
+  const padGallery = (cur) => `<div class="pad-gal">${Object.entries(PAD_TYPES).map(([k, t]) => `
+    <div class="pg-card ${k === cur ? 'on' : ''}">${padSvg(k).replace(/ id="[^"]*"/g, '')}<b>${t.name}${k === cur ? ' <span class="pc-tag">متصلة ✓</span>' : ''}</b><small dir="auto">${t.sub}</small><small class="pg-works" dir="auto">${t.works}</small></div>`).join('')}
+    <div class="pg-card"><div class="pg-ico">🎧</div><b>سماعات وماوسات</b><small>Logitech (PRO X 2، G435…)، وأي سماعة بلوتوث</small><small class="pg-works">الشحن فوق • تنبيه لما يقرب يخلص</small></div>
+  </div>`;
   let lastPressed = '';
   function livePads() {
     const box = document.getElementById('pcPads');
     if (!box || !dlg.open) return;
     const p = [...(navigator.getGamepads?.() || [])].filter(Boolean)[0];
     if (!p) { if (!box.querySelector('.hint')) box.innerHTML = '<p class="hint">حرّك اليد أو اضغط أي زر عشان تظهر هنا.</p>'; return; }
-    if (!box.querySelector('.pad-svg')) box.innerHTML = PAD_SVG;
-    const ps = /054c|playstation|dualsense|dualshock|wireless controller/i.test(p.id);
-    box.classList.toggle('ps', ps);
-    const lbl = box.querySelectorAll('.pad-lbl');
-    if (lbl.length === 4) { const L = ps ? ['△', '□', '○', '✕'] : ['Y', 'X', 'B', 'A']; lbl.forEach((t, i) => { t.textContent = L[i]; }); }
+    const type = padType(p.id), ps = type === 'ps';
+    if (box.querySelector('.pad-svg')?.dataset.type !== (type === 'gen' ? 'gen' : type)) {
+      box.innerHTML = padSvg(type) + `<div class="pad-name"></div><div class="pad-kind">${PAD_TYPES[type].name}</div><div class="pad-last">اضغط أي زر…</div>`;
+      const g = document.getElementById('pcGal'); if (g) g.innerHTML = padGallery(type);
+    }
+    box.classList.toggle('ps', ps); box.classList.toggle('ns', type.startsWith('ns'));
     box.querySelector('.pad-name').textContent = p.id.replace(/\(.*?\)/g, '').trim() || 'يد تحكم';
     p.buttons.forEach((b, i) => {
       const el = box.querySelector('#pb' + i); if (el) el.classList.toggle('on', b.pressed || b.value > 0.5);
       if (b.pressed && lastPressed !== i) { lastPressed = i; box.querySelector('.pad-last').textContent = `ضغطت: ${PAD_NAMES[i] || 'زر ' + i}${controls().pad ? (Object.entries(controls().pad).find(([, v]) => v === i) ? ` ← ${ACTIONS[Object.entries(controls().pad).find(([, v]) => v === i)[0]]}` : '') : ''}`; }
     });
     [6, 7].forEach((i) => { const f = box.querySelector(`#pb${i}f`); if (f) f.setAttribute('width', String(80 * (p.buttons[i]?.value || 0))); });
-    [[0, 150, 140], [1, 318, 214]].forEach(([n, cx, cy]) => {
+    [0, 1].forEach((n) => {
       const s2 = box.querySelector('#ps' + n); if (!s2) return;
+      const cx = +s2.dataset.x, cy = +s2.dataset.y;
       s2.setAttribute('cx', String(cx + (p.axes[n * 2] || 0) * 14)); s2.setAttribute('cy', String(cy + (p.axes[n * 2 + 1] || 0) * 14));
       s2.classList.toggle('on', !!p.buttons[10 + n]?.pressed || Math.hypot(p.axes[n * 2] || 0, p.axes[n * 2 + 1] || 0) > 0.3);
     });
@@ -312,8 +455,17 @@
       if (!data.settings.batteryBack) { data.settings.batteryBack = 1; if (data.settings.plugins?.battery === false) delete data.settings.plugins.battery; save(); }
       pv.log('battery: init');
       refreshBattery(true).then(batteryLoop);
-      window.addEventListener('gamepadconnected', () => { drawChips(); batterySoon(); });
-      window.addEventListener('gamepaddisconnected', () => { drawChips(); batterySoon(); });
+      // say so when a controller connects or drops, and what kind it is (also a PlayStation pad going through DS4Windows)
+      const padNote = (msg) => { toast(msg); pv.log('controller: ' + msg); if (!document.hasFocus()) pv.overlayNote?.('🎮', msg, ''); };
+      const padLabel = (id) => { const t = padType(id); return t === 'ps' && !PS_RE.test(id) ? 'يد بلايستيشن (عن طريق DS4Windows)' : PAD_TYPES[t].name; };
+      const seenPads = new Set();
+      window.addEventListener('gamepadconnected', async (e) => {
+        ds4On = !!(await pv.ds4On?.().catch(() => false));
+        if (!seenPads.has(e.gamepad.index)) { seenPads.add(e.gamepad.index); padNote(`🎮 ${padLabel(e.gamepad.id)} اتصلت ✓`); }
+        window.dispatchEvent(new Event('sb-pad'));
+        drawChips(); batterySoon();
+      });
+      window.addEventListener('gamepaddisconnected', (e) => { seenPads.delete(e.gamepad.index); padNote(`🎮 ${padLabel(e.gamepad.id)} انفصلت`); drawChips(); batterySoon(); });
       navigator.mediaDevices?.addEventListener?.('devicechange', batterySoon); // a headset switched on shows up as a sound device
       navigator.usb?.addEventListener?.('connect', batterySoon);
       navigator.hid?.getDevices().then((ds) => { const d = ds.find((x) => x.vendorId === 0x054c); if (d) attach(d); }).catch(() => {});
@@ -322,7 +474,7 @@
     },
     syncLight,
     setWireless(list) { wireless = list || []; drawChips(); },
-    refresh: (force) => refreshBattery(force), redraw: () => drawChips(), list: () => btList,
+    refresh: (force) => refreshBattery(force), redraw: () => drawChips(), list: () => btList, chips: () => (batteryOn() ? lastAll : []),
     PAD_NAMES, ACTIONS,
   };
   // safety net: if the start-up didn't ask for the batteries (it happened), ask 10 s after the window opens

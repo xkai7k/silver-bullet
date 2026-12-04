@@ -1101,6 +1101,19 @@ function unpackTools() {
     execFile('tar', ['-xf', path.join(dir, zip), '-C', dir], { windowsHide: true }, (err) => log('ds4windows unpack', err ? 'failed: ' + err.message : 'ok'));
   } catch {}
 }
+// Bluetooth devices (Windows' own API through ps\bt.ps1): list paired ones, find new ones nearby, pair, remove
+const btRun = (args, ms = 60000) => new Promise((r) => {
+  const child = execFile('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'ps', 'bt.ps1'), ...args], { windowsHide: true, timeout: ms, killSignal: 'SIGKILL', maxBuffer: 4e6 }, (err, out) => {
+    try { r(JSON.parse(String(out || '').trim().split('\n').pop())); } catch { r({ ok: false, status: err?.killed ? 'Timeout' : 'Error', error: err?.message || '' }); }
+  });
+  lowPri(child);
+});
+ipcMain.handle('bt:list', async () => { const r = await btRun(['list'], 40000); log(`bt list: ${r.ok ? (r.devices || []).length + ' devices' : r.status + ' ' + (r.error || '')} ${r.t || ''}`); return r; });
+ipcMain.handle('bt:scan', async (_e, secs = 10) => { const r = await btRun(['scan', '-secs', String(Math.min(30, Math.max(4, secs | 0)))], 70000); log(`bt scan: ${r.ok ? (r.devices || []).length + ' found' : r.status + ' ' + (r.error || '')} ${r.t || ''}`); return r; });
+ipcMain.handle('bt:pair', async (_e, id) => { const r = await btRun(['pair', '-id', String(id)], 90000); log(`bt pair: ${r.status} ${r.error || ''}`); return r; });
+ipcMain.handle('bt:unpair', async (_e, id) => { const r = await btRun(['unpair', '-id', String(id)], 40000); log(`bt unpair: ${r.status} ${r.error || ''}`); return r; });
+ipcMain.handle('bt:settings', () => shell.openExternal('ms-settings:bluetooth'));
+ipcMain.handle('pad:ds4on', () => new Promise((r) => execFile('tasklist', ['/FI', 'IMAGENAME eq DS4Windows.exe', '/NH'], { windowsHide: true }, (_e, out) => r(/ds4windows\.exe/i.test(out || ''))))); // a PlayStation pad shown to games as an Xbox one
 ipcMain.handle('tools:ds4', () => {
   const exe = path.join(SRC_DIR, 'Tools', 'DS4Windows', 'DS4Windows.exe');
   return fs.existsSync(exe) ? exe : null;

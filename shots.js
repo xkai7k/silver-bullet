@@ -71,7 +71,7 @@
       ? `<video src="${fileUrl(s.f)}" controls autoplay></video>`
       : `<img src="${fileUrl(s.f)}" alt="">`;
     v.querySelector('.v-count').textContent = `${idx + 1} / ${list.length}`;
-    v.querySelector('.v-src').textContent = `${s.src} • ${new Date(s.t).toLocaleDateString('ar-SA-u-ca-gregory', { day: 'numeric', month: 'short', year: 'numeric' })}`;
+    v.querySelector('.v-src').textContent = `${s.src} • ${new Date(s.t).toLocaleDateString(LOC('ar-SA-u-ca-gregory'), { day: 'numeric', month: 'short', year: 'numeric' })}`;
   }
   function open(items, start = 0, name = '') {
     list = items; idx = start; title = name;
@@ -165,7 +165,7 @@
       const order = (l) => pick(l).slice().sort((a, b) => sort === 'old' ? a.t - b.t : sort === 'big' ? (b.s || 0) - (a.s || 0) : b.t - a.t);
       // kept left-to-right inside Arabic text, or "20.73 GB" shows up as "GB 20.73"
       const size = (b) => !b ? '' : '\u2066' + (b >= 1e9 ? (b / 1e9).toFixed(2) + ' GB' : b >= 1e6 ? (b / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1e3)) + ' KB') + '\u2069';
-      const when = (t) => new Date(t).toLocaleDateString('ar-SA-u-ca-gregory-nu-latn', { day: 'numeric', month: 'short', year: 'numeric' });
+      const when = (t) => new Date(t).toLocaleDateString(LOC('ar-SA-u-ca-gregory-nu-latn'), { day: 'numeric', month: 'short', year: 'numeric' });
       // groups: [{ name, files }]
       let groups;
       if (tab === 'all') {

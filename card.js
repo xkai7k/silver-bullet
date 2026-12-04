@@ -95,7 +95,7 @@
     ctx.textAlign = 'right'; ctx.font = `700 28px ${font}`; ctx.fillStyle = 'rgba(255,255,255,.85)';
     ctx.fillText('تقييمي على Silver Bullet', W - 90, H - 58);
     ctx.textAlign = 'left'; ctx.font = `500 26px ${font}`; ctx.fillStyle = 'rgba(255,255,255,.5)';
-    ctx.fillText(new Date().toLocaleDateString('ar-SA-u-ca-gregory-nu-latn', { day: 'numeric', month: 'long', year: 'numeric' }), 90, H - 58);
+    ctx.fillText(new Date().toLocaleDateString(LOC('ar-SA-u-ca-gregory-nu-latn'), { day: 'numeric', month: 'long', year: 'numeric' }), 90, H - 58);
     return c.toDataURL('image/png');
   }
 
