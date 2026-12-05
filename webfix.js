@@ -76,6 +76,31 @@
     }
     return null;
   };
+  // ---- auto-play after the app moves to the next episode: scroll to the player and start it ----
+  // The app calls this (with a real user-gesture) right after it loads the next episode, so the video
+  // starts on its own instead of making you scroll down and press play. Retries a few times while the
+  // page/player finishes loading. Only plays what's already on the page; never changes servers.
+  window.__sbAutoplay = () => {
+    let tries = 0;
+    const go = () => {
+      tries++;
+      try {
+        const v = document.querySelector('video');
+        const frame = document.querySelector('iframe[allowfullscreen],iframe[src*="embed"],iframe[src*="player"]');
+        const target = v || frame || document.querySelector('#player,.player,[class*="player"],[class*="watch"]');
+        if (target && target.scrollIntoView) target.scrollIntoView({ block: 'center' });
+        if (v) { try { v.play(); } catch (e) {} }
+        if (!v || v.paused) {
+          const mid = window.innerWidth / 2;
+          const btn = [].slice.call(document.querySelectorAll('.vjs-big-play-button,.jw-icon-display,.plyr__control--overlaid,.play,[class*="play"],[id*="play"]'))
+            .filter((b) => { const r = b.getBoundingClientRect(); return r.width >= 24 && r.height >= 24 && b.offsetParent && r.left <= mid && r.right >= mid && r.top < window.innerHeight && r.bottom > 0; })[0];
+          if (btn) btn.click();
+        }
+      } catch (e) {}
+      if (tries < 6) setTimeout(go, 1200);
+    };
+    go();
+  };
   // ---- ✓ on the episodes you already finished (the app hands the list in window.__sbWatched) ----
   const key = (u) => String(u || '').split('#')[0].split('?')[0].replace(/\/+$/, '');
   css.textContent += 'a.sbSeen{opacity:.6}a.sbSeen::after{content:" ✓";color:#4ade80;font-weight:700}';
@@ -102,4 +127,45 @@
     e.preventDefault(); e.stopPropagation();
     location.href = href;
   }, true);
+
+  // ---- remember the video server you settle on, and reopen it next time ----
+  // These sites list several servers; some carry a cut copy, some the full one. The app can't tell which is
+  // which (that's inside the video) — but it remembers the server you actually stay and watch on, and clicks
+  // it again on the next episode, so you don't land back on the cut one. If it can't find it, it does nothing.
+  (() => {
+    const site = location.hostname.replace(/^www\./, '');
+    const KEY = 'sbSrv:' + site;
+    // the host of the main video embed on the page right now (biggest cross-site, non-ad iframe)
+    const playerHost = () => {
+      let best = null, area = 0;
+      for (const f of document.querySelectorAll('iframe[src]')) {
+        let h = ''; try { h = new URL(f.src).hostname.replace(/^www\./, ''); } catch { continue; }
+        if (!h || h === site || h.endsWith('.' + site) || AD.test(h)) continue;
+        const r = f.getBoundingClientRect(); const a = r.width * r.height;
+        if (a > area) { area = a; best = h; }
+      }
+      return best;
+    };
+    // record: the server that stays the player for ~25 s (you stuck with it → it's the copy you wanted)
+    let steadyHost = null, steadySince = 0;
+    setInterval(() => {
+      const h = playerHost();
+      if (!h) { steadyHost = null; return; }
+      if (h !== steadyHost) { steadyHost = h; steadySince = Date.now(); return; }
+      if (Date.now() - steadySince > 25000) { try { if (localStorage.getItem(KEY) !== h) localStorage.setItem(KEY, h); } catch {} }
+    }, 4000);
+    // reopen: once per page, if a server is saved and isn't the one playing, click the button that loads it
+    let done = false;
+    const reopen = () => {
+      if (done) return;
+      let want = ''; try { want = localStorage.getItem(KEY) || ''; } catch {}
+      if (!want || playerHost() === want) { if (want) done = true; return; }
+      const base = want.split('.').slice(-2).join('.');
+      for (const el of document.querySelectorAll('[data-src],[data-watch],[data-embed],[data-link],[data-url],[onclick]')) {
+        const hay = ['data-src', 'data-watch', 'data-embed', 'data-link', 'data-url', 'onclick'].map((k) => el.getAttribute(k) || '').join(' ');
+        if (hay.includes(base)) { const r = el.getBoundingClientRect(); if (r.width >= 8 && r.height >= 8 && el.offsetParent) { done = true; try { el.click(); } catch (e) {} return; } }
+      }
+    };
+    setTimeout(reopen, 3000); setTimeout(reopen, 6000);
+  })();
 })();

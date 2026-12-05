@@ -91,6 +91,7 @@ contextBridge.exposeInMainWorld('api', {
   remoteNewKey: () => ipcRenderer.invoke('remote:newkey'),
   remoteNet: (on) => ipcRenderer.invoke('remote:net', on),
   remoteNtfy: (on) => ipcRenderer.invoke('remote:ntfy', on),
+  remoteYtKey: (k) => ipcRenderer.invoke('remote:ytkey', k),
   remotePin: (pin) => ipcRenderer.invoke('remote:pin', pin),
   deckGet: () => ipcRenderer.invoke('deck:get'),
   deckSet: (d) => ipcRenderer.invoke('deck:set', d),

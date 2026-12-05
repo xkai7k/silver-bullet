@@ -161,7 +161,9 @@
   // ---------- Actions shared by keyboard and controller ----------
   const typing = () => /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '');
   const anyDialog = () => document.querySelector('dialog[open]');
-  function act(a) {
+  function act(a, src) {
+    // the controller center and the bluetooth window show the live pad on a diagram, so the pad must NOT navigate or close them — only touch/keyboard does
+    if (src === 'pad' && document.querySelector('#padCenter[open], #btCenter[open]')) return;
     if (window.Series?.isOpen()) { if (a === 'back') Series.close(); return; }
     if (document.body.classList.contains('afk')) return; // first touch just wakes the screen
     if (window.Shots?.isOpen()) return Shots.navigate(a);
@@ -274,8 +276,8 @@
         if (pressed[a]) {
           const h = held[a];
           const repeatable = ['left', 'right', 'up', 'down'].includes(a);
-          if (!h) { held[a] = { t: now, last: now }; act(a); }
-          else if (repeatable && now - h.t > 420 && now - h.last > 130) { h.last = now; act(a); }
+          if (!h) { held[a] = { t: now, last: now }; act(a, 'pad'); }
+          else if (repeatable && now - h.t > 420 && now - h.last > 130) { h.last = now; act(a, 'pad'); }
         } else delete held[a];
       }
     }

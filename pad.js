@@ -45,7 +45,11 @@
   const batteryOn = () => (typeof data === 'undefined' || (data.settings?.plugins || {}).battery !== false);
   function drawChips() {
     if (!batteryOn()) { chips.innerHTML = ''; return; }
-    const all = [...btList.map((d) => ({ name: d.name, pct: d.battery, approx: d.approx, wired: d.wired, charging: d.charging, kind: d.kind })), ...(padBattery && !btList.some((d) => /dualsense|dualshock|playstation|wireless controller/i.test(d.name)) ? [padBattery] : [])];
+    // Some devices report a fake/stale battery Windows can't refresh: Xbox 360 pads (the receiver gives a fixed
+    // "full"), and Bluetooth "Hands-Free" headset profiles (Windows keeps the number from when they paired). Show
+    // those as just "connected" (the icon) instead of a misleading number, so the reading is honest, not wrong.
+    const fakePct = (n) => /xbox 360|360 controller for windows/i.test(n) || /hands-?free/i.test(n);
+    const all = [...btList.map((d) => ({ name: d.name, pct: fakePct(d.name) ? null : d.battery, approx: d.approx, wired: d.wired, charging: d.charging, kind: d.kind })), ...(padBattery && !btList.some((d) => /dualsense|dualshock|playstation|wireless controller/i.test(d.name)) ? [padBattery] : [])];
     // wireless things that don't tell their battery still show up (just the icon; hover for the name)
     const flat = (x) => String(x).toLowerCase().replace(/[^a-z0-9]/g, '');
     const pads = [...(navigator.getGamepads?.() || [])].filter(Boolean).map((g) => ({ name: g.id.replace(/\s*\(.*$/, ''), kind: 'pad' }));

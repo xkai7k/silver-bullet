@@ -185,6 +185,18 @@ ipcMain.handle('data:save', (_e, data) => {
 // ---------- Launching (with play-time tracking for .exe files) ----------
 const runningGames = new Map(); // pid -> the game's .exe (so the phone can close a stuck one)
 let gamesRunning = 0; // games started from here that are still open (the app stays quiet meanwhile)
+// Accurate play time: most games open through a launcher (Steam/Epic/EA), so the .exe we start quits after a few
+// seconds while the real game keeps running. So when the pause-helper is watching, we time the whole session
+// (launch → the helper says the real game closed) and attribute it to the game you launched, instead of the
+// launcher's few seconds. Without a helper we fall back to the launched .exe's own lifetime.
+let lastGameLaunch = null, playSession = null;
+function endPlaySession() {
+  if (!playSession) return;
+  const secs = Math.round((Date.now() - playSession.start) / 1000);
+  const itemId = playSession.itemId;
+  playSession = null;
+  if (secs > 20) { try { mainWin?.webContents.send('playtime', itemId, secs); } catch {} }
+}
 function trackSpawn(e, exe, args, itemId, isGame = true) {
   const started = Date.now();
   if (isGame) gamesRunning++;
@@ -212,7 +224,9 @@ function trackSpawn(e, exe, args, itemId, isGame = true) {
       const ps = "Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=(Get-Date).AddMinutes(-3)} -MaxEvents 6 -ErrorAction SilentlyContinue | Where-Object { $_.ProviderName -match '.NET Runtime|Application Error' } | Select-Object -First 2 | ForEach-Object { $_.Message }";
       execFile('powershell', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true, timeout: 20000 }, (_err, out) => log('crash reason:', String(out || 'none').replace(/\s+\n/g, '\n').slice(0, 2500)));
     }
-    if (!e.sender?.isDestroyed?.()) e.sender.send('playtime', itemId, secs);
+    // with a helper watching, the real session time is sent when the game actually closes (endPlaySession),
+    // so don't also count this launcher's short lifetime; without a helper, this is the best measure we have
+    if (!(isGame && sbw) && !e.sender?.isDestroyed?.()) e.sender.send('playtime', itemId, secs);
   });
   child.unref();
 }
@@ -280,6 +294,7 @@ function readLnk(p) {
 }
 ipcMain.handle('launch', async (e, target, itemId, args, isGame) => {
   isGame = isGame === true;
+  if (isGame && itemId) lastGameLaunch = { itemId, at: Date.now() }; // so the helper can credit the session to this game
   try {
     if (typeof target === 'string' && /^[a-z]:[\\/]/i.test(target)) target = retroUnhide(target);
     if (typeof target === 'string') retroUnhideGame(target);
@@ -2341,12 +2356,13 @@ async function startWatcher() {
       // or a game we started is in front
       const game = !!fg && !ours && !NOT_GAME.test(fg) && (m.fs === 3 || m.fs === 2 || gamesRunning > 0 || restState.pendingUntil > Date.now());
       if (restState.game) {
-        if (game && !restState.exe) { restState.exe = fg; restState.pendingUntil = 0; watchGame(fg); log('pause: watching', fg); }
-        if (restState.exe && m.alive === 0) setRest(false, restState.exe + ' closed');
+        if (game && !restState.exe) { restState.exe = fg; restState.pendingUntil = 0; watchGame(fg); log('pause: watching', fg);
+          if (lastGameLaunch && Date.now() - lastGameLaunch.at < 600000) { playSession = { itemId: lastGameLaunch.itemId, start: lastGameLaunch.at }; lastGameLaunch = null; } }
+        if (restState.exe && m.alive === 0) { endPlaySession(); setRest(false, restState.exe + ' closed'); }
         else if (!restState.exe && restState.pendingUntil && Date.now() > restState.pendingUntil && !gamesRunning) setRest(false, 'no game showed up');
       } else if (restState.skip) {
         // you woke it by hand during this game: no pausing again until that game closes
-        if (m.alive === 0) { log('pause: ' + restState.skip + ' closed'); restState.skip = ''; watchGame(''); }
+        if (m.alive === 0) { log('pause: ' + restState.skip + ' closed'); restState.skip = ''; watchGame(''); endPlaySession(); }
       } else if (game) {
         setRest(true, fg); restState.exe = fg; watchGame(fg);
       }

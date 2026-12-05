@@ -1660,8 +1660,7 @@ function openWeb(item) {
   $('#wvTitle').textContent = item.name;
   $('#wvUrl').value = url;
   const note = $('#wvNote');
-  note.hidden = !resumeAt;
-  note.textContent = resumeAt ? `وقفت عند ${fmtClock(resumeAt)}` : '';
+  note.hidden = true; // no resume prompt: the episode just plays normally from where the site starts it
   $('#webWrap').hidden = false;
   closeDrawer();
 
@@ -1678,7 +1677,7 @@ function openWeb(item) {
   wv.setAttribute('src', url);
   host.appendChild(wv);
 
-  let wcId = null, seeked = !resumeAt, waited = 0;
+  let wcId = null, seeked = true, waited = 0; // never auto-seek: the video plays normally, no resume jump
   wv.addEventListener('dom-ready', () => { try { wcId = wv.getWebContentsId(); } catch {} });
   // the site's own full-screen button: the video takes the whole screen, no bar or line above it
   let wasFull = false;
@@ -1713,7 +1712,7 @@ function openWeb(item) {
   wv.addEventListener('did-navigate', remember);
   // ▶ next episode: a button over the video near the end; when the episode ends it counts 10 s and goes on (✕ stops it)
   const epBox = document.createElement('div'); epBox.id = 'wvEp'; epBox.hidden = true; host.appendChild(epBox);
-  let nextUrl = null, nextFor = '', epShown = '', cdTimer = null, cdLeft = 0, cdOff = false;
+  let nextUrl = null, nextFor = '', epShown = '', cdTimer = null, cdLeft = 0, cdOff = false, autoPlayUntil = 0;
   const epKey = (u) => String(u || '').split('#')[0].split('?')[0].replace(/\/+$/, '');
   const markWatched = () => { try { wv.executeJavaScript(`window.__sbWatched=${JSON.stringify(item.watched || [])};window.__sbMark&&window.__sbMark()`).catch(() => {}); } catch {} };
   wv.addEventListener('dom-ready', markWatched);
@@ -1721,8 +1720,10 @@ function openWeb(item) {
   const goNext = () => {
     if (!nextUrl) return; stopCd();
     pv.log('next episode -> ' + nextUrl); toast('▶ الحلقة التالية…');
-    item.lastTime = 0; wv.loadURL(nextUrl);
+    item.lastTime = 0; autoPlayUntil = Date.now() + 15000; wv.loadURL(nextUrl);
   };
+  // after moving to the next episode: start the player on its own (with a real gesture so autoplay is allowed)
+  wv.addEventListener('dom-ready', () => { if (Date.now() < autoPlayUntil) { try { wv.executeJavaScript('window.__sbAutoplay&&window.__sbAutoplay()', true).catch(() => {}); } catch {} } });
   const drawEp = () => {
     const want = cdLeft ? 'c' + cdLeft : nextUrl ? 'n' : '';
     if (want === epShown) return;
@@ -2619,7 +2620,7 @@ function openSettings(tab = 'general') {
   if (tab === 'phone') drawRemote();
   if (tab === 'keys') keysStatus();
   if (tab === 'plugins') drawPlugins();
-  if (tab === 'advanced') { pv.drivesList?.().then((ds) => { const sel = $('#advDrive'); if (!sel || !ds) return; sel.innerHTML = '<option value="">اسألني كل مرة</option>' + ds.map((x) => `<option value="${esc(x.root)}">${esc(x.root)} — فاضي ${(x.free / 1073741824).toFixed(0)} GB</option>`).join(''); sel.value = data.settings.installDrive || ''; }); drawDevice(); $('#advLite').checked = !!data.settings.lite; $('#advTorGame').value = data.settings.torGame || ''; $('#advReduceFx').checked = !!data.settings.noBlur; $('#advAutoNext').checked = data.settings.autoNext !== false; $('#advSpWeb').checked = !!data.settings.spWeb; }
+  if (tab === 'advanced') { pv.drivesList?.().then((ds) => { const sel = $('#advDrive'); if (!sel || !ds) return; sel.innerHTML = '<option value="">اسألني كل مرة</option>' + ds.map((x) => `<option value="${esc(x.root)}">${esc(x.root)} — فاضي ${(x.free / 1073741824).toFixed(0)} GB</option>`).join(''); sel.value = data.settings.installDrive || ''; }); drawDevice(); $('#advLite').checked = !!data.settings.lite; $('#advTorGame').value = data.settings.torGame || ''; $('#advReduceFx').checked = !!data.settings.noBlur; $('#advAutoNext').checked = data.settings.autoNext !== false; $('#advSpWeb').checked = !!data.settings.spWeb; $('#advYtKey').value = data.settings.ytKey || ''; $('#advYtHint').textContent = data.settings.ytKey ? '✓ البحث واستيراد القوائم شغّال' : 'بدونه تقدر بس تلصق روابط يوتيوب. للبحث: فعّل YouTube Data API v3 في console.cloud.google.com وانسخ المفتاح.'; }
   $('#setLang').value = data.settings.lang || 'ar';
   if (tab === 'moods') window.renderMoodSettings?.($('#setMoods'));
   if (tab === 'controls') window.renderControlSettings?.($('#setControls'));
@@ -2833,6 +2834,7 @@ function drawPlugins() {
 }
 // ---- advanced ----
 $('#advAutoNext').onchange = () => { data.settings.autoNext = $('#advAutoNext').checked; save(); };
+$('#advYtKey').onchange = () => { data.settings.ytKey = $('#advYtKey').value.trim(); save(); pv.remoteYtKey?.(data.settings.ytKey); $('#advYtHint').textContent = data.settings.ytKey ? '✓ انحفظ المفتاح' : 'انشال المفتاح'; pushRemote(); };
 $('#advSpWeb').onchange = async () => { const on = $('#advSpWeb').checked; if (on && !(await pv.spWebHas?.())) { $('#advSpWeb').checked = false; return toast('ما لقيت Brave على الجهاز'); } data.settings.spWeb = on; save(); pushRemote(); toast(on ? '🎵 سبوتيفاي صار يشتغل في Brave بالخلفية' : '🎵 سبوتيفاي يشتغل بالتطبيق'); };
 $('#advLite').onchange = () => { data.settings.lite = $('#advLite').checked; save(); applyPlugins(); };
 $('#advTorGame').onchange = () => { data.settings.torGame = $('#advTorGame').value; save(); if (data.settings.torGame) pv.torGameSpeed?.(data.settings.torGame); };
@@ -3353,14 +3355,45 @@ async function pushRemote() {
   // the battery of the controllers and headsets (shown fixed at the top of the phone page) and your Spotify playlists (playable on the phone itself)
   const bat = window.Pad?.chips?.() || [];
   const spl = (data.spLists || []).map((x) => ({ name: x.name, icon: x.icon || '🎵', uri: String(x.uri || ''), url: String(x.uri || '').replace(/^spotify:collection:tracks$/, 'https://open.spotify.com/collection/tracks').replace(/^spotify:(playlist|album|artist|track|show|episode):(\w+).*$/, 'https://open.spotify.com/$1/$2') })).filter((x) => /^https:/.test(x.url));
-  pv.remoteState({ games, lib, watch, shows, shots, torrents, bat, spl, spWeb: !!data.settings.spWeb, name: data.user?.name || '', lang: data.settings.lang || 'ar' });
+  pv.remoteState({ games, lib, watch, shows, shots, torrents, bat, spl, spWeb: !!data.settings.spWeb, ytl: data.ytLists || [], ytStats: ytLite(), name: data.user?.name || '', lang: data.settings.lang || 'ar' });
 }
-setInterval(() => { if (!window.SB_PAUSED?.()) pushRemote(); }, 15000); setTimeout(pushRemote, 4000);
+setInterval(() => { if (!window.SB_PAUSED?.()) pushRemote(); }, 15000); setTimeout(pushRemote, 4000); setTimeout(() => { if (data?.settings?.ytKey) pv.remoteYtKey?.(data.settings.ytKey); }, 2500);
+// keep each stored track tiny
+function ytTrim(x) { return { v: String(x.v || ''), t: String(x.t || '').slice(0, 120), a: String(x.a || '').slice(0, 80), th: String(x.th || '') }; }
+// listening stats, for a year-end recap — counts only what plays inside Silver Bullet
+function ytDayKey(t = Date.now()) { const d = new Date(t); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; }
+function ytStat(c) {
+  const st = (data.ytStats ||= { days: {}, songs: {}, artists: {} });
+  const sec = Math.max(0, Math.min(1800, Number(c.sec) || 0)); if (sec < 20) return; // ignore quick skips
+  const k = ytDayKey(); (st.days[k] ||= [0, 0]); st.days[k][0] += sec; st.days[k][1] += 1;
+  const keys = Object.keys(st.days); if (keys.length > 420) keys.sort((a, b) => new Date(a) - new Date(b)).slice(0, keys.length - 420).forEach((x) => delete st.days[x]);
+  if (c.v) { const sg = (st.songs[c.v] ||= { t: c.t, a: c.a, n: 0, sec: 0 }); sg.n++; sg.sec += sec; sg.t = c.t || sg.t; sg.a = c.a || sg.a; }
+  if (c.a) { const ar = (st.artists[c.a] ||= { n: 0, sec: 0 }); ar.n++; ar.sec += sec; }
+  save();
+}
+function ytLite() {
+  const st = data.ytStats; const week = ytWeekMin();
+  if (!st) return { week, total: 0, songs: [], artists: [] };
+  let total = 0; for (const k in st.days) total += st.days[k][0];
+  const top = (o) => Object.entries(o || {}).sort((a, b) => b[1].sec - a[1].sec).slice(0, 8);
+  return { week, total: Math.round(total / 60), songs: top(st.songs).map(([v, x]) => ({ v, t: x.t, a: x.a, n: x.n, m: Math.round(x.sec / 60) })), artists: top(st.artists).map(([a, x]) => ({ a, n: x.n, m: Math.round(x.sec / 60) })) };
+}
+function ytWeekMin() { const st = data.ytStats; if (!st) return 0; let s = 0; for (let i = 0; i < 7; i++) { const d = st.days[ytDayKey(Date.now() - i * 864e5)]; if (d) s += d[0]; } return Math.round(s / 60); }
+window.ytStats = () => data.ytStats || { days: {}, songs: {}, artists: {} };
 pv.onRemote((c) => {
   // where you got to, from the phone: the PC opens that episode (at that minute) next time
   if (c.type === 'webProg') { const f = findItem(c.id); if (f && isWeb(c.url)) { const ep = c.url !== f.item.lastUrl; f.item.lastUrl = c.url; if (c.t != null) f.item.lastTime = c.t; else if (ep) delete f.item.lastTime; if (ep) f.item.lastNote = '📱 ' + (c.t != null ? 'من الجوال' : 'حلقة من الجوال'); f.item.lastOpened = Date.now(); save(); clearTimeout(window._wpT); window._wpT = setTimeout(() => { pushRemote(); if (page()?.id === f.page.id) renderPage(); }, 1500); pv.log(`phone: progress ${f.item.name} ${c.t ?? ''}`); } return; }
-  if (c.type === 'spAdd') { (data.spLists ||= []).push({ uri: c.uri, name: c.name, icon: c.icon || '🎵' }); save(); window.drawSpLists?.(); toast(`📱 🎵 انضافت "${c.name}" لقوائمك`); pushRemote(); return; }
+  if (c.type === 'spAdd') { const items = c.items || [{ uri: c.uri, name: c.name, icon: c.icon || '🎵' }]; (data.spLists ||= []).push(...items.map((x) => ({ uri: x.uri, name: x.name, icon: x.icon || '🎵' }))); save(); window.drawSpLists?.(); toast(items.length > 1 ? `📱 🎵 انضافت ${items.length} قوائم` : `📱 🎵 انضافت "${items[0].name}" لقوائمك`); pushRemote(); return; }
   if (c.type === 'spDel') { const x = (data.spLists || [])[c.i]; if (x) { data.spLists.splice(c.i, 1); save(); window.drawSpLists?.(); toast(`📱 🗑 شلت "${x.name}"`); } pushRemote(); return; }
+  if (c.type === 'spMove') { const L = data.spLists || []; if (L[c.from] && c.to >= 0 && c.to < L.length) { const [x] = L.splice(c.from, 1); L.splice(c.to, 0, x); save(); window.drawSpLists?.(); pushRemote(); } return; }
+  // ---- YouTube music library (the phone plays; the PC just stores the lists and keeps the listening stats) ----
+  if (c.type === 'ytAdd') { (data.ytLists ||= []).push({ name: c.name || 'قائمة', tracks: (c.tracks || []).map(ytTrim), cover: (c.tracks || [])[0]?.th || '' }); save(); toast(`📱 🎵 انضافت "${c.name}" (${(c.tracks || []).length} أغنية)`); pushRemote(); return; }
+  if (c.type === 'ytAddTracks') { const L = (data.ytLists || [])[c.i]; if (L) { L.tracks.push(...(c.tracks || []).map(ytTrim)); if (!L.cover) L.cover = L.tracks[0]?.th || ''; save(); toast(`📱 ➕ ${(c.tracks || []).length} أغنية`); pushRemote(); } return; }
+  if (c.type === 'ytRmTrack') { const L = (data.ytLists || [])[c.i]; if (L && L.tracks[c.ti]) { L.tracks.splice(c.ti, 1); save(); pushRemote(); } return; }
+  if (c.type === 'ytDel') { const x = (data.ytLists || [])[c.i]; if (x) { data.ytLists.splice(c.i, 1); save(); toast(`📱 🗑 شلت "${x.name}"`); pushRemote(); } return; }
+  if (c.type === 'ytMove') { const L = data.ytLists || []; if (L[c.from] && c.to >= 0 && c.to < L.length) { const [x] = L.splice(c.from, 1); L.splice(c.to, 0, x); save(); pushRemote(); } return; }
+  if (c.type === 'ytRename') { const L = (data.ytLists || [])[c.i]; if (L && c.name) { L.name = c.name; save(); pushRemote(); } return; }
+  if (c.type === 'ytPlayed') { ytStat(c); return; }
   if (c.type === 'fav') { const f = findItem(c.id); if (f) { f.item.fav = !!c.on; save(); if (page()?.id === f.page.id) renderPage(); pushRemote(); } return; }
   if (c.type === 'launch') { const f = findItem(c.id); pv.log('phone: open ' + (f ? f.item.name : 'missing ' + c.id)); if (f) { launchItem(f.item); toast(`📱 ${f.item.name} من الجوال`); } }
   else if (c.type === 'torAct') { // ⏸ / ▶ / ✕ on a torrent from the phone
