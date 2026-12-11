@@ -48,8 +48,13 @@
     // Some devices report a fake/stale battery Windows can't refresh: Xbox 360 pads (the receiver gives a fixed
     // "full"), and Bluetooth "Hands-Free" headset profiles (Windows keeps the number from when they paired). Show
     // those as just "connected" (the icon) instead of a misleading number, so the reading is honest, not wrong.
-    const fakePct = (n) => /xbox 360|360 controller for windows/i.test(n) || /hands-?free/i.test(n);
-    const all = [...btList.map((d) => ({ name: d.name, pct: fakePct(d.name) ? null : d.battery, approx: d.approx, wired: d.wired, charging: d.charging, kind: d.kind })), ...(padBattery && !btList.some((d) => /dualsense|dualshock|playstation|wireless controller/i.test(d.name)) ? [padBattery] : [])];
+    const pinned = (typeof data !== 'undefined' && data.settings && data.settings.btHeadset) || '';
+    const flatN = (x) => String(x).toLowerCase().replace(/[^a-z0-9]/g, '');
+    const isPinned = (n) => !!pinned && (flatN(n).includes(flatN(pinned).slice(0, 8)) || flatN(pinned).includes(flatN(n).slice(0, 8)));
+    // Xbox 360 pads and Bluetooth "Hands-Free" headsets report a fake/stale number → show just the icon, UNLESS you
+    // picked that headset yourself (then we show its number, marked ~ because it may be an estimate).
+    const fakePct = (n) => !isPinned(n) && (/xbox 360|360 controller for windows/i.test(n) || /hands-?free/i.test(n));
+    const all = [...btList.map((d) => ({ name: d.name, pct: fakePct(d.name) ? null : d.battery, approx: d.approx || isPinned(d.name), wired: d.wired, charging: d.charging, kind: d.kind })), ...(padBattery && !btList.some((d) => /dualsense|dualshock|playstation|wireless controller/i.test(d.name)) ? [padBattery] : [])];
     // wireless things that don't tell their battery still show up (just the icon; hover for the name)
     const flat = (x) => String(x).toLowerCase().replace(/[^a-z0-9]/g, '');
     const pads = [...(navigator.getGamepads?.() || [])].filter(Boolean).map((g) => ({ name: g.id.replace(/\s*\(.*$/, ''), kind: 'pad' }));
@@ -63,8 +68,31 @@
     }
     if (all.length > 6) all.length = 6;
     lastAll = all.map((d) => { const ic = chipIcon(d); return { name: d.name, pct: d.pct ?? null, charging: !!d.charging, wired: !!d.wired, approx: !!d.approx, ic: ic === PAD_ICO.ps ? 'ps' : ic === PAD_ICO.ns ? 'ns' : ic === PAD_ICO.xb ? 'xb' : ic }; });
-    chips.innerHTML = all.map((d) => `<span class="bchip ${d.pct != null && d.pct <= 20 ? 'low' : ''}" title="${esc(d.name)}${d.charging ? ' (يشحن)' : ''}">
-      ${chipIcon(d)}${d.wired ? ' 🔌' : d.pct == null ? '' : d.approx ? ` ~${d.pct}%` : ` ${d.pct}%`}${d.charging ? '⚡' : ''}</span>`).join('');
+    chips.innerHTML = all.map((d) => { const aud = iconFor(d.name, d.kind) === '🎧'; return `<span class="bchip ${d.pct != null && d.pct <= 20 ? 'low' : ''}" data-name="${esc(d.name)}" data-aud="${aud ? 1 : 0}" title="${esc(d.name)}${d.charging ? ' (يشحن)' : ''}${aud ? ' — اضغط لاختيار السماعة' : ''}" style="cursor:${aud ? 'pointer' : 'default'}">
+      ${chipIcon(d)}${d.wired ? ' 🔌' : d.pct == null ? '' : d.approx ? ` ~${d.pct}%` : ` ${d.pct}%`}${d.charging ? '⚡' : ''}</span>`; }).join('');
+  }
+  // click a 🎧 chip → pick which Bluetooth audio device to show the battery for
+  chips.onclick = (e) => { const s = e.target.closest && e.target.closest('.bchip'); if (s && s.dataset.aud === '1') openHeadsetPicker(); };
+  function openHeadsetPicker() {
+    const flatN = (x) => String(x).toLowerCase().replace(/[^a-z0-9]/g, '');
+    const src = [];
+    const add = (name, kind) => { if (!name) return; if (!(kind === 'audio' || iconFor(name) === '🎧')) return; if (src.some((x) => flatN(x.name) === flatN(name))) return; src.push({ name, kind: kind || 'audio' }); };
+    for (const d of btList) add(d.name, d.kind);
+    for (const w of wireless) add(w.name, w.kind);
+    try { for (const w of (data.device && data.device.wireless) || []) add(w.name, w.kind); } catch {}
+    const pinned = (typeof data !== 'undefined' && data.settings && data.settings.btHeadset) || '';
+    const sel = (n) => !!pinned && (flatN(n).includes(flatN(pinned).slice(0, 8)) || flatN(pinned).includes(flatN(n).slice(0, 8)));
+    const bat = (name) => { const d = btList.find((b) => flatN(b.name).includes(flatN(name).slice(0, 8)) || flatN(name).includes(flatN(b.name).slice(0, 8))); return d && d.battery != null ? `${d.approx ? '~' : ''}${d.battery}%` : ''; };
+    const ov = document.createElement('div'); ov.id = 'hsPick';
+    ov.style.cssText = 'position:fixed;inset:0;z-index:400;background:#0009;display:flex;align-items:flex-start;justify-content:center;padding:14vh 16px';
+    const rows = src.map((d) => `<button class="hs-row" data-name="${esc(d.name)}" style="display:flex;gap:10px;align-items:center;width:100%;text-align:start;padding:11px 12px;border:0;border-radius:10px;background:${sel(d.name) ? '#2a3550' : '#1b1f28'};color:#fff;font:inherit;cursor:pointer">🎧<b dir="auto" style="flex:1">${esc(d.name)}</b><small style="opacity:.6">${esc(bat(d.name) || '—')}</small>${sel(d.name) ? '<span style="color:#4ade80">✓</span>' : ''}</button>`).join('');
+    ov.innerHTML = `<div style="width:100%;max-width:520px;background:#12151c;border:1px solid #2a2f3a;border-radius:16px;padding:16px"><div style="display:flex;align-items:center;gap:8px;margin-bottom:10px"><b style="flex:1;font-size:17px">🎧 اختر السماعة</b><button id="hsClose" class="btn ghost sm">✕</button></div><div style="display:flex;flex-direction:column;gap:6px;max-height:58vh;overflow:auto">${rows || '<div style="opacity:.6;text-align:center;padding:16px">ما لقيت سماعة بلوتوث. وصّلها وجرّب.</div>'}</div><button id="hsAuto" class="btn ghost" style="margin-top:10px;width:100%">↩︎ رجّع التلقائي</button><div class="hint" style="margin-top:8px">بعض السماعات (زي G435) تعطي ويندوز رقم تقريبي بس، فيطلع بعلامة ~.</div></div>`;
+    document.body.appendChild(ov);
+    const close = () => ov.remove();
+    ov.onclick = (e) => { if (e.target === ov) close(); };
+    ov.querySelector('#hsClose').onclick = close;
+    ov.querySelector('#hsAuto').onclick = () => { if (typeof data !== 'undefined' && data.settings) { delete data.settings.btHeadset; save(); } close(); drawChips(); toast('↩︎ رجّعت التلقائي'); };
+    ov.querySelectorAll('.hs-row').forEach((b) => b.onclick = () => { if (data.settings) data.settings.btHeadset = b.dataset.name; save(); close(); refreshBattery(true).then(drawChips).catch(drawChips); toast('🎧 ثبّت ' + b.dataset.name); });
   }
   // ---------- low battery: one alert at 30% (again at 15%), bottom-left, even while you're in a game ----------
   // remembered between launches, so opening the app again doesn't repeat the same alert
