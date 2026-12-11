@@ -632,13 +632,13 @@ async function extract(file, dir) {
   }
 }
 async function resolveUrl(e) {
-  if (e.url) return { url: await e.url(), file: e.file };
+  if (e.url) return { url: await e.url(), file: e.file, tag: '' };
   const api = `https://api.github.com/repos/${e.gh}/releases/${e.tag ? 'tags/' + e.tag : 'latest'}`;
   const rel = await (await net.fetch(api, { headers: { 'User-Agent': 'Preview-Launcher', Accept: 'application/vnd.github+json' } })).json();
   const list = (rel.assets || []).filter((x) => e.asset.test(x.name) && !/symbols|pdb|debug|arm64/i.test(x.name));
   const a = (e.prefer && list.find((x) => e.prefer.test(x.name))) || list[0];
   if (!a) { log('emu assets', e.name, (rel.assets || []).map((x) => x.name).join(' | ')); throw new Error('no windows build in ' + (rel.tag_name || rel.message || 'release')); }
-  return { url: a.browser_download_url, file: a.name };
+  return { url: a.browser_download_url, file: a.name, tag: rel.tag_name || '' };
 }
 let emuInstalling = null;
 
@@ -818,7 +818,7 @@ ipcMain.handle('emu:install', (ev, ids) => {
       idx++;
       try {
         send({ id: e.id, name: e.name, step: 'download', pct: 0, idx, n: queue.length });
-        const { url, file } = await resolveUrl(e);
+        const { url, file, tag } = await resolveUrl(e);
         if (!url) throw new Error('download link not found');
         const tmp = path.join(app.getPath('temp'), 'preview-' + file);
         const bytes = await download(url, tmp, (pct, got, total) => send({ id: e.id, name: e.name, step: 'download', pct, got, total, idx, n: queue.length }));
@@ -828,7 +828,7 @@ ipcMain.handle('emu:install', (ev, ids) => {
         exe = findExe(dir, e.exe) || findExe(dir, /^(?!.*(unins|update|crash|vc_?redist)).*\.exe$/i);
         if (!exe) throw new Error('exe not found after extract');
         const list = installedEmus().filter((x) => x.id !== e.id);
-        list.push({ id: e.id, name: e.name, exe, platform: e.platform || '' });
+        list.push({ id: e.id, name: e.name, exe, platform: e.platform || '', ver: (tag || file || '') });
         fs.writeFileSync(emuIndexFile(), JSON.stringify(list, null, 1));
         log('emu installed', e.name, (bytes / 1048576).toFixed(1) + 'MB', exe);
         results.push({ id: e.id, name: e.name, desc: e.desc, platform: e.platform || '', exe, ok: true });
@@ -843,6 +843,92 @@ ipcMain.handle('emu:install', (ev, ids) => {
   })().finally(() => { emuInstalling = null; });
   return emuInstalling;
 });
+
+// update the emulators Silver Bullet installed itself: re-fetch the latest build and re-extract over the same folder.
+// Skips any that are already on the newest release (by its tag / asset name). Runs only when you ask (settings button).
+ipcMain.handle('emu:update', (ev) => {
+  if (emuInstalling) return emuInstalling;
+  const send = (m) => { try { ev.sender.send('emu:updateProgress', m); } catch {} };
+  emuInstalling = (async () => {
+    const results = [];
+    const have = installedEmus();
+    const mine = EMU_CATALOG.filter((e) => have.some((x) => x.id === e.id && x.exe && fs.existsSync(x.exe)));
+    send({ step: 'plan', n: mine.length, names: mine.map((e) => e.name) });
+    let idx = 0;
+    for (const e of mine) {
+      idx++;
+      const rec = have.find((x) => x.id === e.id) || {};
+      try {
+        send({ id: e.id, name: e.name, step: 'check', idx, n: mine.length });
+        const { url, file, tag } = await resolveUrl(e);
+        if (!url) throw new Error('no link');
+        const marker = tag || file || '';
+        if (marker && rec.ver && rec.ver === marker) { results.push({ id: e.id, name: e.name, ok: true, already: true }); send({ id: e.id, name: e.name, step: 'uptodate', idx, n: mine.length }); continue; }
+        const dir = path.join(EMU_ROOT, e.name.replace(/[^\w.-]+/g, ''));
+        const tmp = path.join(app.getPath('temp'), 'preview-upd-' + file);
+        await download(url, tmp, (pct, got, total) => send({ id: e.id, name: e.name, step: 'download', pct, got, total, idx, n: mine.length }));
+        send({ id: e.id, name: e.name, step: 'extract', idx, n: mine.length });
+        await extract(tmp, dir);
+        try { fs.unlinkSync(tmp); } catch {}
+        const exe = findExe(dir, e.exe) || rec.exe || '';
+        const list = installedEmus().filter((x) => x.id !== e.id);
+        list.push({ id: e.id, name: e.name, exe, platform: e.platform || '', ver: marker });
+        fs.writeFileSync(emuIndexFile(), JSON.stringify(list, null, 1));
+        log('emu updated', e.name, marker);
+        results.push({ id: e.id, name: e.name, ok: true, updated: true });
+        send({ id: e.id, name: e.name, step: 'done', idx, n: mine.length });
+      } catch (err) {
+        log('emu update failed', e.name, err.message);
+        results.push({ id: e.id, name: e.name, ok: false, error: err.message });
+        send({ id: e.id, name: e.name, step: 'fail', error: err.message, idx, n: mine.length });
+      }
+    }
+    send({ step: 'allDone', results });
+    return results;
+  })().finally(() => { emuInstalling = null; });
+  return emuInstalling;
+});
+
+// ---------- Discord Rich Presence (optional) ----------
+// Shows "playing <game>" on your Discord profile. Does nothing until a free Discord App ID is set in settings,
+// so it can never affect startup. Talks to the local Discord app over its own pipe; all of it is wrapped so a
+// failure is silent (Discord not open, old version, etc.).
+const discordRP = (() => {
+  const netSock = require('net'), os = require('os');
+  let sock = null, connected = false, clientId = '', connecting = false, pending;
+  const sockPath = (i) => (process.platform === 'win32' ? '\\\\?\\pipe\\discord-ipc-' + i : path.join(os.tmpdir(), 'discord-ipc-' + i));
+  const frame = (op, obj) => { const j = Buffer.from(JSON.stringify(obj)); const b = Buffer.alloc(8 + j.length); b.writeInt32LE(op, 0); b.writeInt32LE(j.length, 4); j.copy(b, 8); return b; };
+  const drop = () => { try { sock?.destroy(); } catch {} sock = null; connected = false; connecting = false; };
+  function tryPipe(i, cid, done) {
+    if (i > 9) { connecting = false; return done(false); }
+    let s, settled = false;
+    try { s = netSock.createConnection(sockPath(i)); } catch { return done(false); }
+    const next = () => { if (settled) return; settled = true; try { s.destroy(); } catch {} tryPipe(i + 1, cid, done); };
+    s.on('connect', () => { try { s.write(frame(0, { v: 1, client_id: cid })); } catch {} });
+    s.on('data', () => { if (settled) return; settled = true; sock = s; connected = true; connecting = false; done(true); });
+    s.on('error', next);
+    s.on('close', () => { if (s === sock) drop(); });
+  }
+  const push = (name) => {
+    if (!sock || !connected) return;
+    const activity = name ? { details: ('يلعب ' + name).slice(0, 120), state: 'عبر Silver Bullet', timestamps: { start: Date.now() }, assets: { large_image: 'logo', large_text: 'Silver Bullet' } } : null;
+    try { sock.write(frame(1, { cmd: 'SET_ACTIVITY', args: { pid: process.pid, activity }, nonce: String(Date.now()) })); } catch {}
+  };
+  return {
+    update(cid, name) {
+      try {
+        if (!cid) return; // no App ID yet → stay completely inert
+        if (connected && clientId === cid) return push(name);
+        pending = name;
+        if (connecting) return;
+        if (sock) drop();
+        clientId = cid; connecting = true;
+        tryPipe(0, cid, (ok) => { if (ok) push(pending); });
+      } catch {}
+    }
+  };
+})();
+ipcMain.handle('discord:set', (_e, cid, name) => { try { discordRP.update(cid || '', name || null); } catch {} return true; });
 
 function walk(dir, depth, out, exts, limit = 5000) {
   if (depth < 0 || out.length > limit) return;
@@ -1184,6 +1270,9 @@ let batteryPending = null, btCache = { at: 0, list: [] };
 const withTimeout = (p, ms, fallback) => Promise.race([p, new Promise((r) => setTimeout(() => r(fallback), ms))]);
 ipcMain.handle('bt:battery', (_e, force) => {
   if (batteryPending) return batteryPending; // one query at a time
+  // only scan while you're actually in the app: when it's minimized or you're in a game, skip the whole check
+  // (no PowerShell, no helper) and hand back the last reading — this is the ~3s battery scan that was running anyway
+  if (mainWin && (mainWin.isMinimized() || isPaused())) return Promise.resolve(btCache.list);
   const fresh = (force && !isPaused()) || Date.now() - btCache.at > (isPaused() ? 10 : 5) * 60 * 1000; // during a game: PowerShell at most every 10 minutes
   const bt = fresh ? withTimeout(readBattery(), 25000, null).then((l) => { if (l) btCache = { at: Date.now(), list: l }; else log('battery: Bluetooth part too slow, using the last answer'); return btCache.list; }) : Promise.resolve(btCache.list);
   batteryPending = Promise.all([bt, withTimeout(padBatteries(), 9000, [])]).then(([btl, pads]) => {

@@ -32,6 +32,8 @@
     <button id="importBtn" class="btn ghost" hidden title="يجيب ألعابك من Steam و Epic وباقي المتاجر">⤓ ألعابي من المتاجر</button>
     <button id="emuBtn" class="btn ghost" hidden>⚙ المحاكيات</button>
     <button id="addBtn" class="btn primary" hidden>+ إضافة</button>
+    <button id="searchBtn" class="btn ghost icon round tb-big" title="بحث في كل شي (Ctrl+K)">🔍</button>
+    <button id="backlogBtn" class="btn ghost icon round tb-big" title="ألعاب ما خلّصتها 🎯">🎯</button>
     <button id="rateBtn" class="btn ghost tb-big" title="قيّم ألعابك ورتّبها">⭐ التقييم</button>
     <button id="helpBtn" class="btn ghost icon round tb-big" title="التعليمات: كيف تضبط كل شي">؟</button>
     <button id="menuBtn" class="btn primary tb-big menu-btn" title="القائمة"><span class="burger"><i></i><i></i><i></i></span><span>القائمة</span></button>
@@ -61,6 +63,8 @@
       <button class="btn ghost icon" id="wvBack" title="السابق">‹</button>
       <button class="btn ghost icon" id="wvFwd" title="التالي">›</button>
       <button class="btn ghost icon" id="wvReload" title="تحديث">⟳</button>
+      <button class="btn ghost icon" id="wvZoom" title="تكبير: حدّد الجزء اللي تبي تكبّره">🔍</button>
+      <button class="btn ghost icon" id="wvSleep" title="مؤقّت نوم: يوقف المتابعة بعد وقت">😴</button>
       <span id="wvTitle"></span>
       <span id="wvNote" class="wv-note" hidden></span>
       <div class="spacer"></div>
@@ -212,6 +216,10 @@
       <label class="check"><input type="checkbox" id="advReduceFx"> بدون تمويه خلف القوائم (أسرع)</label>
       <label>🎵 مفتاح يوتيوب (اختياري — عشان البحث واستيراد القوائم في مشغّل الجوال) <input id="advYtKey" type="text" dir="ltr" placeholder="YouTube Data API key" style="width:100%;box-sizing:border-box"></label>
       <div class="hint" id="advYtHint" style="margin:-4px 0 8px"></div>
+      <label>🎮 Discord App ID (اختياري — يبيّن لأصدقائك وش تلعب الحين) <input id="advDiscordId" type="text" dir="ltr" inputmode="numeric" placeholder="Discord Application ID" style="width:100%;box-sizing:border-box"></label>
+      <div class="hint" id="advDiscordHint" style="margin:-4px 0 8px">سوّ تطبيق مجاني في discord.com/developers → انسخ Application ID → الصقه هنا، وخلّي Discord مفتوح.</div>
+      <button type="button" class="btn ghost" id="advEmuUpdate" style="margin:4px 0">🔄 حدّث المحاكيات</button>
+      <div class="hint" id="advEmuUpdateHint" style="margin:-2px 0 10px"></div>
       <label class="check"><input type="checkbox" id="advSpWeb"> 🎵 شغّل سبوتيفاي في Brave بالخلفية بدل التطبيق (ما ينقلك له، وتتحكم فيه من هنا ومن الجوال)</label>
       <label class="check"><input type="checkbox" id="advAutoNext"> آخر الحلقة: يعد 10 ثواني وينقلك للحلقة اللي بعدها</label>
       <label>⬇ التحميل وقت اللعب <select id="advTorGame"><option value="">اسألني لما أشغّل لعبة</option><option value="normal">يكمّل بسرعته العادية</option><option value="slow">أبطأ (عشان البنق)</option></select></label>

@@ -51,6 +51,9 @@ const pv = {
   saveCard: async () => '',
   showCard: async () => {},
   emuInstall: async () => [],
+  emuUpdate: async () => [],
+  onEmuUpdateProgress: () => {},
+  discordSet: async () => {},
   onEmuProgress: () => {},
   discoverEmus: async () => ({ folders: [], emus: [] }),
   fullscreen: async () => false,
@@ -238,6 +241,8 @@ function migrate(d) {
   if (!d || !Array.isArray(d.pages)) return DEFAULT_DATA();
   const def = DEFAULT_DATA();
   d.settings = { ...def.settings, ...(d.settings || {}) };
+  if (d.settings.spWeb && !d.settings.spWebAsked) d.settings.spWeb = false; // asked: Spotify plays in the app, not Brave (can still re-enable in settings)
+  d.settings.spWebAsked = true;
   if (!d.settings.voiceChosen) d.settings.voiceModel = 'small'; // better Arabic; user can switch in settings
   if (!d.ratingCriteria) d.ratingCriteria = def.ratingCriteria;
   const games = d.pages.find((p) => p.id === 'games'); if (games && !games.type) games.type = 'games';
@@ -1058,6 +1063,52 @@ function closeDrawer() { document.body.classList.remove('drawer-open'); }
 $('#menuBtn').onclick = (e) => { e.stopPropagation(); document.body.classList.contains('drawer-open') ? closeDrawer() : openDrawer(); };
 $('#drawerClose').onclick = closeDrawer;
 $('#drawerShade').onclick = closeDrawer;
+// 🔍 one search across everything — games, watch, apps, emulators — from any page (Ctrl+K, or the top-bar button)
+function openSearch() {
+  if (document.getElementById('uniSearch')) { document.getElementById('uniSearchInp')?.focus(); return; }
+  const ov = document.createElement('div');
+  ov.id = 'uniSearch';
+  ov.style.cssText = 'position:fixed;inset:0;z-index:300;background:#000a;backdrop-filter:blur(6px);display:flex;flex-direction:column;align-items:center;padding:8vh 16px';
+  ov.innerHTML = '<div style="width:100%;max-width:640px"><input id="uniSearchInp" placeholder="🔍 دوّر في الألعاب والمتابعة والتطبيقات…" dir="auto" style="width:100%;padding:16px;border-radius:14px;border:1px solid #333;background:#15181f;color:#fff;font-size:18px;box-sizing:border-box"><div id="uniSearchRes" style="margin-top:12px;max-height:70vh;overflow:auto;display:flex;flex-direction:column;gap:6px"></div></div>';
+  document.body.appendChild(ov);
+  const inp = ov.querySelector('#uniSearchInp'), res = ov.querySelector('#uniSearchRes');
+  const close = () => ov.remove();
+  ov.onclick = (e) => { if (e.target === ov) close(); };
+  const norm = (s) => String(s || '').toLowerCase().replace(/[ً-ْـ]/g, '').replace(/[إأآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').trim();
+  const badge = (p) => ({ games: '🎮', watch: '📺', apps: '📲', emu: '🕹', mods: '🔧' })[p && p.type] || '•';
+  const run = () => {
+    const q = norm(inp.value);
+    if (!q) { res.innerHTML = ''; return; }
+    const hits = allItems().map((i) => ({ i, f: findItem(i.id) })).filter((x) => norm(x.i.name).includes(q)).slice(0, 40);
+    res.innerHTML = hits.map((x) => '<button class="uni-hit" data-id="' + esc(x.i.id) + '" style="display:flex;gap:10px;align-items:center;text-align:start;padding:10px 12px;border-radius:10px;border:0;background:#1b1f28;color:#fff;font:inherit;cursor:pointer"><span style="font-size:18px">' + badge(x.f && x.f.page) + '</span><b dir="auto" style="flex:1">' + esc(x.i.name) + '</b><small style="opacity:.55">' + esc((x.f && x.f.page && x.f.page.name) || '') + '</small></button>').join('') || '<div style="opacity:.6;text-align:center;padding:20px">ما لقيت شي</div>';
+    res.querySelectorAll('.uni-hit').forEach((b) => b.onclick = () => { const f = findItem(b.dataset.id); close(); if (f) window.openDetail ? window.openDetail(f.item) : launchItem(f.item); });
+  };
+  inp.oninput = run;
+  inp.onkeydown = (e) => { if (e.key === 'Escape') close(); else if (e.key === 'Enter') res.querySelector('.uni-hit') && res.querySelector('.uni-hit').click(); };
+  setTimeout(() => inp.focus(), 50);
+}
+$('#searchBtn') && ($('#searchBtn').onclick = openSearch);
+document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); openSearch(); } });
+
+// 🎯 Backlog: games you put real time into but didn't finish and haven't touched in a while
+function openBacklog() {
+  if (document.getElementById('backlogOv')) return;
+  const DAY = 86400000, now = Date.now();
+  const games = allItems().filter((i) => { const p = findItem(i.id)?.page; return isGameItem(i, p) && !i.finished && !(data.missing || []).includes(i.id) && ((i.playtime || 0) >= 1200 || i.lastPlayed) && (!i.lastPlayed || now - i.lastPlayed > 14 * DAY); })
+    .sort((a, b) => (b.lastPlayed || 0) - (a.lastPlayed || 0));
+  const since = (t) => { if (!t) return 'ما لمستها'; const d = Math.floor((now - t) / DAY); return d < 1 ? 'اليوم' : d === 1 ? 'أمس' : d < 30 ? `من ${d} يوم` : `من ${Math.floor(d / 30)} شهر`; };
+  const ov = document.createElement('div'); ov.id = 'backlogOv';
+  ov.style.cssText = 'position:fixed;inset:0;z-index:300;background:#000a;backdrop-filter:blur(6px);display:flex;flex-direction:column;align-items:center;padding:8vh 16px';
+  const rows = games.map((i) => '<div class="bk-row" style="display:flex;gap:10px;align-items:center;padding:10px 12px;border-radius:10px;background:#1b1f28"><b dir="auto" style="flex:1">' + esc(i.name) + '</b><small style="opacity:.55;white-space:nowrap">' + esc((i.playtime ? fmtTime(Math.round(i.playtime / 60)) + ' • ' : '') + since(i.lastPlayed)) + '</small><button class="bk-play btn ghost sm" data-id="' + esc(i.id) + '">▶</button><button class="bk-done btn ghost sm" data-id="' + esc(i.id) + '" title="علّمها إني خلّصتها">✓</button></div>').join('');
+  ov.innerHTML = '<div style="width:100%;max-width:640px"><div style="display:flex;align-items:center;gap:8px;margin-bottom:12px"><b style="font-size:20px;flex:1">🎯 ألعاب ما خلّصتها</b><button id="bkClose" class="btn ghost sm">✕</button></div><div style="max-height:74vh;overflow:auto;display:flex;flex-direction:column;gap:6px">' + (rows || '<div style="opacity:.6;text-align:center;padding:24px">ما فيه ألعاب بالقائمة 🎉</div>') + '</div></div>';
+  document.body.appendChild(ov);
+  const close = () => ov.remove();
+  ov.onclick = (e) => { if (e.target === ov) close(); };
+  $('#bkClose').onclick = close;
+  ov.querySelectorAll('.bk-play').forEach((b) => b.onclick = (e) => { e.stopPropagation(); const f = findItem(b.dataset.id); close(); if (f) launchItem(f.item); });
+  ov.querySelectorAll('.bk-done').forEach((b) => b.onclick = (e) => { e.stopPropagation(); const f = findItem(b.dataset.id); if (f) { f.item.finished = true; save(); } b.closest('.bk-row')?.remove(); toast('✓ علّمتها إنك خلّصتها'); });
+}
+$('#backlogBtn') && ($('#backlogBtn').onclick = openBacklog);
 
 // ---------- Rating ----------
 const rater = $('#rater');
@@ -1647,14 +1698,30 @@ async function launchItemNow(item) {
   if (isGame) await askTorSpeed();
   const err = await pv.launch(item.target, item.id, item.args, isGame);
   toast(err ? `ما قدرت أفتح: ${err}` : `جاري فتح ${item.name}…`);
-  if (!err && isGame) setTimeout(() => pv.restStart?.(item.name), 1500);
+  if (!err && isGame) { setTimeout(() => pv.restStart?.(item.name), 1500); if (data.settings.discordId) pv.discordSet?.(data.settings.discordId, item.name); }
 }
 
 let videoPoll = null;
+// 😴 sleep timer for watching: after the chosen time (or at the end of the current episode) the player closes
+// on its own — it saves where you stopped first — so a late-night binge doesn't run till morning.
+const watchSleep = { timer: null, warn: null, mode: 0, afterEp: false };
+const SLEEP_STEPS = [{ m: 0, t: '😴' }, { m: 30, t: '😴 ٣٠' }, { m: 60, t: '😴 ٦٠' }, { m: 90, t: '😴 ٩٠' }, { m: -1, t: '😴 الحلقة' }];
+function clearWatchSleep() { clearTimeout(watchSleep.timer); clearTimeout(watchSleep.warn); watchSleep.timer = watchSleep.warn = null; watchSleep.mode = 0; watchSleep.afterEp = false; const b = $('#wvSleep'); if (b) b.textContent = '😴'; }
+function cycleWatchSleep() {
+  clearTimeout(watchSleep.timer); clearTimeout(watchSleep.warn); watchSleep.timer = watchSleep.warn = null; watchSleep.afterEp = false;
+  watchSleep.mode = (watchSleep.mode + 1) % SLEEP_STEPS.length;
+  const s = SLEEP_STEPS[watchSleep.mode]; const b = $('#wvSleep'); if (b) b.textContent = s.t;
+  if (s.m === 0) { toast('أُلغي مؤقّت النوم'); return; }
+  if (s.m === -1) { watchSleep.afterEp = true; toast('😴 بيوقف بعد ما تخلص هالحلقة'); return; }
+  toast(`😴 بيوقف بعد ${s.m} دقيقة`);
+  watchSleep.warn = setTimeout(() => toast('😴 باقي دقيقة ويوقف — اضغط 😴 لو تبي تكمّل'), Math.max(0, s.m - 1) * 60000);
+  watchSleep.timer = setTimeout(() => { toast('😴 تصبح على خير'); if (!$('#webWrap').hidden) closeWeb(); }, s.m * 60000);
+}
 function openWeb(item) {
   openItem = item;
   const host = $('#wvHost');
   host.innerHTML = '';
+  $('#wvZoom')?.classList.remove('on'); // fresh zoom state each time a show opens
   const url = item.lastUrl || item.target;
   const resumeAt = item.lastTime && item.lastUrl === url ? item.lastTime : 0;
   $('#wvTitle').textContent = item.name;
@@ -1678,10 +1745,13 @@ function openWeb(item) {
   host.appendChild(wv);
 
   let wcId = null, seeked = true, waited = 0; // never auto-seek: the video plays normally, no resume jump
+  let watchPos = 0, watchEpKey = '', lastD = 0; // to put you back where you were when you switch the server
+  let zoomOn = false, zoomPick = null; // pick-a-region zoom (works on any site, since it's the webview's own zoom)
+  const resetZoom = () => { zoomOn = false; try { wv.setZoomFactor(1); } catch {} $('#wvZoom')?.classList.remove('on'); if (zoomPick) { zoomPick.remove(); zoomPick = null; } };
   wv.addEventListener('dom-ready', () => { try { wcId = wv.getWebContentsId(); } catch {} });
   // the site's own full-screen button: the video takes the whole screen, no bar or line above it
   let wasFull = false;
-  wv.addEventListener('enter-html-full-screen', () => { document.body.classList.add('wv-full'); wasFull = window.innerWidth >= screen.width && window.innerHeight >= screen.height; if (!wasFull) pv.fullscreen?.(true).catch(() => {}); });
+  wv.addEventListener('enter-html-full-screen', () => { document.body.classList.add('wv-full'); resetZoom(); wasFull = window.innerWidth >= screen.width && window.innerHeight >= screen.height; if (!wasFull) pv.fullscreen?.(true).catch(() => {}); });
   wv.addEventListener('leave-html-full-screen', () => { document.body.classList.remove('wv-full'); if (!wasFull) pv.fullscreen?.(false).catch(() => {}); });
 
   // Sites change the address while a video plays (time stamps, tracking bits): only a different
@@ -1733,7 +1803,7 @@ function openWeb(item) {
       : nextUrl ? '<button class="btn primary" data-ep="next">▶ الحلقة التالية</button>' : '';
   };
   const tick = () => { if (!cdLeft) return; cdLeft--; if (!cdLeft) return goNext(); drawEp(); cdTimer = setTimeout(tick, 1000); };
-  wv.addEventListener('did-navigate', () => { nextUrl = null; nextFor = ''; stopCd(); cdOff = false; epBox.hidden = true; epShown = ''; });
+  wv.addEventListener('did-navigate', () => { nextUrl = null; nextFor = ''; stopCd(); cdOff = false; epBox.hidden = true; epShown = ''; resetZoom(); });
   const epButtons = (st) => {
     if (!st || !st.d || st.d < 300 || item._away) { if (!cdLeft && !epBox.hidden) { epBox.hidden = true; epShown = ''; } return; }
     const url = wv.getURL();
@@ -1746,6 +1816,7 @@ function openWeb(item) {
     if (!item.watched.includes(k)) { item.watched.push(k); watchAdd(item, 0, 1); if (item.watched.length > 600) item.watched.splice(0, item.watched.length - 600); save(); markWatched(); }
     if (nextFor !== url) { nextFor = url; nextUrl = null; wv.executeJavaScript('window.__sbNext ? window.__sbNext() : null').then((u) => { if (nextFor === url) { nextUrl = u || null; drawEp(); } }).catch(() => {}); }
     const over = st.ended || (st.d - st.t < 2 && !st.playing);
+    if (over && watchSleep.afterEp) { toast('😴 خلّصت الحلقة — تصبح على خير'); clearWatchSleep(); closeWeb(); return; }
     if (over && nextUrl && !cdLeft && !cdOff && data.settings.autoNext !== false) { cdLeft = 10; cdTimer = setTimeout(tick, 1000); }
     drawEp();
   };
@@ -1780,6 +1851,19 @@ function openWeb(item) {
       if (waited >= 30) { seeked = true; toast(`وقفت عند الدقيقة ${fmtClock(resumeAt)}`); }
       return;
     }
+    // put you back where you were ONLY on a real server switch: the player comes back a clearly different length AND
+    // restarted from the very top. Deliberately strict so it NEVER fights normal buffering or your own seeking.
+    if (!item._away && st && st.d) {
+      const epNow = epKey(wv.getURL());
+      if (epNow !== watchEpKey) { watchEpKey = epNow; watchPos = 0; lastD = st.d; } // a different episode: start fresh, no jump
+      else if (lastD && Math.abs(st.d - lastD) > 30 && watchPos > 90 && st.t < 8 && Date.now() > autoPlayUntil + 4000) {
+        lastD = st.d;
+        pv.videoSeek(wcId, watchPos).then((ok) => { if (ok) toast(`⏱ رجّعتك لمكانك — ${fmtClock(watchPos)}`); }).catch(() => {});
+      } else {
+        if (st.t > watchPos) watchPos = st.t;
+        lastD = st.d;
+      }
+    }
     if (st && st.t > 5 && !item._away) {
       item.lastTime = st.t; item.lastDuration = st.d;
       note.hidden = false; note.textContent = `⏱ ${fmtClock(st.t)} / ${fmtClock(st.d)}`;
@@ -1794,6 +1878,39 @@ function openWeb(item) {
   $('#wvFwd').onclick = () => wv.canGoForward() && wv.goForward();
   $('#wvReload').onclick = () => wv.reload();
   $('#wvHome').onclick = () => wv.loadURL(item.target);
+  $('#wvZoom').onclick = () => {
+    if (zoomOn || zoomPick) return resetZoom(); // already zoomed (or picking) → back to normal
+    const host = $('#wvHost');
+    const layer = document.createElement('div'); layer.id = 'wvZoomPick'; layer.tabIndex = -1; zoomPick = layer;
+    layer.innerHTML = '<div class="wvZoomHint">حدّد الجزء اللي تبي تكبّره — Esc للإلغاء</div><div class="wvZoomBox" hidden></div>';
+    host.appendChild(layer); layer.focus();
+    const box = layer.querySelector('.wvZoomBox');
+    let ox = 0, oy = 0, drawing = false;
+    // safety: never let the full-screen picker get stuck blocking clicks if a pointerup is missed over the webview
+    const killPick = () => { clearTimeout(pickSafety); try { layer.remove(); } catch {} if (zoomPick === layer) zoomPick = null; };
+    const pickSafety = setTimeout(killPick, 20000);
+    const rel = (e) => { const r = host.getBoundingClientRect(); return { r, x: e.clientX - r.left, y: e.clientY - r.top }; };
+    layer.onpointerdown = (e) => { const p = rel(e); ox = p.x; oy = p.y; drawing = true; box.hidden = false; box.style.cssText = `left:${ox}px;top:${oy}px;width:0;height:0`; try { layer.setPointerCapture(e.pointerId); } catch {} };
+    layer.onpointermove = (e) => { if (!drawing) return; const p = rel(e); const l = Math.min(ox, p.x), t = Math.min(oy, p.y), w = Math.abs(p.x - ox), h = Math.abs(p.y - oy); box.style.cssText = `left:${l}px;top:${t}px;width:${w}px;height:${h}px`; };
+    layer.onkeydown = (e) => { if (e.key === 'Escape') killPick(); };
+    layer.onpointercancel = killPick;
+    layer.onpointerup = async (e) => {
+      if (!drawing) { killPick(); return; } drawing = false;
+      const p = rel(e); const W = p.r.width, H = p.r.height;
+      const l = Math.min(ox, p.x), t = Math.min(oy, p.y), w = Math.abs(p.x - ox), h = Math.abs(p.y - oy);
+      killPick();
+      if (w < 30 || h < 30) return; // too small → treat as a cancel
+      const s = Math.max(1.2, Math.min(W / w, H / h, 5));
+      let cs = [0, 0]; try { cs = await wv.executeJavaScript('[scrollX,scrollY]'); } catch {}
+      try { wv.setZoomFactor(s); } catch {}
+      const nx = Math.max(0, Math.round((cs[0] + l) * s - (W - w * s) / 2));
+      const ny = Math.max(0, Math.round((cs[1] + t) * s - (H - h * s) / 2));
+      setTimeout(() => { wv.executeJavaScript(`window.scrollTo(${nx}, ${ny})`).catch(() => {}); }, 80);
+      zoomOn = true; $('#wvZoom').classList.add('on');
+      toast('🔍 كبّرت الجزء اللي حددته — اضغط 🔍 ترجّع الحجم');
+    };
+  };
+  clearWatchSleep(); $('#wvSleep').onclick = cycleWatchSleep; // fresh sleep timer each time you open a show
 }
 
 async function lastVideoState() { // one last look at the player before the tab closes
@@ -1806,6 +1923,7 @@ async function lastVideoState() { // one last look at the player before the tab 
 }
 async function closeWeb() {
   document.body.classList.remove('wv-full');
+  clearWatchSleep();
   await lastVideoState();
   clearInterval(videoPoll);
   window.Music?.resumeIfPaused();
@@ -1814,7 +1932,7 @@ async function closeWeb() {
   openItem = null;
   render();
 }
-function closeWebIfOpen() { if (!$('#webWrap').hidden) { lastVideoState(); clearInterval(videoPoll); $('#webWrap').hidden = true; $('#wvHost').innerHTML = ''; openItem = null; } }
+function closeWebIfOpen() { if (!$('#webWrap').hidden) { clearWatchSleep(); lastVideoState(); clearInterval(videoPoll); $('#webWrap').hidden = true; $('#wvHost').innerHTML = ''; openItem = null; } }
 $('#wvClose').onclick = closeWeb;
 
 // ---------- Category picker (tap to choose; no typing needed) ----------
@@ -2034,7 +2152,7 @@ function hideDrop() { dragDepth = 0; if (dz()) dz().hidden = true; }
 window.addEventListener('dragenter', (e) => { if (!hasFiles(e)) return; e.preventDefault(); dragDepth++; lastOver = Date.now(); showDrop(); });
 window.addEventListener('dragover', (e) => { if (hasFiles(e)) { e.preventDefault(); lastOver = Date.now(); } });
 window.addEventListener('dragleave', (e) => { if (--dragDepth <= 0 || !e.relatedTarget) hideDrop(); });
-setInterval(() => { if (dz() && !dz().hidden && Date.now() - lastOver > 400) hideDrop(); }, 250); // a cancelled drag sends no "leave": this catches it
+setInterval(() => { if (dz() && !dz().hidden && Date.now() - lastOver > 400) hideDrop(); }, 1000); // a cancelled drag sends no "leave": this catches it
 ['mousemove', 'keydown', 'blur', 'mouseup'].forEach((ev) => window.addEventListener(ev, () => { if (dz() && !dz().hidden && Date.now() - lastOver > 150) hideDrop(); }, true));
 // ---------- freeze finder: anything that blocks the screen for long gets written in the log, with what you did just before ----------
 try {
@@ -2086,13 +2204,19 @@ window.addEventListener('drop', async (e) => {
   // what came along with the drag (read now: it's gone after the first wait)
   const dtx = {}; try { for (const t of e.dataTransfer.types) if (t !== 'Files') dtx[t] = String(e.dataTransfer.getData(t) || '').slice(0, 400); } catch {}
   pv.log('drop data: ' + JSON.stringify({ types: [...e.dataTransfer.types], files: [...e.dataTransfer.files].map((f) => f.name + ' ' + f.size + ' ' + f.type), dtx }).slice(0, 1500));
+  // e.dataTransfer is wiped the moment this handler awaits anything, so grab everything now, synchronously:
+  const dropFiles = [...e.dataTransfer.files];
+  const dropPaths = dropFiles.map((f) => { try { return pv.pathForFile(f) || f.path || ''; } catch { return f.path || ''; } });
+  let dropUri = '', dropHtml = '';
+  try { dropUri = e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain') || ''; } catch {}
+  try { dropHtml = e.dataTransfer.getData('text/html') || ''; } catch {}
   if ($('#detail') && !$('#detail').hidden) { e.preventDefault(); hideDrop(); return; } // the game page handles its own drops (mods)
   e.preventDefault();
   hideDrop();
   if (!inElectron) return toast('السحب والإفلات يشتغل داخل البرنامج');
-  if (currentPageId && page()?.type === 'mods') { modsDrop([...e.dataTransfer.files].map((f) => pv.pathForFile(f)).filter(Boolean)); return; } // the Mods page: install them on a game
+  if (currentPageId && page()?.type === 'mods') { modsDrop(dropPaths.filter(Boolean)); return; } // the Mods page: install them on a game
   // mods / translations / texture packs dropped anywhere: they go to a game, not into the apps page
-  const dropped = [...e.dataTransfer.files].map((f) => pv.pathForFile(f)).filter(Boolean);
+  const dropped = dropPaths.filter(Boolean);
   const sniffs = await Promise.all(dropped.map((p) => pv.modsSniff?.(p).catch(() => null)));
   if (dropped.length && sniffs.some((x) => x?.mod)) {
     // everything dropped together from one mod folder (an installer + its licenses folder…) is one mod
@@ -2103,28 +2227,29 @@ window.addEventListener('drop', async (e) => {
   }
   let target = null, lastTarget = null;
   let n = 0, busyN = 0, dupN = 0, why = ''; // added now / downloading or being prepared / already there / why the last one failed
-  const files = [...e.dataTransfer.files];
+  const files = dropFiles;
   // a link dragged in from a browser (no file): add it as a website
   if (!files.length) {
-    const raw = (e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain') || '').split(/\r?\n/).find((x) => x && !x.startsWith('#'));
+    const raw = String(dropUri || '').split(/\r?\n/).find((x) => x && !x.startsWith('#'));
     const u = String(raw || '').trim();
     if (!/^(https?|steam|com\.epicgames\.launcher|spotify):/i.test(u)) { pv.log('drop: no file or link'); return toast('ما عرفت وش هذا 🤔 اسحب ملف أو برنامج أو رابط موقع'); }
     if (!(await safeLink(u))) return toast('ما أضفته 👍');
-    const html = e.dataTransfer.getData('text/html') || '';
+    const html = dropHtml || '';
     const title = (/>([^<>]{2,80})<\/a>/i.exec(html)?.[1] || '').trim();
     const r = await addDroppedLink(u, title);
     if (r === 'dup') return;
     save(); if (!currentPageId) goPage(r.id); else render();
     return toast(`🌐 انضاف الموقع إلى ${r.name}`);
   }
-  for (const f of files) {
+  for (let fi = 0; fi < files.length; fi++) {
+    const f = files[fi];
     let p = '';
     try {
-      p = pv.pathForFile(f) || f.path || '';
+      p = dropPaths[fi] || f.path || '';
       if (!p) {
         // dragged out of a game library (Playnite and the like): the picture comes with the game's name in the page's text
-        const alt = (/<img[^>]*\balt="([^"]{2,120})"/i.exec(dtx['text/html'] || '') || [])[1];
-        const src = (/<img[^>]*\bsrc="file:\/\/\/([^"]+)"/i.exec(dtx['text/html'] || '') || [])[1] || (/^file:\/\/\/(.+)$/i.exec((dtx['text/uri-list'] || '').trim()) || [])[1];
+        const alt = (/<img[^>]*\balt="([^"]{2,120})"/i.exec(dropHtml || '') || [])[1];
+        const src = (/<img[^>]*\bsrc="file:\/\/\/([^"]+)"/i.exec(dropHtml || '') || [])[1] || (/^file:\/\/\/(.+)$/i.exec((dropUri || '').trim()) || [])[1];
         const cover = src ? decodeURIComponent(src).replace(/\//g, '\\') : '';
         if (alt && /\.(jpe?g|png|webp|bmp)$/i.test(f.name)) {
           const name = alt.replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, '&').replace(/&quot;/g, '"').trim();
@@ -2460,7 +2585,7 @@ async function spDockSync(force) {
     area.querySelector('.spd-msg small').textContent = res.notInstalled ? 'ثبّته من متجر مايكروسوفت، وبعدها يفتح هنا داخل البرنامج' : 'ارجع لهالصفحة وجرب مرة ثانية';
   }
 }
-setInterval(() => { if (!window.SB_PAUSED?.()) spDockSync(false); }, 250);
+setInterval(() => { if (!window.SB_PAUSED?.()) spDockSync(false); }, 1000);
 
 // ---------- Hover card: album art + seek bar ----------
 const spPop = document.createElement('div');
@@ -2608,7 +2733,7 @@ spPop.querySelectorAll('.spp-ctrl button').forEach((b) => {
 });
 
 drawSpotify();
-setInterval(pollSpotify, 5000);
+setInterval(() => { if (!window.SB_PAUSED?.() && !document.hidden) pollSpotify(); }, 60000);
 window.addEventListener('focus', pollSpotify);
 setTimeout(pollSpotify, 1500);
 
@@ -2620,7 +2745,7 @@ function openSettings(tab = 'general') {
   if (tab === 'phone') drawRemote();
   if (tab === 'keys') keysStatus();
   if (tab === 'plugins') drawPlugins();
-  if (tab === 'advanced') { pv.drivesList?.().then((ds) => { const sel = $('#advDrive'); if (!sel || !ds) return; sel.innerHTML = '<option value="">اسألني كل مرة</option>' + ds.map((x) => `<option value="${esc(x.root)}">${esc(x.root)} — فاضي ${(x.free / 1073741824).toFixed(0)} GB</option>`).join(''); sel.value = data.settings.installDrive || ''; }); drawDevice(); $('#advLite').checked = !!data.settings.lite; $('#advTorGame').value = data.settings.torGame || ''; $('#advReduceFx').checked = !!data.settings.noBlur; $('#advAutoNext').checked = data.settings.autoNext !== false; $('#advSpWeb').checked = !!data.settings.spWeb; $('#advYtKey').value = data.settings.ytKey || ''; $('#advYtHint').textContent = data.settings.ytKey ? '✓ البحث واستيراد القوائم شغّال' : 'بدونه تقدر بس تلصق روابط يوتيوب. للبحث: فعّل YouTube Data API v3 في console.cloud.google.com وانسخ المفتاح.'; }
+  if (tab === 'advanced') { pv.drivesList?.().then((ds) => { const sel = $('#advDrive'); if (!sel || !ds) return; sel.innerHTML = '<option value="">اسألني كل مرة</option>' + ds.map((x) => `<option value="${esc(x.root)}">${esc(x.root)} — فاضي ${(x.free / 1073741824).toFixed(0)} GB</option>`).join(''); sel.value = data.settings.installDrive || ''; }); drawDevice(); $('#advLite').checked = !!data.settings.lite; $('#advTorGame').value = data.settings.torGame || ''; $('#advReduceFx').checked = !!data.settings.noBlur; $('#advAutoNext').checked = data.settings.autoNext !== false; $('#advSpWeb').checked = !!data.settings.spWeb; $('#advYtKey').value = data.settings.ytKey || ''; $('#advYtHint').textContent = data.settings.ytKey ? '✓ البحث واستيراد القوائم شغّال' : 'بدونه تقدر بس تلصق روابط يوتيوب. للبحث: فعّل YouTube Data API v3 في console.cloud.google.com وانسخ المفتاح.'; if ($('#advDiscordId')) $('#advDiscordId').value = data.settings.discordId || ''; }
   $('#setLang').value = data.settings.lang || 'ar';
   if (tab === 'moods') window.renderMoodSettings?.($('#setMoods'));
   if (tab === 'controls') window.renderControlSettings?.($('#setControls'));
@@ -2642,6 +2767,7 @@ setTimeout(async () => { if (inElectron && data.settings.autostart) autostartSai
 document.querySelectorAll('#settings .tab').forEach((t) => t.onclick = () => { const open = $('#settings').open; if (open) $('#settings').close(); openSettings(t.dataset.tab); });
 // "phone-style emoji": colour emoji drawn like on phones (Google's Noto, free to use) instead of Windows' flat ones
 function applyEmoji() {
+  if (!data || !data.settings) return; // startup: the 300ms timer can fire before data loads — it re-runs once data is ready
   const on = !!data.settings.phoneEmoji, b = document.body;
   b.style.removeProperty('--font'); b.style.removeProperty('--title-font');
   if (!on) return;
@@ -2835,6 +2961,26 @@ function drawPlugins() {
 // ---- advanced ----
 $('#advAutoNext').onchange = () => { data.settings.autoNext = $('#advAutoNext').checked; save(); };
 $('#advYtKey').onchange = () => { data.settings.ytKey = $('#advYtKey').value.trim(); save(); pv.remoteYtKey?.(data.settings.ytKey); $('#advYtHint').textContent = data.settings.ytKey ? '✓ انحفظ المفتاح' : 'انشال المفتاح'; pushRemote(); };
+$('#advDiscordId') && ($('#advDiscordId').onchange = () => { data.settings.discordId = $('#advDiscordId').value.replace(/\D/g, ''); save(); $('#advDiscordHint').textContent = data.settings.discordId ? '✓ انحفظ — بيبيّن لعبتك على دسكورد وانت تلعب' : 'انشال'; });
+let emuUpdating = false;
+pv.onEmuUpdateProgress?.((m) => { const h = $('#advEmuUpdateHint'); if (!h) return;
+  if (m.step === 'download') h.textContent = `⬇ ${m.name}… ${m.pct || 0}% (${m.idx}/${m.n})`;
+  else if (m.step === 'extract') h.textContent = `📦 ${m.name}… (${m.idx}/${m.n})`;
+  else if (m.step === 'check') h.textContent = `🔎 أفحص ${m.name}… (${m.idx}/${m.n})`;
+  else if (m.step === 'uptodate') h.textContent = `✓ ${m.name} محدّث`;
+});
+$('#advEmuUpdate') && ($('#advEmuUpdate').onclick = async () => {
+  if (emuUpdating) return; emuUpdating = true;
+  const btn = $('#advEmuUpdate'), h = $('#advEmuUpdateHint');
+  btn.disabled = true; if (h) h.textContent = '🔎 أفحص التحديثات…'; toast('🔄 أفحص تحديثات المحاكيات…');
+  try {
+    const res = await pv.emuUpdate() || [];
+    const upd = res.filter((r) => r.updated).length, fail = res.filter((r) => !r.ok).length;
+    const msg = upd ? `✓ حدّثت ${upd} محاكي${fail ? ` — فشل ${fail}` : ''}` : (fail ? `ما قدرت أحدّث ${fail}` : '✓ كل المحاكيات محدّثة');
+    if (h) h.textContent = msg; toast(msg, 5000);
+  } catch (e) { if (h) h.textContent = 'ما قدرت أحدّث'; toast('ما قدرت أحدّث المحاكيات', 4000); }
+  finally { emuUpdating = false; btn.disabled = false; }
+});
 $('#advSpWeb').onchange = async () => { const on = $('#advSpWeb').checked; if (on && !(await pv.spWebHas?.())) { $('#advSpWeb').checked = false; return toast('ما لقيت Brave على الجهاز'); } data.settings.spWeb = on; save(); pushRemote(); toast(on ? '🎵 سبوتيفاي صار يشتغل في Brave بالخلفية' : '🎵 سبوتيفاي يشتغل بالتطبيق'); };
 $('#advLite').onchange = () => { data.settings.lite = $('#advLite').checked; save(); applyPlugins(); };
 $('#advTorGame').onchange = () => { data.settings.torGame = $('#advTorGame').value; save(); if (data.settings.torGame) pv.torGameSpeed?.(data.settings.torGame); };
@@ -2871,7 +3017,7 @@ window.addEventListener('unhandledrejection', (e) => { if (/ERR_ABORTED|\(-3\)/.
   data = migrate(await pv.load());
   if (!THEMES.some((t) => t.id === data.theme)) data.theme = 'glass';
   try { paths = await pv.paths(); } catch {}
-  try { drawAvatar(); applyPlugins(); } catch (e) { pv.log('look init: ' + e.message); }
+  try { drawAvatar(); applyPlugins(); applyEmoji(); } catch (e) { pv.log('look init: ' + e.message); }
   if (!data.genresV2) { allItems().forEach((i) => { delete i.genres; delete i.genresTried; }); data.genresV2 = true; save(); } // better names for Steam's "Casual" / "Indie"
   { // a game added twice (once by its path, once as a console game): keep the first, with its picture and play time
     const byPath = new Map(); let gone = 0;
@@ -2901,6 +3047,7 @@ window.addEventListener('unhandledrejection', (e) => { if (/ERR_ABORTED|\(-3\)/.
     f.item.playtime = (f.item.playtime || 0) + secs;
     if (secs >= 30) { f.item.lastPlayed = Date.now(); (data.playLog ||= []).push({ id: f.item.id, t: Date.now(), s: secs }); if (data.playLog.length > 3000) data.playLog.splice(0, data.playLog.length - 3000); }
     save();
+    if (data.settings.discordId) pv.discordSet?.(data.settings.discordId, null); // session ended → clear Discord status
     if (currentPageId === f.page.id) renderPage();
     if (secs >= 60) toast(`لعبت ${f.item.name} ${fmtTime(Math.round(secs / 60))}`);
   });
@@ -3570,7 +3717,24 @@ function renderStats(seg) {
   const when = (t) => !t ? '' : new Date(t).toLocaleDateString(LOC('ar-SA-u-ca-gregory-nu-latn'), { day: 'numeric', month: 'short' });
   const wk = weekGames();
   const wkMax = Math.max(1, ...wk.map((x) => x.m));
-  view.innerHTML = seg + `
+  // 🎁 your year, Spotify-Wrapped style: the headline numbers from this year's play log, with your #1 game
+  const yr = new Date().getFullYear(), yStart = new Date(yr, 0, 1).getTime();
+  const yLog = log.filter((x) => x.t >= yStart), byG = {};
+  for (const x of yLog) byG[x.id] = (byG[x.id] || 0) + x.s;
+  const yTop = Object.entries(byG).map(([id, s]) => ({ item: findItem(id)?.item, m: Math.round(s / 60) })).filter((x) => x.item && x.m > 0).sort((a, b) => b.m - a.m);
+  const yMin = yTop.reduce((a, x) => a + x.m, 0) || total; // the log is capped, so fall back to all-time when it's short
+  const yGames = yTop.length || games.length;
+  const yDays = new Set(yLog.map((x) => new Date(x.t).toDateString())).size;
+  const yWatch = Math.round(Object.entries(data.watchLog || {}).filter(([k]) => +String(k).split('-')[0] === yr).reduce((a, [, day]) => a + Object.values(day).reduce((s, e) => s + (e[0] || 0), 0), 0) / 60);
+  const top1 = yTop[0] || (games[0] ? { item: games[0], m: playMinutes(games[0]) } : null);
+  const cell = (b, s) => `<div><div style="font-size:18px;font-weight:800">${b}</div><div style="opacity:.85;font-size:12px">${s}</div></div>`;
+  const wrap = (yMin > 0 || top1) ? `<div style="margin:12px 0;padding:18px;border-radius:18px;background:linear-gradient(135deg,#6d28d9,#db2777,#f59e0b);color:#fff;box-shadow:0 10px 30px #0005">
+    <div style="font-size:20px;font-weight:800;margin-bottom:12px">🎁 ملخص سنتك ${yr}</div>
+    ${top1 ? `<div style="display:flex;gap:12px;align-items:center;margin-bottom:14px">${pic(top1.item) ? `<img src="${esc(pic(top1.item))}" style="width:64px;height:84px;object-fit:cover;border-radius:10px;box-shadow:0 4px 12px #0007" alt="">` : ''}<div><div style="opacity:.85;font-size:13px">👑 أكثر لعبة لعبتها</div><div dir="auto" style="font-size:20px;font-weight:800">${esc(top1.item.name)}</div><div style="opacity:.9">${fmtTime(top1.m)}</div></div></div>` : ''}
+    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;text-align:center">${cell(fmtTime(yMin), 'لعب')}${cell(yGames, 'لعبة')}${cell(yDays, 'يوم')}${cell(fmtTime(yWatch), '📺 مشاهدة')}</div>
+    ${yTop.length > 1 ? `<div style="margin-top:14px;display:flex;flex-direction:column;gap:6px">${yTop.slice(0, 5).map((x, n) => `<div style="display:flex;gap:8px;align-items:center;background:#ffffff22;border-radius:8px;padding:6px 10px"><span style="font-weight:800;width:18px">${n + 1}</span><b dir="auto" style="flex:1">${esc(x.item.name)}</b><span style="opacity:.9">${fmtTime(x.m)}</span></div>`).join('')}</div>` : ''}
+  </div>` : '';
+  view.innerHTML = seg + wrap + `
     <div class="st-cards"><div><b>${fmtTime(total)}</b><small>كل وقتك</small></div><div><b>${fmtTime(week)}</b><small>آخر ٧ أيام</small></div><div><b>${fmtTime(month)}</b><small>آخر ٣٠ يوم</small></div><div><b>${games.length}</b><small>لعبة لعبتها</small></div><div><b>${fmtTime(weekWatch().reduce((a, x) => a + x.m, 0))}</b><small>📺 تابعت آخر ٧ أيام</small></div></div>
     <div class="st-days">${days.map((x) => `<div title="${when(x.d)}: ${fmtTime(x.m)}"><i style="height:${Math.round((x.m / maxD) * 100)}%"></i><small>${x.d.getDate()}</small></div>`).join('')}</div>
     <h3 class="st-h">🗓 هالأسبوع${wk[0] ? ` <small>أكثر لعبة: <b dir="auto">${esc(wk[0].item.name)}</b></small>` : ''}</h3>
