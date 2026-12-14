@@ -46,19 +46,27 @@
 
   // ---- the next episode ----
   const norm = (x) => String(x || '').replace(/[أإآ]/g, 'ا').replace(/ه(?=\s|$)/g, 'ة').replace(/\s+/g, ' ').trim();
-  const epIn = (x) => { const m = /(?:الحلقة|حلقة|episode|ep)\s*[-_.]?\s*(\d{1,4})/i.exec(norm(x)); return m ? +m[1] : 0; };
+  const epIn = (x) => { const m = /(?:s\d{1,3}\s*[-_.]?\s*e|الحلقة|حلقة|episode|\bep)\s*[-_.]?\s*(\d{1,4})/i.exec(norm(x)); return m ? +m[1] : 0; };
   const hrefText = (a) => { let h = ''; try { h = decodeURIComponent(a.href); } catch { h = a.href; } return h.replace(/[-_/]+/g, ' '); };
   window.__sbNext = async () => {
     const here = location.href.split('#')[0];
     const links = [...document.querySelectorAll('a[href]')].filter((a) => a.host === location.host && a.href.split('#')[0] !== here);
-    // 1) the site's own "next episode" button
-    const own = links.find((a) => /(الحلقة التالية|next episode|episode suivant|التالي)/i.test(norm(a.textContent + ' ' + (a.title || '') + ' ' + (a.getAttribute('aria-label') || ''))) && !/(السابق|previous|prev)/i.test(norm(a.textContent)));
+    const txt = (a) => norm(a.textContent + ' ' + (a.title || '') + ' ' + (a.getAttribute('aria-label') || ''));
+    const NEXT_RE = /(التالية|التاليه|الجايه|القادمة|القادمه|next\b|siguiente|pr[oó]ximo|suivant|prossimo|下一|次の|다음)/i;
+    const PREV_RE = /(السابق|السابقة|السابقه|previous|\bprev\b|anterior|pr[eé]c[eé]dent|이전)/i;
+    // 0) an explicit rel="next" link (many sites set one)
+    const rel = [...document.querySelectorAll('a[rel~="next" i][href]')].find((a) => a.host === location.host && a.href.split('#')[0] !== here);
+    if (rel) return rel.href;
+    // 1) the site's own "next" button, in any language
+    const own = links.find((a) => NEXT_RE.test(txt(a)) && !PREV_RE.test(txt(a)));
     if (own) return own.href;
-    // 2) episode n+1 in the list of episodes
+    // 2) episode n+1 in the list — by the number in the link text OR in its address
     let hereText = ''; try { hereText = decodeURIComponent(here).replace(/[-_/]+/g, ' '); } catch {}
     const cur = epIn(document.title) || epIn(hereText);
     if (cur) {
-      const next = links.find((a) => epIn(a.textContent) === cur + 1 && epIn(hrefText(a)) === cur + 1) || links.find((a) => epIn(a.textContent) === cur + 1);
+      const next = links.find((a) => epIn(a.textContent) === cur + 1 && epIn(hrefText(a)) === cur + 1)
+        || links.find((a) => epIn(a.textContent) === cur + 1)
+        || links.find((a) => epIn(hrefText(a)) === cur + 1);
       if (next) return next.href;
     }
     // 3) the last episode of a season: episode 1 of the next season

@@ -1745,7 +1745,7 @@ function openWeb(item) {
   wv.setAttribute('src', url);
   host.appendChild(wv);
 
-  let wcId = null, seeked = true, waited = 0; // never auto-seek: the video plays normally, no resume jump
+  let wcId = null, seeked = resumeAt < 1, waited = 0; // if you had a saved spot in this episode, jump back to it once the video loads
   let watchPos = 0, watchEpKey = '', lastD = 0; // to put you back where you were when you switch the server
   let zoomOn = false, zoomPick = null; // pick-a-region zoom (works on any site, since it's the webview's own zoom)
   const applyZoomUI = () => { const ww = $('#webWrap'); if (!ww) return; ww.classList.toggle('wv-zoomed', !!zoomOn); if (!zoomOn) ww.classList.remove('wv-bar'); }; // hide the top bar while zoomed
