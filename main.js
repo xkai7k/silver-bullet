@@ -3127,6 +3127,8 @@ app.on('web-contents-created', (_e, contents) => {
 });
 ipcMain.handle('clip:image', (_e, src) => { try { const { clipboard, nativeImage } = require('electron'); const img = /^data:/.test(src) ? nativeImage.createFromDataURL(src) : nativeImage.createFromPath(String(src).replace(/^file:\/+/, '')); if (img.isEmpty()) return false; clipboard.writeImage(img); return true; } catch { return false; } });
 ipcMain.handle('clip:write', (_e, text) => { try { require('electron').clipboard.writeText(String(text || '')); return true; } catch { return false; } });
+// open the current page in the user's real browser (e.g. to pass a "verify you're human" check there)
+ipcMain.handle('web:openExternal', (_e, url) => { try { if (/^https?:\/\//i.test(String(url))) { shell.openExternal(String(url)); return true; } } catch {} return false; });
 
 // Only one Preview window: opening it again just brings the existing one to the front.
 const gotLock = app.requestSingleInstanceLock();

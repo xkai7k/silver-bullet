@@ -54,6 +54,7 @@ const pv = {
   emuUpdate: async () => [],
   onEmuUpdateProgress: () => {},
   discordSet: async () => {},
+  openExternal: async () => {},
   onEmuProgress: () => {},
   discoverEmus: async () => ({ folders: [], emus: [] }),
   fullscreen: async () => false,
@@ -1911,6 +1912,7 @@ function openWeb(item) {
   $('#wvFwd').onclick = () => wv.canGoForward() && wv.goForward();
   $('#wvReload').onclick = () => wv.reload();
   $('#wvHome').onclick = () => wv.loadURL(item.target);
+  $('#wvExternal') && ($('#wvExternal').onclick = () => { let u = ''; try { u = wv.getURL(); } catch {} if (!/^https?:/i.test(u)) return toast('ما فيه صفحة أفتحها'); pv.openExternal(u); toast('🌐 فتحتها في متصفحك — كمّل التحقق هناك'); });
   $('#wvBarToggle') && ($('#wvBarToggle').onclick = () => $('#webWrap').classList.toggle('wv-bar'));
   $('#wvZoom').onclick = () => {
     if (zoomOn || zoomPick) return resetZoom(); // already zoomed (or picking) → back to normal

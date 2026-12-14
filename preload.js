@@ -59,6 +59,7 @@ contextBridge.exposeInMainWorld('api', {
   emuUpdate: () => ipcRenderer.invoke('emu:update'),
   onEmuUpdateProgress: (cb) => ipcRenderer.on('emu:updateProgress', (_e, m) => cb(m)),
   discordSet: (id, name) => ipcRenderer.invoke('discord:set', id, name),
+  openExternal: (url) => ipcRenderer.invoke('web:openExternal', url),
   onEmuProgress: (cb) => ipcRenderer.on('emu:progress', (_e, m) => cb(m)),
   romLaunch: (id, rom, con, emu) => ipcRenderer.invoke('rom:launch', id, rom, con, emu),
   romsList: () => ipcRenderer.invoke('roms:list'),
