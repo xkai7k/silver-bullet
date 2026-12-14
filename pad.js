@@ -53,8 +53,8 @@
     const isPinned = (n) => !!pinned && (flatN(n).includes(flatN(pinned).slice(0, 8)) || flatN(pinned).includes(flatN(n).slice(0, 8)));
     // Xbox 360 pads and Bluetooth "Hands-Free" headsets report a fake/stale number → show just the icon, UNLESS you
     // picked that headset yourself (then we show its number, marked ~ because it may be an estimate).
-    const fakePct = (n) => !isPinned(n) && (/xbox 360|360 controller for windows/i.test(n) || /hands-?free/i.test(n));
-    const all = [...btList.map((d) => ({ name: d.name, pct: fakePct(d.name) ? null : d.battery, approx: d.approx || isPinned(d.name), wired: d.wired, charging: d.charging, kind: d.kind })), ...(padBattery && !btList.some((d) => /dualsense|dualshock|playstation|wireless controller/i.test(d.name)) ? [padBattery] : [])];
+    const fakePct = (n) => !isPinned(n) && /xbox 360|360 controller for windows/i.test(n); // only the Xbox 360 pad is truly fake; headsets do update
+    const all = [...btList.map((d) => ({ name: d.name, pct: fakePct(d.name) ? null : d.battery, approx: d.approx || isPinned(d.name) || /hands-?free/i.test(d.name), wired: d.wired, charging: d.charging, kind: d.kind })), ...(padBattery && !btList.some((d) => /dualsense|dualshock|playstation|wireless controller/i.test(d.name)) ? [padBattery] : [])];
     // wireless things that don't tell their battery still show up (just the icon; hover for the name)
     const flat = (x) => String(x).toLowerCase().replace(/[^a-z0-9]/g, '');
     const pads = [...(navigator.getGamepads?.() || [])].filter(Boolean).map((g) => ({ name: g.id.replace(/\s*\(.*$/, ''), kind: 'pad' }));
@@ -76,7 +76,14 @@
   function openHeadsetPicker() {
     const flatN = (x) => String(x).toLowerCase().replace(/[^a-z0-9]/g, '');
     const src = [];
-    const add = (name, kind) => { if (!name) return; if (!(kind === 'audio' || iconFor(name) === '🎧')) return; if (src.some((x) => flatN(x.name) === flatN(name))) return; src.push({ name, kind: kind || 'audio' }); };
+    const add = (name, kind) => {
+      if (!name) return;
+      if (!(kind === 'audio' || iconFor(name) === '🎧')) return;
+      const k = flatN(name);
+      const i = src.findIndex((x) => { const xk = flatN(x.name); return xk.includes(k.slice(0, 10)) || k.includes(xk.slice(0, 10)); });
+      if (i >= 0) { if (name.length < src[i].name.length) src[i].name = name; return; } // same device under two names (e.g. "…Hands-Free") → keep the cleaner one
+      src.push({ name, kind: kind || 'audio' });
+    };
     for (const d of btList) add(d.name, d.kind);
     for (const w of wireless) add(w.name, w.kind);
     try { for (const w of (data.device && data.device.wireless) || []) add(w.name, w.kind); } catch {}

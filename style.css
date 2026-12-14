@@ -218,6 +218,12 @@ body[data-theme="classic"] .chip { border-radius: 0; }
 #wvHost webview { position: absolute; inset: 0; width: 100%; height: 100%; }
 body.wv-full #webWrap { z-index: 2147483000; background: #000; }
 body.wv-full .webbar { display: none !important; }
+/* zoomed watch: hide the top bar for an immersive view; a small handle pulls it back */
+#webWrap.wv-zoomed .webbar { position: absolute; top: 0; left: 0; right: 0; z-index: 8; border-bottom: 0; transition: transform .18s ease, opacity .18s ease; transform: translateY(-110%); opacity: 0; pointer-events: none; }
+#webWrap.wv-zoomed.wv-bar .webbar { transform: none; opacity: 1; pointer-events: auto; box-shadow: 0 8px 24px #000b; }
+#wvBarToggle { display: none; }
+#webWrap.wv-zoomed #wvBarToggle { display: grid; place-items: center; position: absolute; top: 6px; left: 50%; transform: translateX(-50%); z-index: 9; width: 48px; height: 22px; border: 0; border-radius: 0 0 12px 12px; background: #000b; color: #fff; cursor: pointer; font-size: 13px; line-height: 1; }
+#webWrap.wv-zoomed.wv-bar #wvBarToggle { top: 54px; }
 body.wv-full #emuProg, body.wv-full #toast { display: none !important; }
 
 /* ---------- Dialogs ---------- */

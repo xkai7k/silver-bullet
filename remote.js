@@ -343,6 +343,17 @@ module.exports = function setupRemote({ ipcMain, app, net, log, wakeHelper, getW
         if (u.pathname === '/api/ping') return json(res, { ok: u.searchParams.get('k') === cfg.key, host: host() }, 200, { 'Access-Control-Allow-Origin': '*' });
         if (u.pathname === '/manifest.json') { res.writeHead(200, { 'Content-Type': 'application/manifest+json' }); return res.end(JSON.stringify({ name: 'Silver Bullet', short_name: 'Silver Bullet', start_url: '/?k=' + cfg.key, display: 'standalone', background_color: '#0d0f14', theme_color: '#0d0f14' })); }
         if (u.searchParams.get('k') !== cfg.key) { res.writeHead(403, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end('<meta name="viewport" content="width=device-width"><body style="font-family:system-ui;background:#0d0f14;color:#eee;padding:24px;text-align:center" dir="rtl"><h2>🔒 الرابط قديم</h2><p>صوّر الباركود من جديد: الإعدادات ← الجوال</p><p dir="ltr">Old link: scan the QR again (Settings → Phone)</p></body>'); }
+        // معرّب (Muarrib): يحوّلك لنسخة الجوال حقته (الخرائط والدليل) — لو مو شغال يقول لك
+        if (u.pathname === '/muarrib') {
+          try {
+            const a = JSON.parse(fs.readFileSync(path.join(process.env.APPDATA || '', 'Muarrib', 'api.json'), 'utf8'));
+            const r = await fetch(`http://127.0.0.1:${a.port || 47800}/api/mobile`, { headers: { 'X-Muarrib-Token': a.token } });
+            const j = await r.json();
+            if (j && j.url) { res.writeHead(302, { Location: j.url }); return res.end(); }
+          } catch {}
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+          return res.end('<meta name="viewport" content="width=device-width"><body style="font-family:system-ui;background:#0d0f14;color:#eee;padding:24px;text-align:center" dir="rtl"><h2>معرّب مو شغال</h2><p>شغّله على الكمبيوتر وجرب مرة ثانية</p><p><a style="color:#7cc" href="javascript:history.back()">رجوع</a></p></body>');
+        }
         if (u.pathname === '/') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); return res.end(page()); }
         const ipOf = () => String(req.socket.remoteAddress || '').replace(/^::ffff:/, '');
         if (u.pathname === '/api/state') return json(res, await api('state', { dev: { id: u.searchParams.get('d'), name: u.searchParams.get('n') } }, 'wifi', ipOf()));
@@ -701,7 +712,7 @@ video{width:100%;border-radius:12px;background:#000;margin-top:10px}
 .sw{width:34px;height:34px;border-radius:50%;border:2px solid transparent!important;padding:0!important}.sw.on,.opt.on{border-color:var(--acc)!important}.opt{padding:8px 12px;border-radius:12px;border:2px solid var(--line);background:none;color:var(--text);font:inherit}
 </style></head><body>
 <header><h1>🎮 Silver Bullet <small id="who"></small></h1><div id="bats"></div>
-<div class="tabs"><button data-t="games" class="on" data-i="games"></button><button data-t="watch" data-i="watch"></button><button data-t="dl" data-i="dl"></button><button data-t="shots" data-i="shots"></button><button data-t="files" data-i="files"></button><button data-t="deck" data-i="deck"></button><button data-t="mixer" data-i="mixer"></button><button data-t="pc" data-i="pc"></button></div></header>
+<div class="tabs"><button data-t="games" class="on" data-i="games"></button><button data-t="watch" data-i="watch"></button><button data-t="dl" data-i="dl"></button><button data-t="shots" data-i="shots"></button><button data-t="files" data-i="files"></button><button data-t="deck" data-i="deck"></button><button data-t="mixer" data-i="mixer"></button><button data-t="pc" data-i="pc"></button><a href="#" onclick="location.href='/muarrib'+location.search;return false" style="text-decoration:none;color:inherit;display:inline-flex;align-items:center;padding:8px 12px;white-space:nowrap" title="معرّب: الخرائط والدليل">🗺️ معرّب</a></div></header>
 <main>
 <div id="fix"></div><div id="inst" class="card" hidden></div>
 <section id="games"><div class="sub"><button data-g="inst" class="on" data-i="inst"></button><button data-g="lib" data-i="lib"></button></div>

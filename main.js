@@ -2627,9 +2627,10 @@ ipcMain.handle('video:ctl', (_e, wcId, what, arg) => eachFrame(wcId, (f) => f.ex
   const v = vids.sort((a, b) => b.duration - a.duration)[0];
   const w = ${JSON.stringify(String(what))};
   if (w === 'toggle') { if (v.paused) v.play(); else v.pause(); }
+  else if (w === 'play') { const p = v.play(); if (p && p.catch) p.catch(() => { v.muted = true; v.play().catch(() => {}); }); return !v.paused || true; }
   else if (w === 'back') v.currentTime = Math.max(0, v.currentTime - ${Number(arg) || 10});
   return true;
-})()`)));
+})()`, true))); // userGesture=true so autoplay is allowed in whatever frame holds the player
 const VIDEO_JS = `(() => {
   const vids = [...document.querySelectorAll('video')].filter(v => v.duration && isFinite(v.duration) && v.duration > 30);
   if (!vids.length) return null;

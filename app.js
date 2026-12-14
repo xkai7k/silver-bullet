@@ -1747,7 +1747,23 @@ function openWeb(item) {
   let wcId = null, seeked = true, waited = 0; // never auto-seek: the video plays normally, no resume jump
   let watchPos = 0, watchEpKey = '', lastD = 0; // to put you back where you were when you switch the server
   let zoomOn = false, zoomPick = null; // pick-a-region zoom (works on any site, since it's the webview's own zoom)
-  const resetZoom = () => { zoomOn = false; try { wv.setZoomFactor(1); } catch {} $('#wvZoom')?.classList.remove('on'); if (zoomPick) { zoomPick.remove(); zoomPick = null; } };
+  const applyZoomUI = () => { const ww = $('#webWrap'); if (!ww) return; ww.classList.toggle('wv-zoomed', !!zoomOn); if (!zoomOn) ww.classList.remove('wv-bar'); }; // hide the top bar while zoomed
+  const resetZoom = () => { zoomOn = false; try { wv.setZoomFactor(1); } catch {} $('#wvZoom')?.classList.remove('on'); applyZoomUI(); if (zoomPick) { zoomPick.remove(); zoomPick = null; } };
+  // auto-zoom to the player (used when carrying your zoom to the next episode): find the biggest video/iframe and fill the view with it
+  async function autoZoomToVideo() {
+    try {
+      const host = $('#wvHost'); const W = host.clientWidth, H = host.clientHeight;
+      const r = await wv.executeJavaScript(`(() => { const e = [...document.querySelectorAll('iframe,video')].map(x => x.getBoundingClientRect()).filter(b => b.width > 200 && b.height > 140).sort((a,b)=> b.width*b.height - a.width*a.height)[0]; return e ? { l: e.left, t: e.top, w: e.width, h: e.height, sx: scrollX, sy: scrollY } : null; })()`);
+      if (!r) return;
+      const s = Math.max(1.05, Math.min(W / r.w, H / r.h, 4));
+      if (s < 1.08) return; // player already fills the view — no point
+      try { wv.setZoomFactor(s); } catch {}
+      const nx = Math.max(0, Math.round((r.sx + r.l) * s - (W - r.w * s) / 2));
+      const ny = Math.max(0, Math.round((r.sy + r.t) * s - (H - r.h * s) / 2));
+      setTimeout(() => { wv.executeJavaScript(`window.scrollTo(${nx}, ${ny})`).catch(() => {}); }, 80);
+      zoomOn = true; $('#wvZoom')?.classList.add('on'); applyZoomUI();
+    } catch {}
+  }
   wv.addEventListener('dom-ready', () => { try { wcId = wv.getWebContentsId(); } catch {} });
   // the site's own full-screen button: the video takes the whole screen, no bar or line above it
   let wasFull = false;
@@ -1782,7 +1798,7 @@ function openWeb(item) {
   wv.addEventListener('did-navigate', remember);
   // ▶ next episode: a button over the video near the end; when the episode ends it counts 10 s and goes on (✕ stops it)
   const epBox = document.createElement('div'); epBox.id = 'wvEp'; epBox.hidden = true; host.appendChild(epBox);
-  let nextUrl = null, nextFor = '', epShown = '', cdTimer = null, cdLeft = 0, cdOff = false, autoPlayUntil = 0;
+  let nextUrl = null, nextFor = '', epShown = '', cdTimer = null, cdLeft = 0, cdOff = false, autoPlayUntil = 0, wasZoomed = false;
   const epKey = (u) => String(u || '').split('#')[0].split('?')[0].replace(/\/+$/, '');
   const markWatched = () => { try { wv.executeJavaScript(`window.__sbWatched=${JSON.stringify(item.watched || [])};window.__sbMark&&window.__sbMark()`).catch(() => {}); } catch {} };
   wv.addEventListener('dom-ready', markWatched);
@@ -1790,10 +1806,26 @@ function openWeb(item) {
   const goNext = () => {
     if (!nextUrl) return; stopCd();
     pv.log('next episode -> ' + nextUrl); toast('▶ الحلقة التالية…');
-    item.lastTime = 0; autoPlayUntil = Date.now() + 15000; wv.loadURL(nextUrl);
+    wasZoomed = zoomOn; // carry your zoom over to the next episode
+    item.lastTime = 0; autoPlayUntil = Date.now() + 20000; wv.loadURL(nextUrl);
   };
-  // after moving to the next episode: start the player on its own (with a real gesture so autoplay is allowed)
-  wv.addEventListener('dom-ready', () => { if (Date.now() < autoPlayUntil) { try { wv.executeJavaScript('window.__sbAutoplay&&window.__sbAutoplay()', true).catch(() => {}); } catch {} } });
+  // after moving to the next episode: actually start the player — the video sits in a cross-origin iframe, so the
+  // top-page __sbAutoplay can't reach it; pv.videoCtl plays it in whatever frame it lives in (with a real gesture).
+  wv.addEventListener('dom-ready', () => {
+    if (Date.now() >= autoPlayUntil) return;
+    try { wv.executeJavaScript('window.__sbAutoplay&&window.__sbAutoplay()', true).catch(() => {}); } catch {}
+    let tries = 0;
+    const tryPlay = async () => {
+      if (openItem !== item || Date.now() >= autoPlayUntil) return;
+      tries++;
+      try { await pv.videoCtl(wcId, 'play'); } catch {}
+      let st = null; try { st = await pv.videoState(wcId); } catch {}
+      if (st && st.playing) { if (wasZoomed) setTimeout(autoZoomToVideo, 700); wasZoomed = false; return; }
+      if (tries < 10) setTimeout(tryPlay, 1300);
+      else if (wasZoomed) { setTimeout(autoZoomToVideo, 700); wasZoomed = false; }
+    };
+    setTimeout(tryPlay, 900);
+  });
   const drawEp = () => {
     const want = cdLeft ? 'c' + cdLeft : nextUrl ? 'n' : '';
     if (want === epShown) return;
@@ -1836,6 +1868,7 @@ function openWeb(item) {
   clearInterval(videoPoll);
   videoPoll = setInterval(async () => {
     if (!wcId || openItem !== item) return;
+    if (document.hidden || window.SB_PAUSED?.()) return; // in a game / window hidden: skip the poll so the game isn't slowed
     waited += 2;
     const st = await pv.videoState(wcId).catch(() => null);
     window.__wvVideo = { st, at: Date.now(), wcId }; // "watch with me" reads this instead of asking the page a second time
@@ -1878,6 +1911,7 @@ function openWeb(item) {
   $('#wvFwd').onclick = () => wv.canGoForward() && wv.goForward();
   $('#wvReload').onclick = () => wv.reload();
   $('#wvHome').onclick = () => wv.loadURL(item.target);
+  $('#wvBarToggle') && ($('#wvBarToggle').onclick = () => $('#webWrap').classList.toggle('wv-bar'));
   $('#wvZoom').onclick = () => {
     if (zoomOn || zoomPick) return resetZoom(); // already zoomed (or picking) → back to normal
     const host = $('#wvHost');
@@ -1906,7 +1940,7 @@ function openWeb(item) {
       const nx = Math.max(0, Math.round((cs[0] + l) * s - (W - w * s) / 2));
       const ny = Math.max(0, Math.round((cs[1] + t) * s - (H - h * s) / 2));
       setTimeout(() => { wv.executeJavaScript(`window.scrollTo(${nx}, ${ny})`).catch(() => {}); }, 80);
-      zoomOn = true; $('#wvZoom').classList.add('on');
+      zoomOn = true; $('#wvZoom').classList.add('on'); applyZoomUI();
       toast('🔍 كبّرت الجزء اللي حددته — اضغط 🔍 ترجّع الحجم');
     };
   };
