@@ -3313,7 +3313,7 @@ window.addEventListener('unhandledrejection', (e) => { if (/ERR_ABORTED|\(-3\)/.
   }
   // Retro Project console games that dropped out while Retro had their files hidden (all in the same minute): they come back
   if (!data.retroBackV1) { for (const k of Object.keys(data.removed || {})) if (/^rom:[a-z]:\\retro project\\/i.test(k)) delete data.removed[k]; data.retroBackV1 = true; save(); }
-  if (inElectron && !data.gamesFixV1) setTimeout(gamesFix, 15000);
+  if (inElectron) setTimeout(gamesFix, 15000); // every start: a game deleted while another copy of it is installed shouldn't stay twice
   if (!data.artV12) { (page('games')?.items || []).forEach((i) => { if (!i.rom && /^https?:/.test(i.image || '') && !/steamstatic|steampowered|akamaihd|wikimedia|wikipedia|epicgames|unrealengine|libretro|githubusercontent/.test(i.image)) { i.image = ''; delete i.artTried2; } }); data.artV12 = true; save(); }
   if (!data.appsV3) { const ap = page('apps'); if (ap) { ap.items = ap.items.filter((i) => !/reset|skinned|updater|safe mode|for business/i.test(i.name)); ap.items.forEach((i) => { if (i.image && !i.noArt) i.image = ''; if (/\.lnk$/i.test(i.target || '')) delete i.icon; }); } data.appsV3 = true; save(); setTimeout(async () => { for (const i of page('apps')?.items || []) if (!i.icon && !/^shell:/i.test(i.target)) { try { i.icon = await pv.fileIcon(i.target); } catch {} } save(); if (currentPageId === 'apps') renderPage(); }, 5000); }
   if (!data.appsArtV1) { (page('apps')?.items || []).forEach((i) => { if (/wikimedia|wikipedia/.test(i.image || '')) i.image = ''; }); allItems().forEach((i) => { if (i.store) i.image = ''; }); data.appsArtV1 = true; save(); }
@@ -3630,7 +3630,6 @@ setTimeout(tidyShared, 90000); setInterval(tidyShared, 30 * 60 * 1000);
 // - an emulator listed twice (a second copy in Downloads): the one in the Emulators folder stays
 // - a console game that dropped to "مكتبتي" while its file is still there (Retro Project had hidden it): back to the games
 async function gamesFix() {
-  if (data.gamesFixV1) return;
   const lines = [];
   const hasFile = (i) => !!(i.rom || i.target || i.emuId);
   const flat = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]/g, '');
@@ -3653,7 +3652,7 @@ async function gamesFix() {
       for (const g of drop) { merge(keep, g); p.items.splice(p.items.indexOf(g), 1); lines.push(`twice: ${keep.name} (kept ${keep.rom || keep.target})`); }
     }
   }
-  const back = allItems().filter((i) => i.owned && i.romWas && !i.rom);
+  const back = allItems().filter((i) => i.owned && i.romWas && !i.rom && !i.down); // not one you moved down yourself
   if (back.length && pv.pathsCheck) {
     const bad = new Set(((await pv.pathsCheck(back.map((i) => ({ id: i.id, rom: i.romWas })))) || []).map((x) => x.id));
     for (const i of back) if (!bad.has(i.id)) {
@@ -3662,10 +3661,10 @@ async function gamesFix() {
       lines.push(`file still there, back in the games: ${i.name}`);
     }
   }
-  data.gamesFixV1 = true; save(); render();
+  if (lines.length) { save(); render(); }
   pv.log('games tidy: ' + (lines.length ? lines.join(' | ') : 'nothing to fix'));
 }
-window.__gamesFix = () => { delete data.gamesFixV1; return gamesFix(); };
+window.__gamesFix = gamesFix;
 
 // ---------- A Steam game from "مكتبتي" that is now installed moves up to the installed games ----------
 function promoteSteam(ids) {
@@ -3742,6 +3741,7 @@ async function renderDeals(seg) {
   $('#dlFind').onclick = find; $('#dlQ').onkeydown = (e) => { if (e.key === 'Enter') find(); };
 }
 function renderStats(seg) {
+  const pic = (i) => (i.noArt ? '' : (i.image || i.hero || '')); // the top game's picture (was only defined inside pushRemote: the stats page crashed)
   const games = allItems().filter((i) => isGameItem(i) && playMinutes(i) > 0).sort((a, b) => playMinutes(b) - playMinutes(a));
   const total = games.reduce((a, i) => a + playMinutes(i), 0);
   const log = data.playLog || [];
