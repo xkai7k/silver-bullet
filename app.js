@@ -861,13 +861,37 @@ function torLibProgress(items) {
 }
 // ---------- search inside a page ----------
 let pageQuery = { id: '', q: '' };
+// Arabic typed for an English name ("ماين" → Minecraft, "زيلدا" → Zelda): both sides become their consonant sounds,
+// and the long vowel after the first letter (ا / و / ي) has to fit the English one (Mario, not Murky)
+const AR_SND = { 'ب': 'b', 'پ': 'b', 'ت': 't', 'ط': 't', 'ث': 's', 'ج': 'k', 'چ': 's', 'خ': 'k', 'د': 'd', 'ض': 'd', 'ذ': 'z', 'ز': 'z', 'ظ': 'z', 'ر': 'r', 'س': 's', 'ص': 's', 'ش': 's', 'غ': 'k', 'ف': 'f', 'ڤ': 'f', 'ق': 'k', 'ك': 'k', 'گ': 'k', 'ل': 'l', 'م': 'm', 'ن': 'n' };
+const AR_V = { 'ا': 'aei', 'أ': 'aei', 'آ': 'aei', 'ى': 'aei', 'و': 'ouwa', 'ؤ': 'ouwa', 'ي': 'ieya', 'ئ': 'ieya' };
+const sndAr = (w) => [...w].map((c) => AR_SND[c] || '').join('').replace(/(.)\1+/g, '$1');
+const sndEn = (w) => w.toLowerCase().replace(/ph/g, 'f').replace(/ch|sh/g, 's').replace(/ck|[cqgjx]/g, 'k').replace(/p/g, 'b').replace(/v/g, 'f').replace(/[^a-z]/g, '').replace(/[aeiouywh]/g, '').replace(/(.)\1+/g, '$1');
+const AR_RE = /[ء-ي]/;
+function soundsLike(name, q) {
+  q = String(q || '').trim();
+  if (!AR_RE.test(q)) return false;
+  const qs = q.split(/\s+/).map(sndAr).join('');
+  if (qs.length < 2) return false;
+  const first = [...q.split(/\s+/)[0]]; const ci = first.findIndex((c) => AR_SND[c]);
+  const hint = ci >= 0 ? AR_V[first[ci + 1]] || '' : ''; // "ما…" → a/e/i, "مو…" → o/u
+  const raw = String(name).replace(/([a-z])([A-Z])/g, '$1 $2').split(/[^A-Za-z0-9À-ɏ]+/).filter(Boolean).map((w) => w.normalize('NFD').replace(/[̀-ͯ]/g, ''));
+  const words = raw.map(sndEn);
+  for (let i = 0; i < (qs.length <= 2 ? 2 : words.length); i++) {
+    if (!words[i] || !words.slice(i).join('').startsWith(qs)) continue;
+    const v = /^[^aeiouy]*([aeiouy])/i.exec(raw[i])?.[1]?.toLowerCase();
+    if (hint && v && !hint.includes(v)) continue;
+    return true;
+  }
+  return false;
+}
 const searchKey = (x) => String(x || '').toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/[^a-z0-9\u0600-\u06ff]/g, '');
 function applySearch(p) {
   const q = searchKey(pageQuery.id === p.id ? pageQuery.q : '');
   let hits = 0;
   view.querySelectorAll('.tile[data-item]').forEach((t) => {
     const it = p.items.find((i) => i.id === t.dataset.item);
-    const ok = !q || (it && (searchKey(it.name).includes(q) || searchKey(it.voice).includes(q)));
+    const ok = !q || (it && (searchKey(it.name).includes(q) || searchKey(it.voice).includes(q) || soundsLike(it.name, pageQuery.q)));
     t.hidden = !ok; if (ok) hits++;
   });
   view.querySelectorAll('.tile.add, #seriesBox, .series-dirs').forEach((t) => { t.hidden = !!q; });
@@ -1080,7 +1104,7 @@ function openSearch() {
   const run = () => {
     const q = norm(inp.value);
     if (!q) { res.innerHTML = ''; return; }
-    const hits = allItems().map((i) => ({ i, f: findItem(i.id) })).filter((x) => norm(x.i.name).includes(q)).slice(0, 40);
+    const hits = allItems().map((i) => ({ i, f: findItem(i.id) })).filter((x) => norm(x.i.name).includes(q) || soundsLike(x.i.name, inp.value)).slice(0, 40);
     res.innerHTML = hits.map((x) => '<button class="uni-hit" data-id="' + esc(x.i.id) + '" style="display:flex;gap:10px;align-items:center;text-align:start;padding:10px 12px;border-radius:10px;border:0;background:#1b1f28;color:#fff;font:inherit;cursor:pointer"><span style="font-size:18px">' + badge(x.f && x.f.page) + '</span><b dir="auto" style="flex:1">' + esc(x.i.name) + '</b><small style="opacity:.55">' + esc((x.f && x.f.page && x.f.page.name) || '') + '</small></button>').join('') || '<div style="opacity:.6;text-align:center;padding:20px">ما لقيت شي</div>';
     res.querySelectorAll('.uni-hit').forEach((b) => b.onclick = () => { const f = findItem(b.dataset.id); close(); if (f) window.openDetail ? window.openDetail(f.item) : launchItem(f.item); });
   };
@@ -2542,6 +2566,7 @@ function openThemePicker() {
   const cur = $('#themeGrid .theme-card.on'); if (cur) { cur.focus({ preventScroll: true }); cur.scrollIntoView({ block: 'center' }); }
 }
 $('#themeBtn').onclick = (e) => { e.stopPropagation(); openThemePicker(); };
+{ let st = 0; document.addEventListener('scroll', () => { document.body.classList.add('scrolling'); clearTimeout(st); st = setTimeout(() => document.body.classList.remove('scrolling'), 700); }, { capture: true, passive: true }); } // any scrolling list or page
 $('#themeClose').onclick = () => $('#themePicker').close();
 document.querySelectorAll('dialog').forEach((d) => d.addEventListener('click', (e) => { if (e.target === d) d.close(); }));
 
@@ -3757,18 +3782,24 @@ function renderStats(seg) {
   const yr = new Date().getFullYear(), yStart = new Date(yr, 0, 1).getTime();
   const yLog = log.filter((x) => x.t >= yStart), byG = {};
   for (const x of yLog) byG[x.id] = (byG[x.id] || 0) + x.s;
-  const yTop = Object.entries(byG).map(([id, s]) => ({ item: findItem(id)?.item, m: Math.round(s / 60) })).filter((x) => x.item && x.m > 0).sort((a, b) => b.m - a.m);
-  const yMin = yTop.reduce((a, x) => a + x.m, 0) || total; // the log is capped, so fall back to all-time when it's short
+  const yAll = Object.entries(byG).map(([id, s]) => { const f = findItem(id); return { item: f?.item, emu: f?.page?.type === 'emu', m: Math.round(s / 60) }; }).filter((x) => x.item && x.m > 0).sort((a, b) => b.m - a.m);
+  // time in an emulator opened by itself (PCSX2, a launcher…) is its own line, not a "game" in the top five
+  const yTop = yAll.filter((x) => !x.emu), yEmu = yAll.filter((x) => x.emu), yEmuMin = yEmu.reduce((a, x) => a + x.m, 0);
+  const yMin = yAll.reduce((a, x) => a + x.m, 0) || total; // the log is capped, so fall back to all-time when it's short
   const yGames = yTop.length || games.length;
   const yDays = new Set(yLog.map((x) => new Date(x.t).toDateString())).size;
   const yWatch = Math.round(Object.entries(data.watchLog || {}).filter(([k]) => +String(k).split('-')[0] === yr).reduce((a, [, day]) => a + Object.values(day).reduce((s, e) => s + (e[0] || 0), 0), 0) / 60);
-  const top1 = yTop[0] || (games[0] ? { item: games[0], m: playMinutes(games[0]) } : null);
+  const gamesOnly = games.filter((i) => findItem(i.id)?.page?.type !== 'emu');
+  const top1 = yTop[0] || (gamesOnly[0] ? { item: gamesOnly[0], m: playMinutes(gamesOnly[0]) } : null);
   const cell = (b, s) => `<div><div style="font-size:18px;font-weight:800">${b}</div><div style="opacity:.85;font-size:12px">${s}</div></div>`;
-  const wrap = (yMin > 0 || top1) ? `<div style="margin:12px 0;padding:18px;border-radius:18px;background:linear-gradient(135deg,#6d28d9,#db2777,#f59e0b);color:#fff;box-shadow:0 10px 30px #0005">
+  const wrap = (yMin > 0 || top1) ? `<div id="yearCard" style="position:relative;margin:12px 0;padding:18px;border-radius:18px;background:linear-gradient(135deg,#6d28d9,#db2777,#f59e0b);color:#fff;box-shadow:0 10px 30px #0005">
+    ${inElectron ? `<button type="button" class="btn ghost" id="yearShare" style="position:absolute;top:14px;inset-inline-end:14px;color:#fff;border-color:#ffffff66;background:#0003">📤 صورة للمشاركة</button>` : ''}
     <div style="font-size:20px;font-weight:800;margin-bottom:12px">🎁 ملخص سنتك ${yr}</div>
     ${top1 ? `<div style="display:flex;gap:12px;align-items:center;margin-bottom:14px">${pic(top1.item) ? `<img src="${esc(pic(top1.item))}" style="width:64px;height:84px;object-fit:cover;border-radius:10px;box-shadow:0 4px 12px #0007" alt="">` : ''}<div><div style="opacity:.85;font-size:13px">👑 أكثر لعبة لعبتها</div><div dir="auto" style="font-size:20px;font-weight:800">${esc(top1.item.name)}</div><div style="opacity:.9">${fmtTime(top1.m)}</div></div></div>` : ''}
     <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;text-align:center">${cell(fmtTime(yMin), 'لعب')}${cell(yGames, 'لعبة')}${cell(yDays, 'يوم')}${cell(fmtTime(yWatch), '📺 مشاهدة')}</div>
     ${yTop.length > 1 ? `<div style="margin-top:14px;display:flex;flex-direction:column;gap:6px">${yTop.slice(0, 5).map((x, n) => `<div style="display:flex;gap:8px;align-items:center;background:#ffffff22;border-radius:8px;padding:6px 10px"><span style="font-weight:800;width:18px">${n + 1}</span><b dir="auto" style="flex:1">${esc(x.item.name)}</b><span style="opacity:.9">${fmtTime(x.m)}</span></div>`).join('')}</div>` : ''}
+    ${yEmuMin ? `<div style="margin-top:10px;opacity:.92;font-size:13px">🕹 في المحاكيات: <b>${fmtTime(yEmuMin)}</b> <span style="opacity:.85">(${yEmu.slice(0, 3).map((x) => `<bdi>${esc(x.item.name)}</bdi> <bdi>${fmtTime(x.m)}</bdi>`).join('، ')})</span></div>` : ''}
+    <div style="margin-top:10px;opacity:.7;font-size:11px;text-align:end">Silver Bullet</div>
   </div>` : '';
   view.innerHTML = seg + wrap + `
     <div class="st-cards"><div><b>${fmtTime(total)}</b><small>كل وقتك</small></div><div><b>${fmtTime(week)}</b><small>آخر ٧ أيام</small></div><div><b>${fmtTime(month)}</b><small>آخر ٣٠ يوم</small></div><div><b>${games.length}</b><small>لعبة لعبتها</small></div><div><b>${fmtTime(weekWatch().reduce((a, x) => a + x.m, 0))}</b><small>📺 تابعت آخر ٧ أيام</small></div></div>
@@ -3780,6 +3811,19 @@ function renderStats(seg) {
     <p class="hint">وقت ستيم ينحسب من ستيم نفسه، والباقي من البرنامج لما تفتح اللعبة منه.</p>`;
   view.querySelectorAll('[data-gt]').forEach((b) => b.onclick = () => { gamesTab = b.dataset.gt; renderPage(); });
   view.querySelectorAll('.st-row').forEach((r) => r.onclick = () => { const f = findItem(r.dataset.item); if (f) window.openDetail?.(f.item); });
+  $('#yearShare')?.addEventListener('click', shareYearCard);
+}
+// 📤 the year summary as a picture: saved in Pictures ← Silver Bullet Cards and copied, ready to paste in Discord or WhatsApp
+async function shareYearCard() {
+  const card = $('#yearCard'); if (!card || !pv.shotRegion) return;
+  card.scrollIntoView({ block: 'center' });
+  document.body.classList.add('shooting'); // the button and the theme button aren't in the picture
+  await new Promise((r) => setTimeout(r, 450));
+  const b = card.getBoundingClientRect();
+  const r = await pv.shotRegion({ x: b.left - 6, y: b.top - 6, width: b.width + 12, height: b.height + 12 }, `ملخص سنتي ${new Date().getFullYear()}`).catch(() => null);
+  document.body.classList.remove('shooting');
+  if (!r?.ok) return toast('ما قدرت أصوّرها');
+  toast('📤 انحفظت الصورة وانتسخت: الصقها في الديسكورد أو الواتساب', 5000);
 }
 
 // ---------- the watch screen: its link (copy it, or pin it as its own tile) ----------
@@ -3858,7 +3902,7 @@ async function modsDrop(files) {
   document.body.appendChild(d); d.addEventListener('close', () => d.remove()); d.showModal();
   const draw = () => {
     const q = searchKey(d.querySelector('#mpQ').value);
-    d.querySelector('.mp-list').innerHTML = games.filter((g) => !q || searchKey(g.name).includes(q)).slice(0, 60).map((g) => `<button class="mp-g" data-id="${g.id}">${g.image && !g.noArt ? `<img src="${esc(toImageUrl(g.image))}" alt="" onerror="this.remove()">` : '<span>🎮</span>'}<b dir="auto">${esc(g.name)}</b><small>${esc(g.platformLabel || g.console || '')}</small></button>`).join('') || '<div class="empty small">ما لقيت لعبة بهالاسم</div>';
+    d.querySelector('.mp-list').innerHTML = games.filter((g) => !q || searchKey(g.name).includes(q) || soundsLike(g.name, d.querySelector('#mpQ').value)).slice(0, 60).map((g) => `<button class="mp-g" data-id="${g.id}">${g.image && !g.noArt ? `<img src="${esc(toImageUrl(g.image))}" alt="" onerror="this.remove()">` : '<span>🎮</span>'}<b dir="auto">${esc(g.name)}</b><small>${esc(g.platformLabel || g.console || '')}</small></button>`).join('') || '<div class="empty small">ما لقيت لعبة بهالاسم</div>';
     d.querySelectorAll('.mp-g').forEach((b) => b.onclick = () => { const g = findItem(b.dataset.id)?.item; d.close(); if (g) installMods(g, files); });
   };
   d.querySelector('#mpQ').oninput = draw; d.querySelector('[data-x]').onclick = () => d.close();

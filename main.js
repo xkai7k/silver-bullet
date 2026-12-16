@@ -1833,6 +1833,22 @@ ipcMain.handle('card:save', (_e, dataUrl, name) => {
   return file;
 });
 ipcMain.handle('card:show', (_e, file) => { shell.showItemInFolder(file); });
+// a part of the app's screen as a picture (the year summary to share): saved next to the rating cards and put on the clipboard
+ipcMain.handle('shot:region', async (_e, r, name) => {
+  try {
+    const z = mainWin.webContents.getZoomFactor() || 1;
+    const rect = { x: Math.max(0, Math.round(r.x * z)), y: Math.max(0, Math.round(r.y * z)), width: Math.round(r.width * z), height: Math.round(r.height * z) };
+    const img = await mainWin.webContents.capturePage(rect);
+    if (img.isEmpty()) return { ok: false };
+    const dir = path.join(app.getPath('pictures'), 'Silver Bullet Cards');
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, `${String(name || 'shot').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 60)}.png`);
+    fs.writeFileSync(file, img.toPNG());
+    try { require('electron').clipboard.writeImage(img); } catch {}
+    log('shot saved', file);
+    return { ok: true, file };
+  } catch (e) { log('shot failed', e.message); return { ok: false }; }
+});
 
 ipcMain.handle('share:start', async (_e, groups, opts = {}) => {
   stopShare();
@@ -3211,6 +3227,19 @@ app.whenReady().then(() => {
   try { require('./deals')({ ipcMain, app, net, log, shell, phoneNote: (t, m) => remoteApi?.notifyPhone?.(t, m) }); } catch (e) { log('deals setup failed', e.message); }
   ipcMain.handle('phone:note', (_e, t, m) => remoteApi?.notifyPhone?.(String(t).slice(0, 80), String(m).slice(0, 400)));
   // the phone page works even if the torrent part failed to start
+  // the phone's "from anywhere" page (docs/remote.html) is rebuilt from the current code whenever it changed, in the project
+  // folder and in the GitHub copy next to it, so the next push carries it and the online page is never behind
+  setTimeout(() => {
+    try {
+      const html = require('./remote').page(true);
+      for (const dir of [path.join(SRC_DIR, 'docs'), path.join(SRC_DIR, '_GitHub (Silver Bullet)', 'docs')]) {
+        const f = path.join(dir, 'remote.html');
+        if (!fs.existsSync(dir)) continue;
+        let cur = ''; try { cur = fs.readFileSync(f, 'utf8'); } catch {}
+        if (cur !== html) { fs.writeFileSync(f, html); log('phone page rebuilt:', f); }
+      }
+    } catch (e) { log('phone page rebuild failed', e.message); }
+  }, 20000);
   try { remoteApi = require('./remote')({ ipcMain, app, net, log, wakeHelper, getWin: () => mainWin, mediaAsk, mediaKey: mediaKeyPress, setVolume: setAppVolume, torAdd: (w) => tor?.add?.(w) || { ok: false }, lanAddress, qrSvgOf, pcAction, pcInfo, steamInstall: steamRemoteInstall, steamDl: () => steamDlList, steamAct, steamUpdates: () => steamUpdates, steamUpdateNow, pcInput, mixer, deckGet: () => deckCfg(), deckSet: (d) => { deckCache = { ...deckClean(d), kairos: 1 }; fs.writeFileSync(deckFile(), JSON.stringify(deckCache)); try { mainWin?.webContents.send('deck:changed'); } catch {} return deckCache; }, screenFrame, playInfo, setPlayLimit, shareFile, sharedList, sharedDel, phoneVersion, phoneSmall, phoneClip, clipMeta, videoFrame, steamClear: () => { for (const [id, t] of steamTracked) if (t.doneAt) steamTracked.delete(id); steamDlList = steamDlList.filter((x) => x.st !== 'done'); } }); } catch (e) { log('phone remote failed', e.message); }
   unpackTools();
   // Block common ad / pop-up networks inside the in-app web tabs (movie sites are full of them).

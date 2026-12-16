@@ -1332,6 +1332,11 @@ body[data-theme="classic"] .pin { border-radius: 0; }
 .mood-head { display: flex; gap: 10px; margin: 6px 0 18px; }
 /* bottom-left dock: themes */
 #dock { position: fixed; left: 22px; bottom: 22px; z-index: 31; display: flex; gap: 10px; }
+/* while you scroll the theme button steps aside (it sat over the game names at the bottom); it's back when you stop */
+#dock { transition: opacity .25s, transform .25s; }
+body.scrolling #dock { opacity: 0; transform: translateY(14px); pointer-events: none; }
+body.shooting #yearShare, body.shooting #dock, body.shooting #toast { visibility: hidden !important; }
+body.shooting #yearCard { width: 760px; max-width: 760px; } /* the shared picture is a card, not a wide strip */
 .dock-btn { width: 64px; height: 64px; border-radius: 20px; border: 1px solid var(--border); background: var(--card); backdrop-filter: var(--blur); color: var(--text); cursor: pointer; font-size: 24px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; box-shadow: var(--shadow); transition: transform .15s, background .2s; }
 .dock-btn small { font-size: 11px; font-weight: 700; opacity: .8; }
 .dock-btn:hover { transform: translateY(-3px); background: var(--card-hover); }

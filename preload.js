@@ -53,6 +53,7 @@ contextBridge.exposeInMainWorld('api', {
   imgData: (src) => ipcRenderer.invoke('img:data', src),
   saveCard: (d, name) => ipcRenderer.invoke('card:save', d, name),
   showCard: (f) => ipcRenderer.invoke('card:show', f),
+  shotRegion: (r, name) => ipcRenderer.invoke('shot:region', r, name),
   shareStop: () => ipcRenderer.invoke('share:stop'),
   emuCatalog: () => ipcRenderer.invoke('emu:catalog'),
   emuInstall: (ids) => ipcRenderer.invoke('emu:install', ids),

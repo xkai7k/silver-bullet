@@ -823,7 +823,29 @@ const dlRow=(x)=>{const on=x.st==='on',done=x.st==='done';const v=x.speed!=null?
  return '<div class="dli'+(done?' done':'')+(x.st==='paused'?' pz':'')+'"><div class="dlh"><span class="dln">'+x.icon+' '+esc(x.name)+'</span>'+badge+(done||x.st==='dead'?'':ctl(x.k,x.id,x.st==='paused'))+'</div>'+(done?'':'<b class="dbar"><i style="width:'+(x.pct||0)+'%"></i></b>')+(meta.length?'<div class="dlm">'+meta.join('')+'</div>':'')+'</div>'};
 const sdl=(g)=>g.sid&&(S.steam||[]).find((x)=>x.id===g.sid);
 const sbadge=(g)=>{if(!g.sid)return '🚫';const d=sdl(g);return !d?'📚':d.st==='done'?'✓':d.total?d.pct+'%':'⏳'};
-function drawGames(){const q=$('#q').value.trim().toLowerCase();const list=(gt==='inst'?S.games:S.lib).filter((g)=>!q||g.name.toLowerCase().includes(q));
+const AR_SND = { 'ب': 'b', 'پ': 'b', 'ت': 't', 'ط': 't', 'ث': 's', 'ج': 'k', 'چ': 's', 'خ': 'k', 'د': 'd', 'ض': 'd', 'ذ': 'z', 'ز': 'z', 'ظ': 'z', 'ر': 'r', 'س': 's', 'ص': 's', 'ش': 's', 'غ': 'k', 'ف': 'f', 'ڤ': 'f', 'ق': 'k', 'ك': 'k', 'گ': 'k', 'ل': 'l', 'م': 'm', 'ن': 'n' };
+const AR_V = { 'ا': 'aei', 'أ': 'aei', 'آ': 'aei', 'ى': 'aei', 'و': 'ouwa', 'ؤ': 'ouwa', 'ي': 'ieya', 'ئ': 'ieya' };
+const sndAr = (w) => [...w].map((c) => AR_SND[c] || '').join('').replace(/(.)\\1+/g, '$1');
+const sndEn = (w) => w.toLowerCase().replace(/ph/g, 'f').replace(/ch|sh/g, 's').replace(/ck|[cqgjx]/g, 'k').replace(/p/g, 'b').replace(/v/g, 'f').replace(/[^a-z]/g, '').replace(/[aeiouywh]/g, '').replace(/(.)\\1+/g, '$1');
+const AR_RE = /[ء-ي]/;
+function soundsLike(name, q) {
+  q = String(q || '').trim();
+  if (!AR_RE.test(q)) return false;
+  const qs = q.split(/\\s+/).map(sndAr).join('');
+  if (qs.length < 2) return false;
+  const first = [...q.split(/\\s+/)[0]]; const ci = first.findIndex((c) => AR_SND[c]);
+  const hint = ci >= 0 ? AR_V[first[ci + 1]] || '' : ''; // "ما…" → a/e/i, "مو…" → o/u
+  const raw = String(name).replace(/([a-z])([A-Z])/g, '$1 $2').split(/[^A-Za-z0-9À-ɏ]+/).filter(Boolean).map((w) => w.normalize('NFD').replace(/[̀-ͯ]/g, ''));
+  const words = raw.map(sndEn);
+  for (let i = 0; i < (qs.length <= 2 ? 2 : words.length); i++) {
+    if (!words[i] || !words.slice(i).join('').startsWith(qs)) continue;
+    const v = /^[^aeiouy]*([aeiouy])/i.exec(raw[i])?.[1]?.toLowerCase();
+    if (hint && v && !hint.includes(v)) continue;
+    return true;
+  }
+  return false;
+}
+function drawGames(){const q=$('#q').value.trim().toLowerCase();const list=(gt==='inst'?S.games:S.lib).filter((g)=>!q||g.name.toLowerCase().includes(q)||soundsLike(g.name,q));
 const upIds=new Set((S.updates||[]).map((u)=>String(u.id)));
 $('#grid').innerHTML=list.map((g)=>tile(g,!g.owned&&!g.tor&&g.sid&&upIds.has(String(g.sid))?'🔄':g.tor?(g.state==='downloading'?Math.round(g.pct||0)+'%':g.state==='saved'?'🧲':''):g.owned?sbadge(g):'')).join('')||'<p class="hint">'+t('none')+'</p>';
 document.querySelectorAll('#grid .g').forEach((b)=>b.onclick=async()=>{const k=b.dataset.kind;if(k==='game'&&!b._sheet){const g=(S.games||[]).find((x)=>x.id===b.dataset.id);if(g&&g.sid){gameSheet(g,b);return}}b._sheet=false;if(k==='own'){const g=(S.lib||[]).find((x)=>x.id===b.dataset.id);if(g&&!g.sid){toast(t('cantdl'));return;}}b.classList.add('go');const r=await cmd(k==='tor'?{type:'torDl',id:b.dataset.id}:k==='own'?{type:'install',id:b.dataset.id}:{type:'launch',id:b.dataset.id});toast(r.msg||(r.ok?(k==='tor'?t('dlstart'):'▶ '+t('onpc')):t('fail')));if(r.ok&&(k==='own'||k==='tor'))setTimeout(()=>{document.querySelector('.tabs [data-t=dl]')?.click();poll()},1800);setTimeout(()=>b.classList.remove('go'),1500)});}
