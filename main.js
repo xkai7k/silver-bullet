@@ -12,6 +12,11 @@ app.commandLine.appendSwitch('js-flags', '--expose-gc'); // lets the app hand me
 // a video on a second screen keeps its full frame rate while a game is full screen on the other one
 // (Windows otherwise reports the app window as "covered" and Chrome slows its drawing down)
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
+// a video keeps its full frame rate when the app isn't the window in front (you're typing somewhere else, or it's on the
+// other screen): Chrome otherwise slows down drawing and timers for windows in the background
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
+app.commandLine.appendSwitch('disable-background-timer-throttling');
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 
 let mainWin = null;
 const SRC_DIR = process.env.PREVIEW_SRC || __dirname; // editable folder on the desktop
@@ -66,11 +71,13 @@ function createWindow() {
       webviewTag: true,
       contextIsolation: true,
       nodeIntegration: false,
+      backgroundThrottling: false, // the episode stays smooth while you're in another window
     },
   });
   win.webContents.on('console-message', (_e, level, message, line, sourceId) => {
     if (level >= 2) log('console:', message, `(${String(sourceId).split('/').pop()}:${line})`);
   });
+  app.on('child-process-gone', (_e, d) => log('process gone:', d.type, d.reason, d.name || '', d.exitCode)); // e.g. the GPU process: videos go black when it restarts
   win.webContents.on('render-process-gone', (_e, d) => { log('renderer gone:', d.reason); if (d.reason !== 'clean-exit') setTimeout(() => { try { win.webContents.reload(); } catch {} }, 1500); }); // crashed: come back by itself
   // stuck: say so in the log, and if it stays stuck for 20 s, reload the screen (your data is saved)
   let hang = null;
@@ -2456,7 +2463,7 @@ function helperExe(name = 'sbwatch') {
   return new Promise((res) => execFile(csc, ['/nologo', '/optimize+', '/target:exe', '/platform:anycpu', `/out:${exe}`, src], { windowsHide: true, timeout: 60000 }, (err, out) => { if (err) log('helper build failed', String(out || err.message).slice(0, 400)); res(err ? null : exe); }));
 }
 const SELF = /^(silver bullet|preview|electron|explorer|searchhost|startmenuexperiencehost|shellexperiencehost|textinputhost|lockapp|applicationframehost)\.exe$/i;
-const NOT_GAME = /^(chrome|msedge|brave|firefox|opera|discord|spotify|telegram|whatsapp|vlc|mpc-hc64|potplayermini64|code|notepad|explorer|taskmgr|obs64|steam|steamwebhelper|epicgameslauncher|eadesktop|battle\.net|nvidia app|powerpnt|winword|excel|claude|githubdesktop|pickerhost|git-credential-manager|ntfy|fpsrunner|razer[^\\/]*|sbinput|sbwatch|sbpad|lghub|lghub_agent|ds4windows|rockstarservice|launcher|upc|galaxyclient|riotclientservices|nvidia overlay|nvidia share|nvcontainer|overwolf|overwolfbrowser|gamebar|gamebarftserver|xboxgamebar|xboxpcappft|gameoverlayui|gameoverlayui64|rtss|msiafterburner|medal|outplayed|amdow|radeonsoftware|discordoverlayhost|textinputhost|shellexperiencehost|searchhost|startmenuexperiencehost|vscodium|cursor|devenv|idea64|pycharm64|rider64|webstorm64|clion64|studio64|sublime_text|notepad\+\+|windowsterminal|wt|powershell|pwsh|cmd|conhost|mstsc|zoom|teams|ms-teams|slack|figma|obsidian|notion|onenote|outlook|olk|acrobat|acrord32|sumatrapdf|foxitpdfreader|applicationframehost|microsoft\.photos|photos|wmplayer|video\.ui|mpv|plex|kodi|wwahost|steelseriesgg|steelseriesggclient|steelseriesengine|steelseriessonar|icue|armourycrate|armoury crate|nahimicsvc64|muarrib|anki|blender|photoshop|afterfx|adobe premiere pro|resolve|audacity|winrar|7zfm|everything|powertoys|powertoys\.[a-z]+|lockapp|screenclippinghost|snippingtool)\.exe$/i; // overlays and Windows' own full-screen layers are never a game
+const NOT_GAME = /^(chrome|msedge|brave|firefox|opera|discord|spotify|telegram|whatsapp|vlc|mpc-hc64|potplayermini64|code|notepad|explorer|taskmgr|obs64|steam|steamwebhelper|epicgameslauncher|eadesktop|battle\.net|nvidia app|powerpnt|winword|excel|claude|githubdesktop|pickerhost|git-credential-manager|ntfy|fpsrunner|razer[^\\/]*|sbinput|sbwatch|sbpad|lghub|lghub_agent|ds4windows|rockstarservice|launcher|upc|galaxyclient|riotclientservices|nvidia overlay|nvidia share|nvcontainer|overwolf|overwolfbrowser|gamebar|gamebarftserver|xboxgamebar|xboxpcappft|gameoverlayui|gameoverlayui64|rtss|msiafterburner|medal|outplayed|amdow|radeonsoftware|discordoverlayhost|textinputhost|shellexperiencehost|searchhost|startmenuexperiencehost|vscodium|cursor|devenv|idea64|pycharm64|rider64|webstorm64|clion64|studio64|sublime_text|notepad\+\+|windowsterminal|wt|powershell|pwsh|cmd|conhost|mstsc|zoom|teams|ms-teams|slack|figma|obsidian|notion|onenote|outlook|olk|acrobat|acrord32|sumatrapdf|foxitpdfreader|applicationframehost|microsoft\.photos|photos|wmplayer|video\.ui|mpv|plex|kodi|wwahost|steelseriesgg|steelseriesggclient|steelseriesengine|steelseriessonar|icue|armourycrate|armoury crate|nahimicsvc64|muarrib|anki|blender|photoshop|afterfx|adobe premiere pro|resolve|audacity|winrar|7zfm|everything|powertoys|powertoys\.[a-z]+|lockapp|screenclippinghost|snippingtool|kairos|kairosoverlay|kairos[^\\/]*|streamlabs[^\\/]*|obs32|nvidia broadcast|parsecd|parsec|sunshine|moonlight|anydesk|teamviewer|wallpaper32|wallpaper64|wallpaperengine|lively|rainmeter|translucenttb|windhawk|f\.lux|flux)\.exe$/i; // overlays and Windows' own full-screen layers are never a game
 // the app's own processes go to "below normal" while paused, so the game always comes first
 function appPriority(low) {
   try {
@@ -2464,6 +2471,7 @@ function appPriority(low) {
     for (const m of app.getAppMetrics()) { try { os.setPriority(m.pid, pr); } catch {} }
   } catch {}
 }
+const watchingHere = () => { try { return webContents.getAllWebContents().some((w) => { try { return w.getType() === 'webview' && w.isCurrentlyAudible(); } catch { return false; } }); } catch { return false; } };
 function watchGame(exe) { try { sbw?.stdin.write('watch ' + (exe || '') + '\n'); } catch {} }
 function setRest(next, why) {
   if (restState.game === next) return;
@@ -2503,6 +2511,12 @@ async function startWatcher() {
       // a game in front: Windows says "full-screen game" (3), or something full screen that isn't a browser/player,
       // or a game we started is in front
       const game = !!fg && !ours && !NOT_GAME.test(fg) && (m.fs === 3 || m.fs === 2 || gamesRunning > 0 || restState.pendingUntil > Date.now());
+      // you're watching something in the app (it has sound) and didn't start a game from here: only a real full-screen game
+      // stops it, not some program's full-screen layer (a recorder, an overlay) — that was the picture vanishing mid-episode
+      if (game && !restState.game && !restState.skip && m.fs !== 3 && !gamesRunning && !(restState.pendingUntil > Date.now()) && watchingHere()) {
+        if (restState.heldFor !== fg) { restState.heldFor = fg; log('pause: not pausing for', fg, '(you are watching in the app)'); }
+        continue;
+      }
       if (restState.game) {
         if (game && !restState.exe) { restState.exe = fg; restState.pendingUntil = 0; watchGame(fg); log('pause: watching', fg);
           if (lastGameLaunch && Date.now() - lastGameLaunch.at < 600000) { playSession = { itemId: lastGameLaunch.itemId, start: lastGameLaunch.at }; lastGameLaunch = null; } }
@@ -3282,15 +3296,87 @@ app.on('web-contents-created', (_e, contents) => {
       goBackTo();
     } catch {}
   };
+  // Inside a video player (a frame with a big <video>), ad layers are laid over the picture: an empty frame the same
+  // size as the video (black when the ad doesn't load: the episode "vanishes") and an invisible one that catches your
+  // click. Every frame that covers most of the video is hidden, checked again every second (they come later too).
+  try { contents.setBackgroundThrottling(false); } catch {}
+  const PLAYER_FIX = `(() => { if (window.__sbPlayerFix) return; window.__sbPlayerFix = { hid: 0, runs: 0, err: '' };
+    const S = window.__sbPlayerFix;
+    // a rule in the page itself: a layer stays hidden even if the site rewrites its style
+    const css = document.createElement('style'); css.textContent = '[data-sb-hid]{display:none!important;visibility:hidden!important;pointer-events:none!important;width:0!important;height:0!important}';
+    (document.head || document.documentElement).appendChild(css);
+    const tick = window.setTimeout.bind(window), raf = window.requestAnimationFrame?.bind(window);
+    // what could sit over the video: frames anywhere, and boxes/links next to the video (siblings of it and of its
+    // parents, a few levels up) — never a walk over the whole page, so playing stays smooth
+    const near = (v) => { const out = new Set(document.querySelectorAll('iframe')); let p = v; for (let i = 0; i < 5 && p && p.parentElement; i++) { for (const c of p.parentElement.children) if (c !== p && (c.tagName === 'DIV' || c.tagName === 'A')) out.add(c); p = p.parentElement; } return out; };
+    const clean = () => {
+      try {
+        S.runs++;
+        if (!css.isConnected) (document.head || document.documentElement).appendChild(css);
+        // the site wrote "show" straight into a hidden layer's own style (that beats the rule above): hide it the same way
+        for (const f of document.querySelectorAll('[data-sb-hid]')) { const b = f.getBoundingClientRect(); if (b.width || b.height) { for (const [k, v] of [['display', 'none'], ['pointer-events', 'none'], ['visibility', 'hidden'], ['width', '0'], ['height', '0']]) f.style.setProperty(k, v, 'important'); } }
+        const vids = [...document.querySelectorAll('video')].filter((v) => { const b = v.getBoundingClientRect(); return b.width > 200 && b.height > 120; });
+        for (const v of vids) {
+          const vb = v.getBoundingClientRect();
+          for (const f of near(v)) {
+            if (f.contains(v) || f.hasAttribute('data-sb-hid')) continue;
+            const b = f.getBoundingClientRect(); if (b.width < 50 || b.height < 50) continue;
+            const w = Math.max(0, Math.min(b.right, vb.right) - Math.max(b.left, vb.left)), h = Math.max(0, Math.min(b.bottom, vb.bottom) - Math.max(b.top, vb.top));
+            if (w * h < (f.tagName === 'IFRAME' ? 0.08 : 0.4) * vb.width * vb.height) continue; // a frame over even part of the picture is an ad
+            if (f.tagName !== 'IFRAME') {
+              if (/jw|vjs|plyr|control|player|video|caption|subtit|poster|play|seek|volume|progress|menu|setting|spinner|loading/i.test(String(f.className && f.className.baseVal !== undefined ? f.className.baseVal : f.className) + ' ' + f.id) || f.querySelector('video,button,input,[class*="control"],[class*="jw-"],[class*="vjs-"],[class*="plyr"]')) continue; // the player's own controls
+              const cs = getComputedStyle(f);
+              if (cs.position === 'static' || !(Number(cs.opacity) < 0.1 || (f.tagName === 'A' && !f.textContent.trim()))) continue; // only see-through click catchers
+            }
+            f.setAttribute('data-sb-hid', '1'); S.hid++;
+          }
+        }
+      } catch (e) { S.err = String(e && e.message || e).slice(0, 80); }
+    };
+    // its own clock (the page can replace setInterval); new things on the page are looked at a moment later, once
+    const loop = () => { clean(); tick(loop, 1000); }; loop();
+    let soon = 0;
+    try { new MutationObserver(() => { if (!soon) soon = tick(() => { soon = 0; clean(); }, 300); }).observe(document.documentElement, { childList: true, subtree: true }); } catch {}
+  })()`;
+  // also every 2 s into every frame (a player can load in ways that skip the event above); it runs once per page
+  const playerFrames = new Set(); const fkey = (f) => { try { return f.processId + ':' + f.routingId; } catch { return ''; } };
+  const runFix = (f) => f.executeJavaScript(PLAYER_FIX).then((v) => { if (v) playerFrames.add(fkey(f)); }).catch(() => {});
+  const pfT = setInterval(() => { if (contents.isDestroyed()) return clearInterval(pfT); try { for (const f of contents.mainFrame.framesInSubtree) if (f !== contents.mainFrame) runFix(f); } catch {} }, 2000);
+  contents.once('destroyed', () => clearInterval(pfT));
+  // a player that notices its ads aren't showing sends its own frame away (to google.com…): the episode vanishes.
+  // A frame inside the page leaving for another site's front page by itself (you didn't click) is stopped.
+  contents.on('will-frame-navigate', (e) => {
+    try {
+      if (e.isMainFrame) return;
+      const cur = new URL(e.frame?.url || 'about:blank'), next = new URL(e.url);
+      if (!/^https?:$/.test(cur.protocol) || !/^https?:$/.test(next.protocol)) return;
+      if (near(brand(cur.hostname), brand(next.hostname))) return;
+      // the frame playing your episode never leaves for another site: a tap on the video is play/pause, not an ad
+      if (e.frame && playerFrames.has(fkey(e.frame))) { e.preventDefault(); log(`web: kept the player (${cur.hostname} tried to go to ${next.hostname})`); return; }
+      const touched = Date.now() - lastInput < 2500;
+      if (!touched && (next.pathname === '/' || next.pathname === '') && !next.search) { e.preventDefault(); log(`web: kept the player (${cur.hostname} tried to leave for ${next.hostname})`); }
+    } catch {}
+  });
+  contents.on('did-frame-finish-load', (_e, isMain, pid, rid) => {
+    if (isMain) return;
+    try { const { webFrameMain } = require('electron'); const f = webFrameMain.fromId(pid, rid); if (f) runFix(f); } catch {}
+  });
   contents.on('will-navigate', (ev, url) => { if ((ev.isMainFrame ?? true) !== false) guard(ev, url || ev.url, 'navigate'); });
   contents.on('will-redirect', (ev, url, inPlace, isMainFrame) => { if ((ev.isMainFrame ?? isMainFrame) !== false) { redirecting = true; guard(ev, url || ev.url, 'redirect'); } });
   contents.setWindowOpenHandler(({ url }) => {
     try {
       const cur = new URL(contents.getURL()).hostname.replace(/^www\./, '');
       const next = new URL(url).hostname.replace(/^www\./, '');
-      if (cur && (next === cur || next.endsWith('.' + cur))) contents.loadURL(url);
+      if (cur && (next === cur || next.endsWith('.' + cur))) { contents.loadURL(url); return { action: 'deny' }; }
     } catch {}
-    return { action: 'deny' };
+    // An ad window from a player: players wait for their ad to "open" before they play, and a refused window kept the
+    // episode locked (every tap swallowed). So the window opens hidden, muted, and is closed straight away.
+    return { action: 'allow', overrideBrowserWindowOptions: { show: false, width: 200, height: 200, skipTaskbar: true, focusable: false, webPreferences: { contextIsolation: true, nodeIntegration: false, backgroundThrottling: true } } };
+  });
+  contents.on('did-create-window', (w, d) => {
+    try { w.webContents.setAudioMuted(true); } catch {}
+    log('web: ad window closed unseen', String(d?.url || '').slice(0, 60));
+    setTimeout(() => { try { w.destroy(); } catch {} }, 400);
   });
   // right-click inside a site: copy the link / text, paste, open it in your browser (sites in the app had no menu at all)
   contents.on('context-menu', (_ev, p) => {
@@ -3352,6 +3438,13 @@ function watchSnapRequests() {
           for (const f of MAIN_FILES) { try { fs.copyFileSync(path.join(SRC_DIR, f), path.join(__dirname, f)); } catch {} }
         }
         app.relaunch(fs.existsSync(INSTALLED_EXE) ? { execPath: INSTALLED_EXE, args: [] } : undefined); app.exit(0); return; }
+      if (/^adstats\b/.test(cmd)) { log('adstats', JSON.stringify(global.__adStats?.() || null)); cmd = ''; }
+      if (/^wvfix\b/.test(cmd)) { (async () => { const out = []; for (const w of webContents.getAllWebContents()) { if (w.getType() !== 'webview') continue; for (const f of w.mainFrame.framesInSubtree) { if (f === w.mainFrame) continue; try { const r = await f.executeJavaScript(`JSON.stringify({ fix: window.__sbPlayerFix || null, vids: document.querySelectorAll('video').length, layers: [...document.querySelectorAll('iframe')].map((x) => x.getAttribute('data-sb-hid') ? 'hid' : (getComputedStyle(x).display + ' ' + Math.round(x.getBoundingClientRect().width))) })`, false); out.push((f.url || '').slice(0, 45) + ' ' + r); } catch (e) { out.push((f.url || '').slice(0, 45) + ' err ' + e.message.slice(0, 50)); } } } log('wvfix ' + out.join(' || ')); })(); cmd = ''; }
+      if (/^wveval\b/.test(cmd)) { (async () => { let code = ''; try { code = fs.readFileSync(path.join(SRC_DIR, 'snap-eval.js'), 'utf8'); } catch {} if (!code) return log('wveval: no snap-eval.js'); const out = []; try { const r = await Promise.race([mainWin.webContents.executeJavaScript(code, true), new Promise((z) => setTimeout(() => z('timeout'), 7000))]); out.push('APP WINDOW :: ' + String(r).slice(0, 400) + ' focused=' + mainWin.isFocused()); } catch (e) { out.push('APP WINDOW err ' + e.message.slice(0, 60)); } for (const w of webContents.getAllWebContents()) { if (w.getType() !== 'webview') continue; for (const f of w.mainFrame.framesInSubtree) { try { const r = await f.executeJavaScript(code, true); if (r) out.push((f.url || '').slice(0, 45) + ' :: ' + String(r).slice(0, 800)); } catch (e) { out.push((f.url || '').slice(0, 45) + ' err ' + e.message.slice(0, 80)); } } } log('wveval ' + out.join(' || ')); })(); cmd = ''; } // (diagnostics: runs snap-eval.js in every frame of the web tab)
+      if (/^gpuinfo\b/.test(cmd)) { (async () => { let info = {}; try { info = await app.getGPUInfo('basic'); } catch {} const devs = (info.gpuDevice || []).map((g) => `${g.vendorId}:${g.deviceId} active=${g.active} ${g.driverVersion || ''}`); const disp = screen.getAllDisplays().map((d) => `${d.label || d.id} ${d.size.width}x${d.size.height}@${d.displayFrequency}Hz x${d.scaleFactor}${d.id === screen.getPrimaryDisplay().id ? ' primary' : ''}`); let win = ''; try { const b = mainWin.getBounds(); win = JSON.stringify(screen.getDisplayMatching(b).label || screen.getDisplayMatching(b).id); } catch {} log('gpuinfo devices: ' + devs.join(' | ') + '\n displays: ' + disp.join(' | ') + '\n app on: ' + win + '\n features: ' + JSON.stringify(app.getGPUFeatureStatus())); })(); cmd = ''; }
+      if (/^wvplay\b/.test(cmd)) { for (const w of webContents.getAllWebContents()) { if (w.getType() !== 'webview') continue; for (const f of w.mainFrame.framesInSubtree) f.executeJavaScript(`(() => { const v = [...document.querySelectorAll('video')].find((x) => x.videoWidth); if (v) { v.play(); return 'playing'; } return ''; })()`, true).then((r) => r && log('wvplay', r)).catch(() => {}); } cmd = ''; }
+      if (/^wvstats\b/.test(cmd)) { (async () => { const out = []; for (const w of webContents.getAllWebContents()) { if (w.getType() !== 'webview') continue; for (const f of w.mainFrame.framesInSubtree) { try { const r = await f.executeJavaScript(`(() => { const v = [...document.querySelectorAll('video')].find((x) => x.videoWidth); if (!v) return ''; if (!v.__sbS) { v.__sbS = { w: 0, st: 0, since: Date.now(), t0: v.currentTime }; v.addEventListener('waiting', () => v.__sbS.w++); v.addEventListener('stalled', () => v.__sbS.st++); } const q = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : {}; let ahead = 0; for (let i = 0; i < v.buffered.length; i++) if (v.buffered.start(i) <= v.currentTime && v.buffered.end(i) >= v.currentTime) ahead = v.buffered.end(i) - v.currentTime; const S = v.__sbS; return 'secs=' + Math.round((Date.now() - S.since) / 1000) + ' played=' + Math.round(v.currentTime - S.t0) + ' waiting=' + S.w + ' stalled=' + S.st + ' dropped=' + (q.droppedVideoFrames || 0) + '/' + (q.totalVideoFrames || 0) + ' ahead=' + ahead.toFixed(1) + 's rate=' + v.playbackRate + ' paused=' + v.paused + ' ' + v.videoWidth + 'x' + v.videoHeight + ' src=' + String(v.currentSrc).slice(0, 50); })()`, false); if (r) out.push((f.url || '').slice(0, 50) + ' :: ' + r); } catch {} } } let cpu = ''; try { cpu = app.getAppMetrics().map((m) => m.type + ' ' + Math.round(m.cpu?.percentCPUUsage || 0) + '%').join(', '); } catch {} log('wvstats ' + (out.join(' || ') || 'no video') + ' | cpu ' + cpu); })(); cmd = ''; }
+      if (/^wvprobe\b/.test(cmd)) { (async () => { const out = []; for (const w of webContents.getAllWebContents()) { if (w.getType() !== 'webview') continue; out.push('page ' + w.getURL().slice(0, 80) + ' audible=' + w.isCurrentlyAudible() + ' painting=' + (w.isPainting?.() ?? '?')); for (const f of w.mainFrame.framesInSubtree) { try { const r = await f.executeJavaScript(`(() => { const v = [...document.querySelectorAll('video')].map((x) => { const b = x.getBoundingClientRect(); const cs = getComputedStyle(x); return 'video ' + Math.round(b.width) + 'x' + Math.round(b.height) + ' t=' + x.currentTime.toFixed(0) + ' paused=' + x.paused + ' rs=' + x.readyState + ' vis=' + cs.visibility + ' disp=' + cs.display + ' op=' + cs.opacity + ' vw=' + x.videoWidth; }); const i = [...document.querySelectorAll('iframe')].map((x) => { const b = x.getBoundingClientRect(); const cs = getComputedStyle(x); return 'iframe ' + Math.round(b.width) + 'x' + Math.round(b.height) + ' ' + cs.display + '/' + cs.visibility + '/' + cs.opacity + ' ' + (x.src || '').slice(0, 70); }); return [...v, ...i].join(' | '); })()`, false); out.push('  frame ' + (f.url || '').slice(0, 70) + ' :: ' + r); } catch (e) { out.push('  frame ' + (f.url || '').slice(0, 60) + ' :: err ' + e.message.slice(0, 60)); } } } let gpu = ''; try { gpu = JSON.stringify(app.getGPUFeatureStatus()).slice(0, 300); } catch {} log('wvprobe\n' + out.join('\n') + '\ngpu ' + gpu); })(); cmd = ''; }
       if (/^emutest\b/.test(cmd)) { emuSelfTest(); cmd = ''; }
       if (/^scrtest\b/.test(cmd)) { (async () => { const out = []; for (let i = 0; i < 8; i++) { const t = Date.now(); const r = await screenFrame(1920, 0.8); out.push(`${Date.now() - t}ms ${Math.round((r?.d?.length || 0) * 0.75 / 1024)}KB`); } let wh = ''; try { wh = await capWin?.webContents.executeJavaScript('(() => { const v = document.querySelector("video"); return v ? v.videoWidth + "x" + v.videoHeight : "none"; })()'); } catch {} log('screen test', wh || 'snapshots', out.join(', ')); const r = await screenFrame(1920, 0.8); if (r?.d) fs.writeFileSync(path.join(SRC_DIR, 'scr-test.jpg'), Buffer.from(r.d.split(',')[1], 'base64')); })(); cmd = ''; }
       if (cmd === 'mixer') { mixer({}).then((r) => log('mixer test', JSON.stringify({ ok: r?.ok, err: r?.err, msg: r?.msg, master: r?.master, apps: (r?.apps || []).map((x) => x.name + ' ' + Math.round(x.vol * 100) + '%' + (x.mute ? ' muted' : '') + (x.ico ? ' +icon' : '')) }))); cmd = ''; }
@@ -3412,7 +3505,46 @@ app.whenReady().then(() => {
   const AD_HOSTS = ['doubleclick.net', 'googlesyndication.com', 'googleadservices.com', 'popads.net', 'popcash.net', 'propellerads.com', 'exoclick.com', 'exosrv.com', 'juicyads.com', 'adsterra.com', 'a-ads.com', 'hilltopads.net', 'adcash.com', 'onclickads.net', 'clickadu.com', 'trafficjunky.net', 'mgid.com', 'revcontent.com', 'taboola.com', 'outbrain.com', 'adnxs.com', 'rubiconproject.com', 'pubmatic.com', 'criteo.com', 'zedo.com', 'yllix.com', 'monetag.com', 'highperformanceformat.com', 'bidgear.com'];
   try {
     const wses = session.fromPartition('persist:preview');
-    wses.webRequest.onBeforeRequest({ urls: AD_HOSTS.flatMap((h) => [`*://${h}/*`, `*://*.${h}/*`]) }, (_d, cb) => cb({ cancel: true }));
+    // 🛡 an ad blocker like Brave's: the public ad-server lists (AdGuard's and Peter Lowe's, tens of thousands of
+    // names), downloaded once a week and kept on disk. Only scripts, frames, pictures and pings are checked (that's how
+    // ads arrive); the video itself never stops here, so nothing stutters.
+    const blockFile = path.join(app.getPath('userData'), 'adblock-hosts.json');
+    let blockSet = new Set(AD_HOSTS), allowSet = new Set(), blockedN = 0, seenTypes = {};
+    const loadLists = (j) => { if (j?.block?.length > 1000) { blockSet = new Set([...AD_HOSTS, ...j.block]); allowSet = new Set(j.allow || []); log('ad blocker:', blockSet.size, 'ad servers,', allowSet.size, 'exceptions'); } };
+    try { loadLists(JSON.parse(fs.readFileSync(blockFile, 'utf8'))); } catch {}
+    const refreshLists = async () => {
+      let old = {}; try { old = JSON.parse(fs.readFileSync(blockFile, 'utf8')); } catch {}
+      if (old.at && Date.now() - old.at < 7 * 864e5) return;
+      const block = new Set(), allow = new Set();
+      const LISTS = ['https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt', 'https://pgl.yoyo.org/adservers/serverlist.php?hostformat=nohtml&showintro=0&mimetype=plaintext'];
+      for (const u of LISTS) {
+        try {
+          const r = await net.fetch(u); if (!r.ok) throw new Error('HTTP ' + r.status);
+          for (let line of (await r.text()).split(/\r?\n/)) {
+            line = line.trim(); if (!line || /^[!#[]/.test(line)) continue;
+            let m = /^@@\|\|([a-z0-9.-]+)\^/i.exec(line); if (m) { allow.add(m[1].toLowerCase()); continue; }
+            m = /^\|\|([a-z0-9.-]+)\^(\$.*)?$/i.exec(line) || /^([a-z0-9-]+(?:\.[a-z0-9-]+)+)$/i.exec(line);
+            if (m && !(m[2] && /badfilter|denyallow|dnsrewrite|client=|ctag=/.test(m[2]))) block.add(m[1].toLowerCase());
+          }
+        } catch (e) { log('ad blocker: list failed', u.slice(0, 60), e.message); }
+      }
+      if (block.size > 1000) { const j = { at: Date.now(), block: [...block], allow: [...allow] }; try { fs.writeFileSync(blockFile, JSON.stringify(j)); } catch {} loadLists(j); }
+    };
+    setTimeout(() => refreshLists().catch(() => {}), 15000); setInterval(() => refreshLists().catch(() => {}), 24 * 3600e3);
+    const isAd = (host) => { // the name or any parent domain is on the list ("x.ads.example.com" → "ads.example.com" → "example.com")
+      host = String(host || '').toLowerCase(); let h = host;
+      for (let i = 0; i < 6 && h.includes('.'); i++) { if (allowSet.has(h)) return false; if (blockSet.has(h)) return true; h = h.slice(h.indexOf('.') + 1); }
+      return false;
+    };
+    wses.webRequest.onBeforeRequest({ urls: ['*://*/*'], types: ['script', 'subFrame', 'image', 'ping', 'stylesheet', 'webSocket'] }, (d, cb) => {
+      seenTypes[d.resourceType] = (seenTypes[d.resourceType] || 0) + 1;
+      let host = ''; try { host = new URL(d.url).hostname; } catch {}
+      if (isAd(host)) { blockedN++; return cb({ cancel: true }); }
+      cb({});
+    });
+    setInterval(() => { if (blockedN) { log('ad blocker: stopped', blockedN, 'ad requests in the last 10 min', JSON.stringify(seenTypes)); blockedN = 0; seenTypes = {}; } }, 600000);
+    global.__adStats = () => ({ servers: blockSet.size, blocked: blockedN, types: seenTypes });
+    ipcMain.handle('adblock:stats', () => global.__adStats());
     // sites see a normal Chrome browser: some video servers refuse to play inside anything that says "Electron"
     const ua = wses.getUserAgent().replace(/\s+(Electron|silver-bullet|Silver Bullet|preview)\/[^\s]+/gi, '');
     wses.setUserAgent(ua);
