@@ -96,8 +96,8 @@
   function tuneSender(sender) {
     try {
       if (sender.track?.kind !== 'video') return;
-      const p = sender.getParameters(); p.degradationPreference = 'maintain-framerate';
-      p.encodings = (p.encodings && p.encodings.length ? p.encodings : [{}]).map((e) => ({ ...e, maxBitrate: 4500000, maxFramerate: 30 }));
+      const p = sender.getParameters(); p.degradationPreference = 'balanced';
+      p.encodings = (p.encodings && p.encodings.length ? p.encodings : [{}]).map((e) => ({ ...e, maxBitrate: 2500000, maxFramerate: 30 })); // a phone on mobile data can't take more: past this it stutters instead of getting sharper
       sender.setParameters(p).catch(() => {});
     } catch {}
   }
@@ -119,6 +119,7 @@
     }
     if (!on && party.stream) { party.stream.getTracks().forEach((t) => t.stop()); party.stream = null; }
     party.sharing = !!on;
+    try { api.partySharing?.(party.sharing); } catch {}
     for (const g of party.guests.values()) for (const t of g.pc?.getTransceivers() || []) {
       const kind = t.receiver.track?.kind;
       t.sender.replaceTrack(party.stream?.getTracks().find((x) => x.kind === kind) || null).then(() => tuneSender(t.sender)).catch(() => {});

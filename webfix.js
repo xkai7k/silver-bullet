@@ -45,28 +45,44 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', startSeasons); else startSeasons();
 
   // ---- the next episode ----
-  const norm = (x) => String(x || '').replace(/[أإآ]/g, 'ا').replace(/ه(?=\s|$)/g, 'ة').replace(/\s+/g, ' ').trim();
+  const digits = (x) => String(x || '').replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)); // ٦ → 6
+  const norm = (x) => digits(x).replace(/[أإآ]/g, 'ا').replace(/ه(?=\s|$)/g, 'ة').replace(/\s+/g, ' ').trim();
   const epIn = (x) => { const m = /(?:s\d{1,3}\s*[-_.]?\s*e|الحلقة|حلقة|episode|\bep)\s*[-_.]?\s*(\d{1,4})/i.exec(norm(x)); return m ? +m[1] : 0; };
-  const hrefText = (a) => { let h = ''; try { h = decodeURIComponent(a.href); } catch { h = a.href; } return h.replace(/[-_/]+/g, ' '); };
+  const hrefText = (a) => { let h = ''; try { h = decodeURIComponent(a.href); } catch { h = a.href; } return digits(h).replace(/[-_/]+/g, ' '); };
+  // the show an address belongs to: its path (and query) without the season/episode part and without numbers, so
+  // "مسلسل-friends-الموسم-4-الحلقة-6" and "…-الحلقة-7" match, and "مسلسل-lost-…" from a sidebar doesn't
+  const showKey = (href) => {
+    let u; try { u = new URL(href, location.href); } catch { return ''; }
+    let t = ''; try { t = decodeURIComponent(u.pathname + u.search); } catch { t = u.pathname + u.search; }
+    return norm(t).toLowerCase().replace(/(?:s\d{1,3}\s*e\d{1,4})|(?:الموسم|موسم|season|الحلقة|حلقة|episode|\bep)[-\s_=]*[\w\u0600-\u06ff]*?(?=[-_/&?]|$)/gi, '')
+      .replace(/\d+/g, '').replace(/[^a-z\u0621-\u064a]+/g, '');
+  };
   window.__sbNext = async () => {
     const here = location.href.split('#')[0];
     const links = [...document.querySelectorAll('a[href]')].filter((a) => a.host === location.host && a.href.split('#')[0] !== here);
+    const myShow = showKey(here);
+    const sameShow = (a) => !!myShow && showKey(a.href) === myShow;
+    let hereText = ''; try { hereText = digits(decodeURIComponent(here)).replace(/[-_/]+/g, ' '); } catch {}
+    const cur = epIn(document.title) || epIn(hereText);
+    if (!cur && !numOf(here)) return null; // not an episode (a movie, a list): "next page" / "next article" isn't a next episode
+    const EP_WORD = /(الحلقة|حلقة|episode|\bep\b|capitulo|épisode|episodio)/i;
     const txt = (a) => norm(a.textContent + ' ' + (a.title || '') + ' ' + (a.getAttribute('aria-label') || ''));
     const NEXT_RE = /(التالية|التاليه|الجايه|القادمة|القادمه|next\b|siguiente|pr[oó]ximo|suivant|prossimo|下一|次の|다음)/i;
     const PREV_RE = /(السابق|السابقة|السابقه|previous|\bprev\b|anterior|pr[eé]c[eé]dent|이전)/i;
     // 0) an explicit rel="next" link (many sites set one)
-    const rel = [...document.querySelectorAll('a[rel~="next" i][href]')].find((a) => a.host === location.host && a.href.split('#')[0] !== here);
+    const rel = [...document.querySelectorAll('a[rel~="next" i][href]')].find((a) => a.host === location.host && a.href.split('#')[0] !== here && sameShow(a)); // (on blogs it's the next post, often another show)
     if (rel) return rel.href;
     // 1) the site's own "next" button, in any language
-    const own = links.find((a) => NEXT_RE.test(txt(a)) && !PREV_RE.test(txt(a)));
+    const own = links.find((a) => NEXT_RE.test(txt(a)) && !PREV_RE.test(txt(a)) && sameShow(a)) // the same show's next one,
+      || links.find((a) => NEXT_RE.test(txt(a)) && !PREV_RE.test(txt(a)) && EP_WORD.test(txt(a))); // or a button that says "next episode"
     if (own) return own.href;
     // 2) episode n+1 in the list — by the number in the link text OR in its address
-    let hereText = ''; try { hereText = decodeURIComponent(here).replace(/[-_/]+/g, ' '); } catch {}
-    const cur = epIn(document.title) || epIn(hereText);
     if (cur) {
-      const next = links.find((a) => epIn(a.textContent) === cur + 1 && epIn(hrefText(a)) === cur + 1)
-        || links.find((a) => epIn(a.textContent) === cur + 1)
-        || links.find((a) => epIn(hrefText(a)) === cur + 1);
+      const mine = links.filter(sameShow); // this show's own episodes; other shows' episodes in a sidebar never count
+      const pool = mine.length ? mine : links; // (a site whose addresses don't follow the show: its whole page)
+      const next = pool.find((a) => epIn(a.textContent) === cur + 1 && epIn(hrefText(a)) === cur + 1)
+        || pool.find((a) => epIn(a.textContent) === cur + 1)
+        || pool.find((a) => epIn(hrefText(a)) === cur + 1);
       if (next) return next.href;
     }
     // 3) the last episode of a season: episode 1 of the next season

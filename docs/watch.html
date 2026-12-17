@@ -149,7 +149,7 @@
     pc.addTransceiver('video', { direction: 'recvonly' });
     pc.addTransceiver('audio', { direction: 'recvonly' });
     const stream = new MediaStream();
-    pc.ontrack = (e) => { stream.addTrack(e.track); const v = $('#vid'); if (v.srcObject !== stream) v.srcObject = stream; v.play().catch(() => { $('#unmute').hidden = false; }); };
+    pc.ontrack = (e) => { try { e.receiver.jitterBufferTarget = 400; } catch {} try { e.receiver.playoutDelayHint = 0.4; } catch {} /* a small buffer: smooth instead of stuttering when the network hiccups */ stream.addTrack(e.track); const v = $('#vid'); if (v.srcObject !== stream) v.srcObject = stream; v.play().catch(() => { $('#unmute').hidden = false; }); };
     pc.onicecandidate = (e) => e.candidate && ws.send(JSON.stringify({ type: 'CANDIDATE', dst: host, payload: { type: 'media', candidate: e.candidate, c: e.candidate, connectionId: 'sb' } }));
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === 'connected') { retry = 0; setStatus('متصل', true); if (/مو متصل/.test($('#sent').textContent)) $('#sent').textContent = ''; }

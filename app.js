@@ -269,11 +269,11 @@ const decodeURIComponentSafe = (u) => { try { return decodeURIComponent(u || '')
 const AR_NUM = { 'الاول': 1, 'الأول': 1, 'الثاني': 2, 'الثالث': 3, 'الرابع': 4, 'الخامس': 5, 'السادس': 6, 'السابع': 7, 'الثامن': 8, 'التاسع': 9, 'العاشر': 10 };
 function epOf(title, url) {
   let u = ''; try { u = decodeURIComponent(url || ''); } catch { u = url || ''; }
-  const t = `${title || ''} ${u.replace(/[/_+.=?&-]+/g, ' ')}`;
+  const t = `${title || ''} ${u.replace(/[/_+.=?&-]+/g, ' ')}`.replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/الحلقه/g, 'الحلقة'); // ٥ → 5
   const num = (x) => (x == null ? null : /^\d+$/.test(x) ? Number(x) : AR_NUM[x] || null);
   let se = /\bs(?:eason)?\s*0*(\d{1,2})\s*e(?:p(?:isode)?)?\s*0*(\d{1,4})\b/i.exec(t);
   let s = se ? Number(se[1]) : num((/(?:الموسم|موسم)\s*(\d{1,2}|ال\S+)/.exec(t) || /\bseason\s*0*(\d{1,2})\b/i.exec(t) || [])[1]);
-  let e = se ? Number(se[2]) : num((/(?:الحلقة|حلقة)\s*(\d{1,4})/.exec(t) || /\b(?:episode|ep)\s*0*(\d{1,4})\b/i.exec(t) || [])[1]);
+  let e = se ? Number(se[2]) : num((/(?:الحلقة|حلقة)\s*(\d{1,4})/.exec(t) || /\b(?:episode|ep)\.?\s*#?\s*0*(\d{1,4})\b/i.exec(t) || [])[1]);
   if (!s && !e) return '';
   return [s ? `الموسم ${s}` : '', e ? `الحلقة ${e}` : ''].filter(Boolean).join(' • ');
 }
@@ -914,7 +914,7 @@ const gameKey = (n) => String(n || '').toLowerCase().replace(/[™®©*:'’.,!-
 async function importOwned(announce) {
   const g = page('games'); if (!g || !inElectron) return;
   if (announce) toast('أقرأ مكتبة ستيم وإيبك…');
-  const r = await pv.importOwned().catch(() => null);
+  const r = await pv.importOwned({ skip: data.skipAccounts || [] }).catch(() => null);
   const have = new Set(g.items.map((i) => gameKey(i.name)));
   let n = 0;
   for (const x of r?.games || []) {
@@ -1229,7 +1229,7 @@ async function autoCoverFor(item, announce) {
 // ---------- Import (Steam / Epic) ----------
 async function runImport(kind, target = null, quiet = false) {
   if (!quiet) toast('جاري البحث عن الألعاب…');
-  const res = (await (kind === 'steam' ? pv.importSteam() : kind === 'epic' ? pv.importEpic() : pv.importMore(kind)).catch((e) => ({ error: 'ما قدرت أدوّر: ' + (e?.message || e) }))) || {};
+  const res = (await (kind === 'steam' ? pv.importSteam({ skip: data.skipAccounts || [] }) : kind === 'epic' ? pv.importEpic() : pv.importMore(kind)).catch((e) => ({ error: 'ما قدرت أدوّر: ' + (e?.message || e) }))) || {};
   if (res.error) { if (!quiet) toast(res.error); return 0; }
   res.games = Array.isArray(res.games) ? res.games : [];
   const p = target || page();
@@ -1387,6 +1387,50 @@ function nameRomGame(file, name) {
   pv.findCover(name).then((a) => { if (a?.image) { it.image = a.image; save(); render(); } }).catch(() => {});
 }
 pv.onRomRenamed?.((m) => nameRomGame(m.file, m.name));
+let blockedToastAt = 0;
+// a link pasted on top of another ("https://site.com/https://site.com/page"): keep the last full address
+function cleanLink(u) { const m = String(u || '').match(/^https?:\/\/[^\s]*?(https?:\/\/\S+)$/i); return m ? m[1] : u; }
+// a site that moved (its old address now sends everything to ads): move every saved link of it to the new address
+function moveSite(oldHost, newHost) {
+  const bare = (h) => h.replace(/^www\./, '');
+  const re = new RegExp('(//|domain=)(www\\.)?' + bare(oldHost).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?=[/:?#&]|$)', 'gi');
+  const fix = (v) => (typeof v === 'string' ? v.replace(re, (_m, a) => a + newHost) : v);
+  let n = 0;
+  for (const pg of data.pages || []) for (const i of pg.items || []) {
+    const before = JSON.stringify([i.target, i.lastUrl, i.image, i.icon, i.watched]);
+    i.target = fix(i.target); if (i.lastUrl) i.lastUrl = fix(i.lastUrl); if (i.image) i.image = fix(i.image); if (i.icon) i.icon = fix(i.icon);
+    if (Array.isArray(i.watched)) i.watched = i.watched.map(fix);
+    if (JSON.stringify([i.target, i.lastUrl, i.image, i.icon, i.watched]) !== before) n++;
+  }
+  save(); pv.log(`site moved: ${oldHost} -> ${newHost} (${n} items)`);
+  return n;
+}
+// words to look the episode up with on the new address (sites often change their page names when they move)
+function slugWords(u) { try { const seg = decodeURIComponent(new URL(u).pathname).split('/').filter(Boolean).pop() || ''; return seg.replace(/[-_+]+/g, ' ').replace(/^(مشاهدة|watch)\s+/i, '').replace(/\s+\S$/, '').trim(); } catch { return ''; } }
+pv.onWebDead?.((h) => {
+  const item = openItem, host = $('#wvHost'); if (!item || !host || $('#wvMoved')) return;
+  const box = document.createElement('div'); box.id = 'wvMoved';
+  box.innerHTML = `<b>⚠️ ${esc(h)}</b><p>${'هالموقع صار يحوّل كل زيارة لإعلان — غالبًا انتقل لرابط جديد. حط رابطه الجديد وأنقل له كل حلقاتك المحفوظة.'}</p>
+    <div class="row"><input id="wvMovedUrl" dir="ltr" placeholder="${'الرابط الجديد'} (site.com)"><button class="btn" id="wvMovedGo">${'انقل'}</button></div>
+    <div class="row"><button class="btn ghost" id="wvMovedFind">🔎 ${'دوّر على رابطه الجديد'}</button><button class="btn ghost" id="wvMovedX">✕</button></div>`;
+  host.appendChild(box);
+  const wv = host.querySelector('webview');
+  $('#wvMovedX').onclick = () => box.remove();
+  $('#wvMovedFind').onclick = () => { const b = h.replace(/^www\./, '').split('.')[0]; try { wv?.loadURL(`https://duckduckgo.com/?q=${encodeURIComponent(b + ' الرابط الجديد')}`); } catch {} };
+  const go = () => {
+    let nh = $('#wvMovedUrl').value.trim(); if (!nh) return;
+    try { nh = new URL(/^https?:/i.test(nh) ? nh : 'https://' + nh).hostname; } catch { return toast('هذا مو رابط'); }
+    if (nh.replace(/^www\./, '') === h.replace(/^www\./, '')) return toast('هذا نفس الرابط القديم');
+    const oldUrl = item.lastUrl || item.target;
+    moveSite(h, nh); box.remove();
+    item._moveQ = { words: slugWords(oldUrl), host: nh }; item._rehome = true;
+    toast(`✓ نقلت روابط ${h} للرابط الجديد`, 5000);
+    try { wv?.loadURL(item.lastUrl || item.target); } catch {}
+  };
+  $('#wvMovedGo').onclick = go; $('#wvMovedUrl').onkeydown = (e) => { if (e.key === 'Enter') go(); };
+  setTimeout(() => $('#wvMovedUrl')?.focus(), 50);
+});
+pv.onWebBlocked?.((h) => { if (Date.now() - blockedToastAt > 8000) { blockedToastAt = Date.now(); toast(`🛡 الموقع حاول يحوّلك لإعلان (${h})، وقّفته`, 4000); } });
 pv.onRomStatus((m) => {
   if (m.step === 'extract') toast(`📦 أفك ضغط ${m.name}…`);
   else if (m.step === 'convert') toast(`🔄 أجهّز ${m.name} للسويتش (يحوّل الصيغة، ياخذ كم دقيقة)…`);
@@ -1801,12 +1845,17 @@ function openWeb(item) {
   // where you are is kept only for the item's own site: a download or watch server on another site ("mixdrop", "voe"…)
   // doesn't replace the episode and minute you were at
   const siteOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, '').split('.').slice(-2).join('.'); } catch { return ''; } };
-  const homeSite = siteOf(item.target);
+  let homeSite = siteOf(item.target), firstPage = true;
   const remember = (e) => {
     if (e.url && !e.url.startsWith('about:')) $('#wvUrl').value = e.url;
     if (!e.url || e.url.startsWith('about:')) return;
+    // the first page the item's own address lands on is where the site lives now (sites hop between addresses;
+    // ad redirects are already stopped before they land), so its episodes still count as "your" site
+    if (item._rehome) { delete item._rehome; firstPage = true; }
+    if (firstPage) { firstPage = false; const s = siteOf(e.url); if (s && homeSite && s !== homeSite) { pv.log(`web: ${homeSite} lives at ${s} now`); homeSite = s; } }
     if (homeSite && siteOf(e.url) !== homeSite && siteOf(item.lastUrl || item.target) !== siteOf(e.url)) { item._away = true; return; }
     item._away = false;
+    if (/[?&](s|q|search)=|\/search\b/i.test(e.url) && item.lastUrl && epOf(item.lastNote, item.lastUrl)) return; // looking around (a search) doesn't lose the episode you're on
     if (!item.lastUrl || !samePage(e.url, item.lastUrl)) { item.lastTime = 0; item.lastDuration = 0; }
     item.lastUrl = e.url;
     item.lastOpened = Date.now();
@@ -1821,6 +1870,33 @@ function openWeb(item) {
     try { if (wv.canGoBack()) wv.goBack(); } catch {}
   });
   wv.addEventListener('did-navigate', remember);
+  // your saved episode is gone from the site (it moved or renamed its pages): look it up there instead of a "not found" page
+  let looked = false;
+  wv.addEventListener('did-finish-load', () => {
+    const q = item._moveQ; delete item._moveQ;
+    if (looked && !q) return;
+    let title = '', cur = ''; try { title = wv.getTitle(); cur = wv.getURL(); } catch {}
+    if (!/not found|404|غير موجود|الصفحة غير/i.test(title)) {
+      if (!q && !looked) { try { const sq = new URL(cur).searchParams.get('s'); if (sq && /\d/.test(sq) && epOf(sq, '')) { pickFrom = sq; looked = true; setTimeout(() => { if (pickFrom) wv.dispatchEvent(new Event('did-finish-load')); }, 0); return; } } catch {} }
+      if (!q) looked = true; return;
+    }
+    const words = q?.words || slugWords(url); let host = ''; try { host = new URL(cur).host; } catch {}
+    if (!words || !host) return;
+    looked = true;
+    pv.log(`web: saved page missing, searching "${words}" on ${host}`); toast('الحلقة تغيّر رابطها هناك — دوّرت لك عليها', 5000);
+    pickFrom = words;
+    try { wv.loadURL(`https://${host}/?s=${encodeURIComponent(words)}`); } catch {}
+  });
+  // on that search page: the result that has every word of the episode (and the same number, not 10 for 1) opens by itself
+  let pickFrom = '';
+  wv.addEventListener('did-finish-load', () => {
+    if (!pickFrom) return; const w = pickFrom; pickFrom = '';
+    wv.executeJavaScript(`(() => { const words = ${JSON.stringify(w.toLowerCase().split(/\s+/).filter(Boolean))};
+      const has = (t) => words.every((x) => /^\\d+$/.test(x) ? new RegExp('(^|[^0-9])' + x + '([^0-9]|$)').test(t) : t.includes(x));
+      const a = [...document.querySelectorAll('a[href]')].find((l) => l.href.startsWith(location.origin) && !/[?&]s=/.test(l.href) && has((l.textContent + ' ' + (l.title || '')).toLowerCase().replace(/\\s+/g, ' ')));
+      return a ? a.href : ''; })()`).then((href) => { if (href) { pv.log(`web: found it again → ${decodeURIComponent(href).slice(0, 120)}`); wv.loadURL(href); } }).catch(() => {});
+  });
+
   // ▶ next episode: a button over the video near the end; when the episode ends it counts 10 s and goes on (✕ stops it)
   const epBox = document.createElement('div'); epBox.id = 'wvEp'; epBox.hidden = true; host.appendChild(epBox);
   let nextUrl = null, nextFor = '', epShown = '', cdTimer = null, cdLeft = 0, cdOff = false, autoPlayUntil = 0, wasZoomed = false;
@@ -1828,8 +1904,11 @@ function openWeb(item) {
   const markWatched = () => { try { wv.executeJavaScript(`window.__sbWatched=${JSON.stringify(item.watched || [])};window.__sbMark&&window.__sbMark()`).catch(() => {}); } catch {} };
   wv.addEventListener('dom-ready', markWatched);
   const stopCd = () => { clearTimeout(cdTimer); cdTimer = null; cdLeft = 0; };
+  let lastNext = { u: '', t: 0 };
   const goNext = () => {
     if (!nextUrl) return; stopCd();
+    if (lastNext.u === nextUrl && Date.now() - lastNext.t < 8000) return; // the countdown and the video's end both asked: go once
+    lastNext = { u: nextUrl, t: Date.now() };
     pv.log('next episode -> ' + nextUrl); toast('▶ الحلقة التالية…');
     wasZoomed = zoomOn; // carry your zoom over to the next episode
     item.lastTime = 0; autoPlayUntil = Date.now() + 20000; wv.loadURL(nextUrl);
@@ -1900,6 +1979,7 @@ function openWeb(item) {
     if (!seeked) {
       if (st && st.d > resumeAt) {
         seeked = true;
+        if (resumeAt > st.d - 90) { toast('✓ هالحلقة خلصتها تقريبًا آخر مرة', 4000); return; } // you'd closed it in the credits: no jump to the end
         if (st.t < resumeAt - 5) {
           const ok = await pv.videoSeek(wcId, resumeAt).catch(() => null);
           toast(ok ? `رجعتك للدقيقة ${fmtClock(resumeAt)}` : `وقفت عند الدقيقة ${fmtClock(resumeAt)}`);
@@ -2133,7 +2213,7 @@ form.onsubmit = async (e) => {
   e.preventDefault();
   const fields = {
     name: form.name.value.trim(),
-    target: form.target.value.trim().replace(/^"(.*)"$/, '$1'),
+    target: cleanLink(form.target.value.trim().replace(/^"(.*)"$/, '$1')),
     image: form.image.value.trim().replace(/^"(.*)"$/, '$1'),
     categories: form.categories.value.split(/[,،]/).map((s) => s.trim()).filter(Boolean),
     voice: form.voice.value.trim(),
@@ -2317,7 +2397,7 @@ window.addEventListener('drop', async (e) => {
           if (gp.items.some((i) => gameKey(i.name) === gameKey(name) && !i.owned && !i.store)) { toast(`${name} موجودة من قبل في ${gp.name}`); dupN++; continue; }
           // find it on this PC (Steam, Epic, Ubisoft, EA, GOG…) so it starts straight away
           toast(`🔎 أدوّر على ${name} في جهازك…`, 3000);
-          const lists = await Promise.all([pv.importSteam?.(), pv.importEpic?.(), pv.importMore?.('all')].map((x) => Promise.resolve(x).catch(() => null)));
+          const lists = await Promise.all([pv.importSteam?.({ skip: data.skipAccounts || [] }), pv.importEpic?.(), pv.importMore?.('all')].map((x) => Promise.resolve(x).catch(() => null)));
           const found = lists.flatMap((r) => r?.games || []).find((g) => gameKey(g.name) === gameKey(name)) || lists.flatMap((r) => r?.games || []).find((g) => gameKey(g.name).startsWith(gameKey(name)) || gameKey(name).startsWith(gameKey(g.name)));
           const owned = gp.items.find((i) => i.owned && gameKey(i.name) === gameKey(name));
           const item = { id: uid(), name, target: found?.target || '', args: found?.args, image: cover || found?.image || '', categories: [], voice: '' };
@@ -3189,6 +3269,9 @@ window.addEventListener('unhandledrejection', (e) => { if (/ERR_ABORTED|\(-3\)/.
           pv.log(`artdiag ${it.name}: ${res.join(' | ')}`);
         }
       })();
+      else if (k === 'wvnext') { const wv = $('#wvHost webview'); if (!wv) pv.log('wvnext: no site open'); else wv.executeJavaScript('(async()=>({t:document.title,u:location.href,n:window.__sbNext?await window.__sbNext():"no webfix"}))()').then((r) => pv.log(`wvnext: "${r.t}" | show "${showNameOf(r.t, r.u)}" | ${epOf(r.t, r.u) || 'no episode'} | next → ${r.n ? decodeURIComponent(r.n) : 'none'}`)).catch((e) => pv.log('wvnext failed ' + e.message)); }
+      else if (k === 'wvclose') closeWeb();
+      else if (k === 'wvmove') { const i = $('#wvMovedUrl'); if (!i) pv.log('wvmove: no prompt'); else { i.value = v; $('#wvMovedGo').click(); } }
       else if (k === 'artpass') window.__artPass?.();
       else if (k === 'retroimport') runImport('retro', page('games')).then((n) => pv.log('retro import added ' + n));
       else if (k === 'battery') pv.btBattery().then((r) => pv.log('battery dbg ' + JSON.stringify(r)));
@@ -3656,6 +3739,7 @@ setTimeout(tidyShared, 90000); setInterval(tidyShared, 30 * 60 * 1000);
 // - a console game that dropped to "مكتبتي" while its file is still there (Retro Project had hidden it): back to the games
 async function gamesFix() {
   const lines = [];
+  for (const p of data.pages) for (const i of p.items || []) { const c = cleanLink(i.target); if (c !== i.target) { lines.push(`link fixed: ${i.name} ${i.target} -> ${c}`); i.target = c; } }
   const hasFile = (i) => !!(i.rom || i.target || i.emuId);
   const flat = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]/g, '');
   const merge = (keep, gone) => {
@@ -3746,13 +3830,13 @@ async function renderDeals(seg) {
     <p class="hint">اضغط اللعبة يفتح صفحتها في المتجر، وتضيفها لحسابك من هناك وتصير لك للأبد.</p>
     <div class="dl-free">${(d.free || []).map((g) => `<button class="dl-g" data-url="${esc(g.url)}">${g.image ? `<img src="${esc(g.image)}" loading="lazy" alt="">` : ''}<b dir="auto">${esc(g.title)}</b><small>${esc(g.store)}${g.worth ? ` • كانت ${esc(g.worth)}` : ''}${g.ends ? ` • ${ends(g.ends)}` : ''}</small></button>`).join('') || '<div class="empty small">ما فيه ألعاب ببلاش الحين، أو ما قدرت أوصل للموقع. بيوصلك تنبيه أول ما تنزل وحدة.</div>'}</div>
     <h3 class="st-h">📉 قائمة أمنياتي</h3>
-    <p class="hint">ضيف لعبة، وإذا نزل سعرها في أي متجر يوصلك تنبيه هنا وعلى الجوال. الأسعار بالدولار.</p>
+    <p class="hint">ضيف لعبة، وإذا نزل سعرها يوصلك تنبيه هنا وعلى الجوال. السعر من Steam، وإذا مو موجودة فيه من Epic أو GOG أو المتاجر الكبيرة بس. الأسعار بالدولار.</p>
     <div class="dl-add"><input id="dlQ" type="search" placeholder="اسم اللعبة بالإنجليزي…" dir="auto"><button class="btn primary" id="dlFind">دوّر</button></div>
     <div class="dl-res" id="dlRes"></div>
-    <div class="st-list">${(d.wish || []).map((w) => `<div class="st-row dl-w" data-id="${esc(w.gameID)}">${w.thumb ? `<img src="${esc(w.thumb)}" alt="">` : '<span></span>'}<b dir="auto">${esc(w.title)}</b><span class="st-t">${usd(w.price)}</span><small>${w.retail && w.price != null && w.price < w.retail ? `خصم ${Math.round((1 - w.price / w.retail) * 100)}%` : ''}</small><button class="btn sm danger" data-un="${esc(w.gameID)}">✕</button></div>`).join('') || '<div class="empty small">القائمة فاضية</div>'}</div>`;
+    <div class="st-list">${(d.wish || []).map((w) => `<div class="st-row dl-w" data-id="${esc(w.gameID)}">${w.thumb ? `<img src="${esc(w.thumb)}" alt="">` : '<span></span>'}<b dir="auto">${esc(w.title)}</b> <span class="st-t">${w.price == null ? '—' : usd(w.price)}</span><small>${w.store ? esc(w.store) + ' ' : w.price == null && w.checkedAt ? 'مو في المتاجر الكبيرة ' : ''}${w.retail && w.price != null && w.price < w.retail ? `خصم ${Math.round((1 - w.price / w.retail) * 100)}%` : ''}</small><button class="btn sm danger" data-un="${esc(w.gameID)}">✕</button></div>`).join('') || '<div class="empty small">القائمة فاضية</div>'}</div>`;
   view.querySelectorAll('[data-gt]').forEach((b) => b.onclick = () => { gamesTab = b.dataset.gt; renderPage(); });
   view.querySelectorAll('.dl-g').forEach((b) => b.onclick = () => pv.dealsOpen(b.dataset.url));
-  view.querySelectorAll('.dl-w').forEach((r) => r.onclick = (e) => { if (e.target.closest('[data-un]')) return; const w = (d.wish || []).find((x) => x.gameID === r.dataset.id); if (w?.dealID) pv.dealsOpen('https://www.cheapshark.com/redirect?dealID=' + w.dealID); });
+  view.querySelectorAll('.dl-w').forEach((r) => r.onclick = (e) => { if (e.target.closest('[data-un]')) return; const w = (d.wish || []).find((x) => x.gameID === r.dataset.id); const u = w?.url || (w?.dealID ? 'https://www.cheapshark.com/redirect?dealID=' + w.dealID : ''); if (u) pv.dealsOpen(u); });
   view.querySelectorAll('[data-un]').forEach((b) => b.onclick = async () => { await pv.dealsWish({ gameID: b.dataset.un }, false); toast('شلتها من القائمة'); renderDeals(seg); });
   $('#dlRef').onclick = async () => { $('#dlRef').disabled = true; await pv.dealsGet(true).catch(() => {}); renderDeals(seg); };
   const find = async () => {
@@ -3760,7 +3844,7 @@ async function renderDeals(seg) {
     $('#dlRes').innerHTML = '<div class="empty small">أدوّر…</div>';
     const r = await pv.dealsSearch(q).catch(() => ({ error: 1 }));
     if (!Array.isArray(r)) { $('#dlRes').innerHTML = '<div class="empty small">ما قدرت أوصل لموقع الأسعار، جرّب بعدين</div>'; return; }
-    $('#dlRes').innerHTML = r.map((g, i) => `<button class="dl-pick" data-i="${i}">${g.thumb ? `<img src="${esc(g.thumb)}" alt="">` : ''}<b dir="auto">${esc(g.title)}</b><small>${usd(g.price)}</small><span>＋</span></button>`).join('') || '<div class="empty small">ما لقيت شي بهالاسم</div>';
+    $('#dlRes').innerHTML = r.map((g, i) => `<button class="dl-pick" data-i="${i}">${g.thumb ? `<img src="${esc(g.thumb)}" alt="">` : ''}<b dir="auto">${esc(g.title)}</b><small>${g.store ? `${usd(g.price)} • ${esc(g.store)}` : 'مو في المتاجر الكبيرة'}</small><span>＋</span></button>`).join('') || '<div class="empty small">ما لقيت شي بهالاسم</div>';
     $('#dlRes').querySelectorAll('.dl-pick').forEach((b) => b.onclick = async () => { const g = r[b.dataset.i]; await pv.dealsWish(g, true); toast(`📉 ضفت ${g.title}: بنبهك إذا نزل سعرها`); renderDeals(seg); });
   };
   $('#dlFind').onclick = find; $('#dlQ').onkeydown = (e) => { if (e.key === 'Enter') find(); };
@@ -3808,10 +3892,48 @@ function renderStats(seg) {
     <div class="st-list st-week">${wk.slice(0, 10).map((x, n) => `<div class="st-row" data-item="${x.item.id}"><span class="st-n">${n + 1}</span><b dir="auto">${esc(x.item.name)}</b><span class="st-bar"><i style="width:${Math.max(2, Math.round((x.m / wkMax) * 100))}%"></i></span><span class="st-t">${fmtTime(x.m)}</span><small>${x.n} ${x.n === 1 ? 'مرة' : 'مرات'}</small></div>`).join('') || '<div class="empty small">ما لعبت شي آخر ٧ أيام</div>'}</div>
     <h3 class="st-h">🏆 كل الوقت</h3>
     <div class="st-list">${games.slice(0, 60).map((i, n) => `<div class="st-row" data-item="${i.id}"><span class="st-n">${n + 1}</span><b dir="auto">${esc(i.name)}</b><span class="st-bar"><i style="width:${Math.max(2, Math.round((playMinutes(i) / max) * 100))}%"></i></span><span class="st-t">${fmtTime(playMinutes(i))}</span><small>${i.lastPlayed ? 'آخر مرة ' + when(i.lastPlayed) : ''}</small></div>`).join('') || '<div class="empty">لسا ما لعبت شي من هنا. وقت اللعب ينحسب لحاله لما تفتح اللعبة من البرنامج.</div>'}</div>
-    <p class="hint">وقت ستيم ينحسب من ستيم نفسه، والباقي من البرنامج لما تفتح اللعبة منه.</p>`;
+    <p class="hint">وقت ستيم ينحسب من ستيم نفسه، والباقي من البرنامج لما تفتح اللعبة منه.</p>
+    ${inElectron ? `<h3 class="st-h">👤 الحسابات اللي تنحسب</h3><p class="hint">لو فيه حساب خويك أو حساب ما تبيه على جهازك، اضغطه وتختفي ألعابه وساعاته. اضغطه مرة ثانية وترجع.</p><div class="acc-list" id="accList"><div class="empty small">أدوّر على الحسابات…</div></div>` : ''}`;
   view.querySelectorAll('[data-gt]').forEach((b) => b.onclick = () => { gamesTab = b.dataset.gt; renderPage(); });
   view.querySelectorAll('.st-row').forEach((r) => r.onclick = () => { const f = findItem(r.dataset.item); if (f) window.openDetail?.(f.item); });
   $('#yearShare')?.addEventListener('click', shareYearCard);
+  if (inElectron) drawAccounts(seg);
+}
+// 👤 which Steam / Epic accounts on this PC count toward your hours and library
+async function drawAccounts(seg) {
+  const box = $('#accList'); if (!box || !pv.accountsList) return;
+  const list = await pv.accountsList().catch(() => []);
+  if (!$('#accList')) return;
+  const off = new Set(data.skipAccounts || []);
+  box.innerHTML = list.map((a) => `<button type="button" class="acc ${off.has(a.key) ? 'off' : 'on'}" data-k="${esc(a.key)}" title="${off.has(a.key) ? 'اضغط يرجع ينحسب' : 'اضغط يطلع من وقتك'}">
+      <span class="acc-ic">${off.has(a.key) ? '✕' : '✓'}</span><b dir="auto">${esc(a.name)}</b>
+      <small>${a.kind}${a.recent ? ' • المسجّل الحين' : ''}${a.games ? ` • ${a.games} لعبة • ${fmtTime(a.minutes)}` : ''}</small></button>`).join('') || '<div class="empty small">ما لقيت حسابات ستيم أو إيبك على الجهاز</div>';
+  box.querySelectorAll('.acc').forEach((b) => b.onclick = async () => {
+    const k = b.dataset.k, a = list.find((x) => x.key === k);
+    const s = new Set(data.skipAccounts || []); const out = !s.has(k);
+    if (out) s.add(k); else s.delete(k);
+    data.skipAccounts = [...s]; save();
+    b.disabled = true;
+    const g = page('games');
+    if (k.startsWith('steam:') && g) {
+      if (out) { // its games go away (not into "removed": they come back when you bring the account back)
+        const own = await pv.accountsOwners?.().catch(() => null) || {};
+        const sid = (i) => (/^steam:\/\/(?:rungameid|install|run)\/(\d+)/.exec(i.target || '') || [])[1];
+        const gone = (i) => { const id = sid(i); const o = id && own[id]; return !!(o && o.length && o.every((x) => s.has(x))); };
+        for (const pg of data.pages) { const before = pg.items.length; pg.items = pg.items.filter((i) => !gone(i)); if (pg.items.length !== before) pv.log(`accounts: ${k} out, ${before - pg.items.length} games hidden from ${pg.id}`); }
+        save();
+      }
+      await runImport('steam', g, true); // hours worked out again; brought back: its installed games come back
+      if (!out) await importOwned(false); // …and the ones it owns but hasn't installed
+    }
+    if (k === 'epic' && g) {
+      if (out) { const before = g.items.length; g.items = g.items.filter((i) => !(i.owned && i.source === 'epic' && /action=install/.test(i.target || ''))); pv.log(`accounts: epic out, ${before - g.items.length} not-installed games hidden`); save(); }
+      else await importOwned(false);
+    }
+    pv.log(`accounts: ${k} ${out ? 'out' : 'back in'}`);
+    toast(out ? `✕ شلت ${a?.name || k} من حسابك` : `✓ رجّعت ${a?.name || k}`);
+    if (currentPageId === 'games' && gamesTab === 'stats') renderStats(seg);
+  });
 }
 // 📤 the year summary as a picture: saved in Pictures ← Silver Bullet Cards and copied, ready to paste in Discord or WhatsApp
 async function shareYearCard() {
@@ -3832,13 +3954,25 @@ $('#wvUrl').onclick = () => $('#wvUrl').select();
 // The show's name out of a watch-site page: "مشاهدة مسلسل Friends الموسم الاول الحلقة 1 مترجمة - توب سينما" → "Friends"
 function showNameOf(title, url) {
   let slug = ''; try { slug = decodeURIComponent(new URL(url).pathname).replace(/[-_/+]+/g, ' '); } catch {}
-  const strip = (t) => String(t || '').split(/\s[-|–—•]\s|\s\|\s/)[0]
-    .replace(/\b(s\d{1,2}\s*e\d{1,3}|season\s*\d+|episode\s*\d+|ep\s*\d+|\d{3,4}p|web-?dl|bluray|hd|full|online|watch|series|movie|free|arabic|sub(bed|title)?s?)\b.*$/i, '')
+  // the part of "site | show - episode" that names the show: the part with the episode in it, or the one just before it
+  // (the site's own name can be first: "ثمانية | بودكاست فنجان - الحلقة ٣٠٠"), else the first part
+  const MARK = /(الموسم|موسم|الحلقة|الحلقه|حلقة|season|episode|\bep\b|\bs\d{1,2}\s*e\d)/i;
+  const part = (t) => {
+    const segs = String(t || '').split(/\s[-|–—•]\s|\s\|\s|\|/).map((x) => x.trim()).filter(Boolean);
+    const i = segs.findIndex((x) => MARK.test(x));
+    if (i < 0) return segs[0] || '';
+    const rest = segs[i].replace(new RegExp(MARK.source, 'gi'), '').replace(/\b(s\d+e\d+|e\d+)\b/gi, '').replace(/[\d٠-٩\s.,:#]+/g, ''); // only "Season 5 Episode 7" in it?
+    return rest.length > 1 ? segs[i] : segs[i - 1] || segs[i];
+  };
+  const strip = (t) => part(t)
+    .replace(/^\s*(watch|مشاهدة)\s+/i, '')
+    .replace(/\b(s\d{1,2}\s*e\d{1,3}|season\s*\d+|episode\s*\d+|ep\.?\s*\d+|\d{3,4}p|web-?dl|bluray)\b.*$/i, '')
+    .replace(/\b(hd|full|online|watch|series|movie|free|arabic|english|sub(bed|title)?s?)\b/gi, ' ')
     .replace(/(مشاهدة|تحميل|مسلسل|فيلم|انمي|أنمي|برنامج|اون ?لاين|أون ?لاين|مترجم[ةه]?|مدبلج[ةه]?|كامل[ةه]?|بجودة\s*\S+|حصري[اً]*)/g, ' ')
     .replace(/(الموسم|موسم|الحلقة|حلقة|الجزء|جزء|الحلقه)\s*.*$/, '')
-    .replace(/\s+/g, ' ').trim();
+    .replace(/\s+/g, ' ').replace(/^[\s:,.\-–|]+|[\s:,.\-–|]+$/g, '').trim();
   // an English name inside an Arabic title is the best search word ("Friends")
-  const latin = (t) => { const m = strip(t).match(/[A-Za-z][A-Za-z0-9'&:.!]*(?:\s+[A-Za-z0-9'&:.!]+)*/); return m && m[0].length >= 2 ? m[0].replace(/\s+(19|20)\d\d$/, '').trim() : ''; };
+  const latin = (t) => { const m = strip(t).match(/[A-Za-z][A-Za-z0-9'&:.!]*(?:\s+[A-Za-z0-9'&:.!]+)*/); return m && m[0].length >= 2 ? m[0].replace(/\s+(19|20)\d\d$/, '').replace(/[:.,!]+$/, '').trim() : ''; };
   return latin(title) || strip(title).replace(/\s+(19|20)\d\d$/, '') || latin(slug) || strip(slug);
 }
 const GENRE_AR = { Comedy: 'كوميدي', Drama: 'دراما', Action: 'أكشن', Anime: 'أنمي', Horror: 'رعب', Crime: 'جريمة', 'Science-Fiction': 'خيال علمي', 'Sci-Fi & Fantasy': 'خيال علمي', 'Sci-Fi': 'خيال علمي', Romance: 'رومانسي', Thriller: 'إثارة', Adventure: 'مغامرة', Family: 'عائلي', Fantasy: 'فانتازيا', Mystery: 'غموض', Documentary: 'وثائقي', Kids: 'أطفال', Animation: 'أنمي', Sports: 'رياضة', War: 'حرب', History: 'تاريخ' };

@@ -203,7 +203,7 @@ module.exports = function setupRemote({ ipcMain, app, net, log, wakeHelper, getW
     if (c.type === 'clipGet') { const { clipboard } = require('electron'); return { ok: true, text: clipboard.readText().slice(0, 20000) }; }
     if (c.type === 'clipSet') { const { clipboard } = require('electron'); clipboard.writeText(String(c.text || '').slice(0, 20000)); send({ type: 'toast', msg: '📋 وصل من الجوال، الصقه (Ctrl+V)' }); log('phone: clipboard set', String(c.text || '').length, 'chars'); return { ok: true }; }
     if (c.type === 'input') return (await pcInput?.(c)) || { ok: false };
-    if (c.type === 'screen') return (await screenFrame?.(c.w)) || { ok: false };
+    if (c.type === 'screen') return (await screenFrame?.(c.w, c.q)) || { ok: false };
     if (c.type === 'steamUpdate') { const r = (await steamUpdateNow?.(c.ids)) || { ok: false }; if (r.ok) send({ type: 'toast', msg: '📱 ' + r.msg }); return r; }
     if (c.type === 'playLimit') return { ok: true, play: setPlayLimit?.(c.min) };
     if (c.type === 'nightSet') { const hr = (v, d) => { const n = Math.round(Number(v)); return n >= 0 && n <= 23 ? n : d; }; cfg.night = { on: !!c.on, from: hr(c.from, 0), to: hr(c.to, 8) }; if (!cfg.night.on && cfg.nightHeld?.length) { const held = cfg.nightHeld; cfg.nightHeld = []; for (const x of held) { try { if (x.k === 'steam') steamAct?.(x.id, 'resume'); else send({ type: 'torAct', id: x.id, act: 'resume' }); } catch {} } } saveCfg(); return { ok: true }; }
@@ -991,7 +991,7 @@ $('#pin').onkeydown=(e)=>{if(e.key==='Enter')$('#pingo').click()};
 document.querySelector('.tabs [data-t=pc]').addEventListener('click',()=>{if(!PIN)askPin()});
 /* 👁 screen: frames only while you look at it */
 let scrOn=false,scrTouch=0;
-async function scrLoop(){while(scrOn){if(document.hidden||$('#pc').hidden||Date.now()-scrTouch>180000){scrStop();break}const r=await scmd({type:'screen',w:RELAY?720:1280});if(!scrOn)break;if(r&&r.d)$('#scr').src=r.d;await new Promise((z)=>setTimeout(z,RELAY?700:250))}}
+async function scrLoop(){const im=$('#scr');while(scrOn){if(document.hidden||$('#pc').hidden||Date.now()-scrTouch>180000){scrStop();break}const want=Math.min(1920,Math.max(1280,Math.round((im.clientWidth||innerWidth)*(devicePixelRatio||1)*1.5)));const t0=Date.now();const r=await scmd({type:'screen',w:RELAY?Math.min(960,want):want,q:RELAY?.6:.8});if(!scrOn)break;if(r&&r.d){const n=new Image();n.src=r.d;try{await n.decode()}catch{}if(!scrOn)break;im.src=r.d}const took=Date.now()-t0;await new Promise((z)=>setTimeout(z,RELAY?Math.max(150,600-took):Math.max(30,90-took)))}}
 function scrStop(){scrOn=false;$('#scrbox').hidden=true;$('#scrgo').textContent=t('scron')}
 $('#scrgo').onclick=()=>{if(scrOn){scrStop();return}scrOn=true;scrTouch=Date.now();$('#scrbox').hidden=false;$('#scrgo').textContent=t('scroff');scrLoop()};
 $('#scr').onclick=(e)=>{const r=$('#scr').getBoundingClientRect();scrTouch=Date.now();scmd({type:'input',a:'abs',x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height}).then(()=>scmd({type:'input',a:'click',b:'l'}))};

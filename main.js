@@ -2357,16 +2357,58 @@ async function pcInput(c, fromDeck) {
   }
   try { p.stdin.write(line + '\n'); return { ok: true }; } catch { return { ok: false }; }
 }
-async function screenFrame(w) {
+// 👁 the PC screen on the phone. While you look at it, a hidden window keeps the screen open as live video and each
+// frame is just a picture taken from it (a few ms), instead of asking Windows for the whole screen every time (slow and
+// blurry). Closed 20 s after the phone stops looking. If it can't start, the old way still works.
+let capWin = null, capReady = null, capUsed = 0, capSize = '';
+function capClose() { const w = capWin; capWin = null; capReady = null; capSize = ''; try { w?.destroy(); } catch {} }
+setInterval(() => { if (capWin && Date.now() - capUsed > 20000) { log('screen view: stopped (nobody looking)'); capClose(); } }, 5000);
+function capStart(W, H) {
+  const key = W + 'x' + H;
+  if (capWin && !capWin.isDestroyed() && capSize === key && capReady) return capReady;
+  capClose(); capSize = key;
+  capWin = new BrowserWindow({ show: false, width: 64, height: 64, skipTaskbar: true, focusable: false, webPreferences: { backgroundThrottling: false, contextIsolation: true, nodeIntegration: false } });
+  const w = capWin;
+  capReady = (async () => {
+    // a real file (not a data: address): only a "secure" page may capture the screen
+    const page = path.join(app.getPath('userData'), 'screen-capture.html');
+    try { fs.writeFileSync(page, '<!doctype html><meta charset="utf-8"><video muted playsinline></video><canvas></canvas>'); } catch {}
+    await w.loadFile(page);
+    const d = screen.getPrimaryDisplay();
+    const srcs = await require('electron').desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } });
+    const s = srcs.find((x) => String(x.display_id) === String(d.id)) || srcs[0];
+    if (!s) throw new Error('no screen');
+    const ok = await w.webContents.executeJavaScript(`(async () => {
+      const st = await navigator.mediaDevices.getUserMedia({ audio: false, video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: ${JSON.stringify(s.id)}, maxWidth: ${W}, maxHeight: ${H}, maxFrameRate: 30 } } });
+      const v = document.querySelector('video'); v.srcObject = st; await v.play();
+      const c = document.querySelector('canvas'), g = c.getContext('2d');
+      window.grab = (w, q) => { if (!v.videoWidth) return ''; const h = Math.round(w * v.videoHeight / v.videoWidth); if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } g.drawImage(v, 0, 0, w, h); return c.toDataURL('image/jpeg', q); };
+      return true; })()`, true);
+    if (!ok) throw new Error('no video');
+    log('screen view: live capture on', key);
+    return true;
+  })().catch((e) => { log('screen view: live capture failed, using snapshots', e.message); capClose(); return false; });
+  return capReady;
+}
+async function screenFrame(w, q) {
   inputHelper().catch(() => {}); // so the real mouse is noticed before the first tap
+  capUsed = Date.now();
+  const d = screen.getPrimaryDisplay();
+  const full = Math.round(d.size.width * (d.scaleFactor || 1));
+  const W = Math.min(full, 1920, Math.max(480, Number(w) || 1280)), H = Math.round((W * d.size.height) / d.size.width);
+  const Q = Math.max(0.4, Math.min(0.9, Number(q) || 0.75));
+  try {
+    if (await capStart(Math.min(full, 1920), Math.round((Math.min(full, 1920) * d.size.height) / d.size.width))) {
+      const url = await capWin?.webContents.executeJavaScript(`window.grab && window.grab(${W}, ${Q})`, true).catch(() => '');
+      if (url && url.length > 2000) return { ok: true, d: url };
+    }
+  } catch {}
   try {
     const { desktopCapturer } = require('electron');
-    const d = screen.getPrimaryDisplay();
-    const W = Math.min(1280, Math.max(480, Number(w) || 960)), H = Math.round((W * d.size.height) / d.size.width);
     const srcs = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: W, height: H } });
     const s = srcs.find((x) => String(x.display_id) === String(d.id)) || srcs[0];
     if (!s || s.thumbnail.isEmpty()) return { ok: false };
-    return { ok: true, d: 'data:image/jpeg;base64,' + s.thumbnail.toJPEG(55).toString('base64') };
+    return { ok: true, d: 'data:image/jpeg;base64,' + s.thumbnail.toJPEG(Math.round(Q * 100)).toString('base64') };
   } catch (e) { log('screen frame failed', e.message); return { ok: false }; }
 }
 
@@ -2393,6 +2435,7 @@ setInterval(() => {
 }, 60000);
 function setPlayLimit(min) { play.limit = Math.max(0, Math.min(24 * 60, Math.round(Number(min) || 0))); play.warnedAt = 0; savePlay(); log('play limit set', play.limit); return playInfo(); }
 ipcMain.handle('play:info', () => playInfo());
+ipcMain.on('party:sharing', (_e, on) => { try { mainWin?.webContents.setBackgroundThrottling(!on); log('watch with me: sharing', on ? 'on (window kept at full speed)' : 'off'); } catch {} });
 ipcMain.handle('play:limit', (_e, min) => setPlayLimit(min));
 
 // ---------- Full pause while you play ("إيقاف كامل") ----------
@@ -2971,7 +3014,39 @@ ipcMain.handle('game:info', async (_e, item) => {
   return out;
 });
 
-ipcMain.handle('import:steam', async () => {
+// Which account each Steam game belongs to: the account that installed it (its manifest's "LastOwner") and every
+// account that has it in its own settings on this PC. A game that only belongs to accounts you took out is hidden.
+const STEAM64 = 76561197960265728n;
+let ownersMemo = { at: 0, map: null };
+async function steamOwners() {
+  if (ownersMemo.map && Date.now() - ownersMemo.at < 60000) return ownersMemo.map;
+  const map = {}; const add = (id, k) => { (map[id] ||= new Set()).add(k); };
+  const root = await steamRoot(); if (!root) return map;
+  const libs = new SteamLibs([root]);
+  const lf = readText(path.join(root, 'steamapps', 'libraryfolders.vdf'));
+  if (lf) for (const v of Object.values(getCI(parseVdf(lf), 'libraryfolders') || {})) { const p = typeof v === 'object' ? getCI(v, 'path') : null; if (p) libs.add(p); }
+  for (const l of libs) {
+    let files = []; try { files = fs.readdirSync(path.join(l, 'steamapps')).filter((f) => /^appmanifest_\d+\.acf$/.test(f)); } catch {}
+    for (const f of files) {
+      try { const st = getCI(parseVdf(readText(path.join(l, 'steamapps', f)) || ''), 'AppState'); const id = String(getCI(st, 'appid') || ''); const o = String(getCI(st, 'LastOwner') || ''); if (id && /^\d{15,}$/.test(o)) add(id, 'steam:' + String(BigInt(o) - STEAM64)); } catch {}
+    }
+  }
+  let dirs = []; try { dirs = fs.readdirSync(path.join(root, 'userdata')).filter((d) => /^\d+$/.test(d) && d !== '0'); } catch {}
+  for (const d of dirs) {
+    try {
+      const apps = getCI(getCI(getCI(getCI(getCI(parseVdf(readText(path.join(root, 'userdata', d, 'config', 'localconfig.vdf')) || ''), 'UserLocalConfigStore'), 'Software'), 'Valve'), 'Steam'), 'apps') || {};
+      for (const id of Object.keys(apps)) if (/^\d+$/.test(id)) add(id, 'steam:' + d);
+    } catch {}
+  }
+  ownersMemo = { at: Date.now(), map };
+  return map;
+}
+// hidden = we know whose it is, and every one of them is an account you took out
+const hiddenBy = (owners, skip) => (id) => { const o = owners[String(id)]; return !!(o && o.size && [...o].every((k) => skip.has(k))); };
+ipcMain.handle('accounts:owners', async () => { const m = await steamOwners(); const out = {}; for (const [id, s] of Object.entries(m)) out[id] = [...s]; return out; });
+
+ipcMain.handle('import:steam', async (_e, opts) => {
+  const skip = new Set((opts?.skip || []).map(String));
   const root = await steamRoot();
   if (!root) return { error: 'ما لقيت ستيم على الجهاز' };
 
@@ -2982,10 +3057,12 @@ ipcMain.handle('import:steam', async () => {
     if (p) libs.add(p);
   }
 
+  const hidden = hiddenBy(await steamOwners(), skip);
   // Play time (minutes) from every local Steam user
   const minutes = {};
   try {
     for (const u of fs.readdirSync(path.join(root, 'userdata'))) {
+      if (skip.has('steam:' + u)) continue; // an account you took out (a friend's on your PC): its hours don't count
       const t = readText(path.join(root, 'userdata', u, 'config', 'localconfig.vdf'));
       if (!t) continue;
       const v = parseVdf(t);
@@ -3006,6 +3083,7 @@ ipcMain.handle('import:steam', async () => {
       const st = getCI(parseVdf(readText(path.join(dir, f)) || ''), 'AppState');
       const id = getCI(st, 'appid'); const name = getCI(st, 'name');
       if (!id || !name || SKIP.test(name) || id === '228980') continue;
+      if (hidden(id)) continue; // a game of an account you took out
       const cdn = `https://cdn.cloudflare.steamstatic.com/steam/apps/${id}`;
       games.push({
         name,
@@ -3018,6 +3096,36 @@ ipcMain.handle('import:steam', async () => {
     }
   }
   return { games };
+});
+
+// ---------- The game accounts on this PC (each Steam login, and Epic): you choose which ones count ----------
+ipcMain.handle('accounts:list', async () => {
+  const out = [];
+  try {
+    const root = await steamRoot();
+    if (root) {
+      const users = getCI(parseVdf(readText(path.join(root, 'config', 'loginusers.vdf')) || ''), 'users') || {};
+      const byAcc = {};
+      for (const [id64, u] of Object.entries(users)) { try { byAcc[String(BigInt(id64) - 76561197960265728n)] = { name: getCI(u, 'PersonaName') || '', login: getCI(u, 'AccountName') || '', recent: getCI(u, 'MostRecent') === '1' }; } catch {} }
+      let dirs = []; try { dirs = fs.readdirSync(path.join(root, 'userdata')).filter((d) => /^\d+$/.test(d) && d !== '0'); } catch {}
+      for (const d of dirs) {
+        let games = 0, minutes = 0;
+        try {
+          const apps = getCI(getCI(getCI(getCI(getCI(parseVdf(readText(path.join(root, 'userdata', d, 'config', 'localconfig.vdf')) || ''), 'UserLocalConfigStore'), 'Software'), 'Valve'), 'Steam'), 'apps') || {};
+          for (const a of Object.values(apps)) { const pt = Number(getCI(a, 'Playtime') || 0); if (pt) { games++; minutes += pt; } }
+        } catch {}
+        const u = byAcc[d] || {};
+        try { const own = await steamOwners(); const mine = Object.values(own).filter((x) => x.has('steam:' + d)).length; if (mine) games = mine; } catch {}
+        if (!games && !u.name) continue; // an empty leftover folder
+        out.push({ key: 'steam:' + d, kind: 'Steam', name: u.name || u.login || d, login: u.login || '', recent: !!u.recent, games, minutes });
+      }
+    }
+  } catch (e) { log('accounts steam', e.message); }
+  try {
+    const bin = path.join(process.env.LOCALAPPDATA || '', 'EpicGamesLauncher', 'Saved', 'Data', 'Catalog', 'catcache.bin');
+    if (fs.existsSync(bin)) out.push({ key: 'epic', kind: 'Epic', name: 'Epic Games', login: '', recent: false, games: 0, minutes: 0 });
+  } catch {}
+  return out;
 });
 
 // ---------- Epic import ----------
@@ -3057,8 +3165,8 @@ ipcMain.handle('import:epic', async () => {
 });
 
 // ---------- Games you own but haven't installed (Steam + Epic, read from their own files on this PC) ----------
-ipcMain.handle('import:owned', async () => {
-  const out = [];
+ipcMain.handle('import:owned', async (_e, opts) => {
+  const out = []; const skip = new Set((opts?.skip || []).map(String));
   const cacheF = path.join(app.getPath('userData'), 'owned-names.json');
   let cache = {}; try { cache = JSON.parse(fs.readFileSync(cacheF, 'utf8')); } catch {}
   // Steam: every game in your library leaves a folder of artwork in appcache\librarycache
@@ -3072,7 +3180,8 @@ ipcMain.handle('import:owned', async () => {
       for (const l of libs) { try { for (const f of fs.readdirSync(path.join(l, 'steamapps'))) { const m = /^appmanifest_(\d+)\.acf$/.exec(f); if (m) installed.add(m[1]); } } catch {} }
       const ids = new Set();
       try { for (const f of fs.readdirSync(path.join(root, 'appcache', 'librarycache'))) { const m = /^(\d+)/.exec(f); if (m) ids.add(m[1]); } } catch {}
-      const todo = [...ids].filter((id) => !installed.has(id) && Number(id) > 10);
+      const hidden = hiddenBy(await steamOwners(), skip);
+      const todo = [...ids].filter((id) => !installed.has(id) && Number(id) > 10 && !hidden(id));
       for (let i = 0; i < todo.length; i += 6) {
         await Promise.all(todo.slice(i, i + 6).map(async (id) => {
           if (!cache[id]) {
@@ -3093,7 +3202,7 @@ ipcMain.handle('import:owned', async () => {
   // Epic: the launcher keeps your owned games' catalog in catcache.bin (base64 JSON)
   try {
     const bin = path.join(process.env.LOCALAPPDATA || '', 'EpicGamesLauncher', 'Saved', 'Data', 'Catalog', 'catcache.bin');
-    if (fs.existsSync(bin)) {
+    if (fs.existsSync(bin) && !skip.has('epic')) {
       const list = JSON.parse(Buffer.from(fs.readFileSync(bin, 'utf8'), 'base64').toString('utf8'));
       const instApps = new Set();
       try { for (const f of fs.readdirSync('C:\\ProgramData\\Epic\\EpicGamesLauncher\\Data\\Manifests')) { try { instApps.add(JSON.parse(readText(path.join('C:\\ProgramData\\Epic\\EpicGamesLauncher\\Data\\Manifests', f))).AppName); } catch {} } } catch {}
@@ -3121,6 +3230,60 @@ const webFix = () => { if (webFixCode === null) { try { webFixCode = fs.readFile
 app.on('web-contents-created', (_e, contents) => {
   if (contents.getType() !== 'webview') return;
   contents.on('dom-ready', () => { const code = webFix(); if (code) contents.executeJavaScript(code).catch(() => {}); });
+  // The page itself sent somewhere else (a full-page ad: "Use VPN to fix…", a betting site…) without you touching
+  // anything: stopped, you stay on the episode. A link or button you pressed still works, and so does a site
+  // moving to its own new address (topcinema.guru → topcinema.cam).
+  let lastInput = 0;
+  contents.on('input-event', (_ev, ie) => { if (/^(mouseDown|mouseUp|keyDown|rawKeyDown|char|touchStart|gestureTap)$/.test(ie.type)) lastInput = Date.now(); });
+  const AD_HOST = /(doubleclick|googlesyndication|popads|popcash|propellerads|exoclick|exosrv|juicyads|adsterra|a-ads|hilltopads|adcash|onclickads|clickadu|trafficjunky|mgid|revcontent|taboola|outbrain|adnxs|monetag|highperformanceformat|bidgear|yllix|vpnapp|toggle-?vpn|bet|casino|1xbet|melbet|linebet|dating|clk|trk|track|redirect|go2|offer|promo|landing)/i;
+  const brand = (h) => h.replace(/^www\./, '').split('.').slice(-2, -1)[0] || h;
+  const near = (a, b) => { // two spellings of one site's name ("topcinema" / "topcineema"): at most one letter added or removed
+    if (a === b) return true; if (Math.abs(a.length - b.length) > 1 || Math.min(a.length, b.length) < 5) return false;
+    const [x, y] = a.length <= b.length ? [a, b] : [b, a]; let i = 0, j = 0, miss = 0;
+    while (i < x.length && j < y.length) { if (x[i] === y[j]) { i++; j++; } else { miss++; if (x.length === y.length) i++; j++; if (miss > 1) return false; } }
+    return miss + (y.length - j) + (x.length - i) <= 1;
+  };
+  // where this navigation started (the page the app asked for): a server redirect happens before the page has an address
+  let navStart = '', redirecting = false, detour = { to: '', t: 0, n: 0 }, deadAt = 0;
+  const goBackTo = () => { if (!detour.to) return; const to = detour.to; detour.to = ''; setTimeout(() => { try { contents.loadURL(to); } catch {} }, 300); };
+  contents.on('did-start-navigation', (ev, url, inPlace, isMainFrame) => { if ((ev.isMainFrame ?? isMainFrame) !== false && !redirecting) navStart = url || ev.url || ''; });
+  const settled = () => { redirecting = false; };
+  contents.on('did-fail-load', settled);
+  contents.on('did-navigate', (_e, url) => { settled();
+    try { if (detour.to && !near(brand(new URL(url).hostname), brand(new URL(detour.to).hostname))) { log(`web: landed on ad ${new URL(url).hostname}, going back`); goBackTo(); } else if (detour.to) detour.to = ''; } catch {} });
+  const AD_URL = /(zoneid=|campaign|clickid|subid=|cost=|[?&]var=\d|[?&]z=\d{5,}|afu\.php|\/lander\/|popunder|smartlink)/i;
+  const guard = (ev, url, kind) => {
+    try {
+      const base = kind === 'redirect' ? (navStart || contents.getURL()) : (contents.getURL() || navStart);
+      const cur = new URL(base), next = new URL(url);
+      if (!/^https?:$/.test(next.protocol) || !/^https?:$/.test(cur.protocol)) return;
+      const same = cur.hostname === next.hostname || next.hostname.endsWith('.' + cur.hostname.replace(/^www\./, '')) || near(brand(cur.hostname), brand(next.hostname));
+      if (same) return;
+      const touched = Date.now() - lastInput < 2500;
+      let curPath = ''; try { curPath = decodeURIComponent(cur.pathname); } catch {}
+      let nextAll = ''; try { nextAll = decodeURIComponent(next.href); } catch { nextAll = next.href; }
+      // an ad redirect carries the page you wanted inside its own address ("hai8g.com/4/1037…/مشاهدة-مسلسل-friends…") or campaign tags
+      // (a mirror of the same site keeps the exact same path: "topcineema.com/x" → "web6.topcinema.fan/x" is the site, not an ad)
+      const plain = (p) => { try { return decodeURIComponent(p).replace(/\/$/, '').toLowerCase(); } catch { return p.replace(/\/$/, '').toLowerCase(); } };
+      const samePath = plain(next.pathname) === plain(cur.pathname) && cur.pathname.length > 1;
+      const adLike = AD_HOST.test(next.hostname) || AD_URL.test(next.href) || (!samePath && curPath.length >= 15 && nextAll.includes(curPath));
+      if (!detour.to && (touched || (kind === 'redirect' && !adLike))) return;
+      // the page you wanted got swapped for an ad on the way in: let the site's first hop happen (that's how it marks the ad as "seen"),
+      // then cut the chain at the next step and ask for the page again
+      if (kind === 'redirect' && !detour.to && navStart && near(brand(new URL(navStart).hostname), brand(cur.hostname))) {
+        if (Date.now() - detour.t > 60000) detour.n = 0;
+        if (detour.n < 3) { detour = { to: navStart, t: Date.now(), n: detour.n + 1 }; log(`web: ad detour ${cur.hostname} → ${next.hostname}, going back`); try { contents.hostWebContents?.send('web:blocked', next.hostname); } catch {} return; }
+        // every visit goes to the ad, homepage included: the site has most likely moved to a new address
+        if (Date.now() - deadAt > 60000) { deadAt = Date.now(); log(`web: ${cur.hostname} sends every visit to ads — site moved?`); try { contents.hostWebContents?.send('web:dead', cur.hostname); } catch {} }
+      }
+      ev.preventDefault();
+      log(`web: blocked ${kind} ${cur.hostname} → ${next.hostname}`);
+      if (!detour.to) try { contents.hostWebContents?.send('web:blocked', next.hostname); } catch {}
+      goBackTo();
+    } catch {}
+  };
+  contents.on('will-navigate', (ev, url) => { if ((ev.isMainFrame ?? true) !== false) guard(ev, url || ev.url, 'navigate'); });
+  contents.on('will-redirect', (ev, url, inPlace, isMainFrame) => { if ((ev.isMainFrame ?? isMainFrame) !== false) { redirecting = true; guard(ev, url || ev.url, 'redirect'); } });
   contents.setWindowOpenHandler(({ url }) => {
     try {
       const cur = new URL(contents.getURL()).hostname.replace(/^www\./, '');
@@ -3190,6 +3353,7 @@ function watchSnapRequests() {
         }
         app.relaunch(fs.existsSync(INSTALLED_EXE) ? { execPath: INSTALLED_EXE, args: [] } : undefined); app.exit(0); return; }
       if (/^emutest\b/.test(cmd)) { emuSelfTest(); cmd = ''; }
+      if (/^scrtest\b/.test(cmd)) { (async () => { const out = []; for (let i = 0; i < 8; i++) { const t = Date.now(); const r = await screenFrame(1920, 0.8); out.push(`${Date.now() - t}ms ${Math.round((r?.d?.length || 0) * 0.75 / 1024)}KB`); } let wh = ''; try { wh = await capWin?.webContents.executeJavaScript('(() => { const v = document.querySelector("video"); return v ? v.videoWidth + "x" + v.videoHeight : "none"; })()'); } catch {} log('screen test', wh || 'snapshots', out.join(', ')); const r = await screenFrame(1920, 0.8); if (r?.d) fs.writeFileSync(path.join(SRC_DIR, 'scr-test.jpg'), Buffer.from(r.d.split(',')[1], 'base64')); })(); cmd = ''; }
       if (cmd === 'mixer') { mixer({}).then((r) => log('mixer test', JSON.stringify({ ok: r?.ok, err: r?.err, msg: r?.msg, master: r?.master, apps: (r?.apps || []).map((x) => x.name + ' ' + Math.round(x.vol * 100) + '%' + (x.mute ? ' muted' : '') + (x.ico ? ' +icon' : '')) }))); cmd = ''; }
       if (/^ps:/.test(cmd)) { const f = path.join(SRC_DIR, 'ps', cmd.slice(3).trim().replace(/[^\w.-]/g, '') + '.ps1'); execFile('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', f], { windowsHide: true, timeout: /gitpush/.test(f) ? 300000 : 60000, maxBuffer: 4e6 }, (err, out, er) => log('ps result', path.basename(f), String(out || '').slice(0, 6000), String(er || (err && err.message) || '').slice(0, 1500))); cmd = ''; }
       if (/^emulog:/.test(cmd)) { emuLogTail(cmd.slice(7).trim()); cmd = ''; }

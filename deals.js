@@ -40,18 +40,40 @@ module.exports = function setupDeals({ ipcMain, app, net, log, phoneNote, shell 
     }
   }
 
+  // prices only from the big official stores; Steam first, the others only when the game isn't on Steam
+  const TRUSTED = /^(steam|epic games( store)?|gog|humble( store)?|ubisoft( (store|connect))?|uplay|origin|ea( app)?|microsoft( store)?|battle\.?net|blizzard( shop)?)$/i;
+  let stores = { at: 0, names: { 1: 'Steam' } };
+  async function storeNames() {
+    if (Date.now() - stores.at < 24 * 3600e3) return stores.names;
+    try { const r = await getJson('https://www.cheapshark.com/api/1.0/stores'); const names = {}; for (const x of r || []) names[String(x.storeID)] = x.storeName; if (Object.keys(names).length) stores = { at: Date.now(), names }; }
+    catch (e) { log('deals: store list failed', e.message); stores.at = Date.now() - 23 * 3600e3; }
+    return stores.names;
+  }
+  // the deal to show for a game: Steam's if it sells it, else the cheapest trusted store, else nothing
+  function pickDeal(deals, names) {
+    const ok = (deals || []).filter((d) => TRUSTED.test(String(names[String(d.storeID)] || '').trim()));
+    const steam = ok.find((d) => /^steam$/i.test(names[String(d.storeID)] || ''));
+    const best = steam || ok.reduce((a, d) => (!a || Number(d.price) < Number(a.price) ? d : a), null);
+    return best ? { ...best, store: names[String(best.storeID)] } : null;
+  }
+  const linkFor = (w) => (/^steam$/i.test(w.store || '') && w.steamAppID ? `https://store.steampowered.com/app/${w.steamAppID}/` : w.dealID ? 'https://www.cheapshark.com/redirect?dealID=' + w.dealID : '');
+
   async function checkWish() {
     if (!st.wish.length) return;
+    const names = await storeNames();
     const ids = st.wish.map((w) => w.gameID).join(',');
     const res = await getJson('https://www.cheapshark.com/api/1.0/games?ids=' + encodeURIComponent(ids));
     for (const w of st.wish) {
-      const g = res?.[w.gameID]; if (!g?.deals?.length) continue;
-      const best = g.deals.reduce((a, d) => (Number(d.price) < Number(a.price) ? d : a), g.deals[0]);
-      const price = Number(best.price), retail = Number(best.retailPrice) || w.retail || price;
-      w.retail = retail; w.dealID = best.dealID; w.checkedAt = Date.now();
-      if (w.price != null && price < w.price - 0.01) {
-        pop('📉 نزل السعر', `${w.title}: ${usd(price)} (كان ${usd(w.price)})`, 'https://www.cheapshark.com/redirect?dealID=' + best.dealID);
-        log('deals: price drop', w.title, w.price, '->', price);
+      const g = res?.[w.gameID]; if (!g) continue;
+      if (g.info?.steamAppID) w.steamAppID = String(g.info.steamAppID);
+      const best = pickDeal(g.deals, names); w.checkedAt = Date.now();
+      if (!best) { w.store = ''; w.price = null; w.dealID = ''; continue; } // only sold in stores you don't use: no price
+      const price = Number(best.price), retail = Number(best.retailPrice) || price;
+      const sameStore = w.store === best.store;
+      w.retail = retail; w.dealID = best.dealID; w.store = best.store; w.url = linkFor(w);
+      if (sameStore && w.price != null && price < w.price - 0.01) {
+        pop('📉 نزل السعر', `${w.title}: ${usd(price)} في ${best.store} (كان ${usd(w.price)})`, w.url);
+        log('deals: price drop', w.title, best.store, w.price, '->', price);
       }
       w.price = price;
     }
@@ -67,16 +89,20 @@ module.exports = function setupDeals({ ipcMain, app, net, log, phoneNote, shell 
   setTimeout(() => check(false), 90 * 1000);
   setInterval(() => check(false), 30 * 60 * 1000);
 
-  ipcMain.handle('deals:get', async (_e, refresh) => { if (refresh) await check(true); return { free: st.free, wish: st.wish, checkedAt: st.checkedAt }; });
+  ipcMain.handle('deals:get', async (_e, refresh) => { if (refresh) await check(true); else if (st.wish.some((w) => w.store === undefined)) await checkWish().then(save).catch(() => {}); return { free: st.free, wish: st.wish, checkedAt: st.checkedAt }; });
   ipcMain.handle('deals:search', async (_e, q) => {
     try {
-      const r = await getJson('https://www.cheapshark.com/api/1.0/games?limit=8&title=' + encodeURIComponent(String(q || '').slice(0, 80)));
-      return (r || []).map((g) => ({ gameID: String(g.gameID), title: g.external, price: Number(g.cheapest), thumb: g.thumb }));
+      const r = (await getJson('https://www.cheapshark.com/api/1.0/games?limit=8&title=' + encodeURIComponent(String(q || '').slice(0, 80)))) || [];
+      // the search's own "cheapest" can be any small store: look each one up and keep the Steam (or big store) price
+      const names = await storeNames(); let full = {};
+      try { if (r.length) full = await getJson('https://www.cheapshark.com/api/1.0/games?ids=' + r.map((g) => g.gameID).join(',')); } catch {}
+      return r.map((g) => { const best = pickDeal(full?.[g.gameID]?.deals, names); return { gameID: String(g.gameID), title: g.external, thumb: g.thumb, price: best ? Number(best.price) : null, store: best?.store || '' }; })
+        .sort((a, b) => (b.store ? 1 : 0) - (a.store ? 1 : 0));
     } catch (e) { log('deals: search failed', e.message); return { error: e.message }; }
   });
   ipcMain.handle('deals:wish', async (_e, g, on) => {
     st.wish = st.wish.filter((w) => w.gameID !== String(g.gameID));
-    if (on) st.wish.unshift({ gameID: String(g.gameID), title: String(g.title || '').slice(0, 120), thumb: g.thumb || '', price: Number(g.price) || null, at: Date.now() });
+    if (on) st.wish.unshift({ gameID: String(g.gameID), title: String(g.title || '').slice(0, 120), thumb: g.thumb || '', price: g.price == null ? null : Number(g.price), store: g.store || '', at: Date.now() });
     save();
     if (on) checkWish().then(save).catch(() => {});
     return st.wish;
