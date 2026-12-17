@@ -3341,7 +3341,18 @@ app.on('web-contents-created', (_e, contents) => {
   // also every 2 s into every frame (a player can load in ways that skip the event above); it runs once per page
   const playerFrames = new Set(); const fkey = (f) => { try { return f.processId + ':' + f.routingId; } catch { return ''; } };
   const runFix = (f) => f.executeJavaScript(PLAYER_FIX).then((v) => { if (v) playerFrames.add(fkey(f)); }).catch(() => {});
-  const pfT = setInterval(() => { if (contents.isDestroyed()) return clearInterval(pfT); try { for (const f of contents.mainFrame.framesInSubtree) if (f !== contents.mainFrame) runFix(f); } catch {} }, 2000);
+  // Sites loop decoration animations forever (a pulsing button over a full-screen background): in the app that made the
+  // whole page redraw, and the episode dropped half its frames (the page drew 20 times a second instead of 160). Endless
+  // loops are paused, every 2 s; nothing near the video is touched, and one-time animations (menus opening) still run.
+  const SMOOTH_FIX = `(() => { if (window.__sbSmooth) return; window.__sbSmooth = { paused: 0 };
+    const near = (el) => { for (const v of document.querySelectorAll('video')) { const p = v.closest('[class*="player" i],[id*="player" i],[class*="video" i],[id*="video" i]') || v.parentElement; if (p && (p.contains(el) || el.contains(p))) return true; } return false; };
+    const go = () => {
+      try { for (const a of document.getAnimations()) { if (a.playState !== 'running' || !a.effect || !a.effect.getTiming) continue; if (a.effect.getTiming().iterations !== Infinity) continue; const el = a.effect.target; if (el && near(el)) continue; a.pause(); window.__sbSmooth.paused++; } } catch {}
+      setTimeout(go, 2000);
+    };
+    go();
+  })()`;
+  const pfT = setInterval(() => { if (contents.isDestroyed()) return clearInterval(pfT); try { for (const f of contents.mainFrame.framesInSubtree) { f.executeJavaScript(SMOOTH_FIX).catch(() => {}); if (f !== contents.mainFrame) runFix(f); } } catch {} }, 2000);
   contents.once('destroyed', () => clearInterval(pfT));
   // a player that notices its ads aren't showing sends its own frame away (to google.com…): the episode vanishes.
   // A frame inside the page leaving for another site's front page by itself (you didn't click) is stopped.
@@ -3440,6 +3451,18 @@ function watchSnapRequests() {
         app.relaunch(fs.existsSync(INSTALLED_EXE) ? { execPath: INSTALLED_EXE, args: [] } : undefined); app.exit(0); return; }
       if (/^adstats\b/.test(cmd)) { log('adstats', JSON.stringify(global.__adStats?.() || null)); cmd = ''; }
       if (/^wvfix\b/.test(cmd)) { (async () => { const out = []; for (const w of webContents.getAllWebContents()) { if (w.getType() !== 'webview') continue; for (const f of w.mainFrame.framesInSubtree) { if (f === w.mainFrame) continue; try { const r = await f.executeJavaScript(`JSON.stringify({ fix: window.__sbPlayerFix || null, vids: document.querySelectorAll('video').length, layers: [...document.querySelectorAll('iframe')].map((x) => x.getAttribute('data-sb-hid') ? 'hid' : (getComputedStyle(x).display + ' ' + Math.round(x.getBoundingClientRect().width))) })`, false); out.push((f.url || '').slice(0, 45) + ' ' + r); } catch (e) { out.push((f.url || '').slice(0, 45) + ' err ' + e.message.slice(0, 50)); } } } log('wvfix ' + out.join(' || ')); })(); cmd = ''; }
+      if (/^bwtest\b/.test(cmd)) { (async () => { // (diagnostics) the same player in a plain window: smooth there = the embedded <webview> is the slow part
+        const url = cmd.split(/\s+/)[1] || 'https://down.vidtube.one/embed-v3ft18uqdh7a.html';
+        const MEASURE = `(async () => { const v = [...document.querySelectorAll('video')].find((x) => x.videoWidth); if (v && v.paused) { try { v.muted = true; await v.play(); } catch {} } const q0 = v && v.getVideoPlaybackQuality(); let n = 0; const t0 = performance.now(); await Promise.race([new Promise((r) => { const f = (t) => { n++; if (t - t0 < 4000) requestAnimationFrame(f); else r(); }; requestAnimationFrame(f); }), new Promise((r) => setTimeout(r, 4500))]); const q1 = v && v.getVideoPlaybackQuality(); return 'rafFps=' + Math.round(n / 4) + (v ? ' dropped=' + (q1.droppedVideoFrames - q0.droppedVideoFrames) + '/' + (q1.totalVideoFrames - q0.totalVideoFrames) + ' paused=' + v.paused : ' no video'); })()`;
+        const w = new BrowserWindow({ width: 1280, height: 760, show: true, title: 'Silver Bullet test', webPreferences: { partition: 'persist:preview', backgroundThrottling: false, contextIsolation: true } });
+        setTimeout(() => { try { w.destroy(); } catch {} }, 30000); // closes by itself whatever happens
+        w.loadURL(url).catch(() => {});
+        await new Promise((r) => setTimeout(r, 9000));
+        const out = [];
+        for (const f of w.webContents.mainFrame.framesInSubtree) { try { const r = await Promise.race([f.executeJavaScript(MEASURE, true), new Promise((z) => setTimeout(() => z(''), 7000))]); if (r) out.push((f.url || '').slice(0, 40) + ' :: ' + r); } catch {} }
+        log('bwtest plain window: ' + out.join(' || '));
+        try { w.destroy(); } catch {}
+      })(); cmd = ''; }
       if (/^wveval\b/.test(cmd)) { (async () => { let code = ''; try { code = fs.readFileSync(path.join(SRC_DIR, 'snap-eval.js'), 'utf8'); } catch {} if (!code) return log('wveval: no snap-eval.js'); const out = []; try { const r = await Promise.race([mainWin.webContents.executeJavaScript(code, true), new Promise((z) => setTimeout(() => z('timeout'), 7000))]); out.push('APP WINDOW :: ' + String(r).slice(0, 400) + ' focused=' + mainWin.isFocused()); } catch (e) { out.push('APP WINDOW err ' + e.message.slice(0, 60)); } for (const w of webContents.getAllWebContents()) { if (w.getType() !== 'webview') continue; for (const f of w.mainFrame.framesInSubtree) { try { const r = await f.executeJavaScript(code, true); if (r) out.push((f.url || '').slice(0, 45) + ' :: ' + String(r).slice(0, 800)); } catch (e) { out.push((f.url || '').slice(0, 45) + ' err ' + e.message.slice(0, 80)); } } } log('wveval ' + out.join(' || ')); })(); cmd = ''; } // (diagnostics: runs snap-eval.js in every frame of the web tab)
       if (/^gpuinfo\b/.test(cmd)) { (async () => { let info = {}; try { info = await app.getGPUInfo('basic'); } catch {} const devs = (info.gpuDevice || []).map((g) => `${g.vendorId}:${g.deviceId} active=${g.active} ${g.driverVersion || ''}`); const disp = screen.getAllDisplays().map((d) => `${d.label || d.id} ${d.size.width}x${d.size.height}@${d.displayFrequency}Hz x${d.scaleFactor}${d.id === screen.getPrimaryDisplay().id ? ' primary' : ''}`); let win = ''; try { const b = mainWin.getBounds(); win = JSON.stringify(screen.getDisplayMatching(b).label || screen.getDisplayMatching(b).id); } catch {} log('gpuinfo devices: ' + devs.join(' | ') + '\n displays: ' + disp.join(' | ') + '\n app on: ' + win + '\n features: ' + JSON.stringify(app.getGPUFeatureStatus())); })(); cmd = ''; }
       if (/^wvplay\b/.test(cmd)) { for (const w of webContents.getAllWebContents()) { if (w.getType() !== 'webview') continue; for (const f of w.mainFrame.framesInSubtree) f.executeJavaScript(`(() => { const v = [...document.querySelectorAll('video')].find((x) => x.videoWidth); if (v) { v.play(); return 'playing'; } return ''; })()`, true).then((r) => r && log('wvplay', r)).catch(() => {}); } cmd = ''; }
