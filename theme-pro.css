@@ -108,7 +108,7 @@ body[data-theme="jazz"] .section-title::before { width: 34px; height: 9px; borde
   linear-gradient(#d4af37, #d4af37) 0 50% / 100% 1px no-repeat, linear-gradient(45deg, transparent 40%, #d4af37 40% 60%, transparent 60%) 100% 50% / 9px 9px no-repeat; }
 body[data-theme="jazz"] .section-title::after { content: ''; flex: 0 0 34px; height: 1px; background: #d4af37; }
 body[data-theme="jazz"] .topbar h1 { color: #f1cf6a; text-shadow: 0 0 20px rgba(241,207,106,.35); }
-body[data-theme="jazz"] .btn, body[data-theme="jazz"] .chip { border-radius: 2px; text-transform: uppercase; }
+body[data-theme="jazz"] .btn, body[data-theme="jazz"] .chip { text-transform: uppercase; }
 .scene-jazz::before { content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 1;
   background: linear-gradient(90deg, rgba(120,16,36,.85) 0, rgba(80,8,24,.55) 3.2vw, transparent 7vw, transparent calc(100% - 7vw), rgba(80,8,24,.55) calc(100% - 3.2vw), rgba(120,16,36,.85) 100%),
     repeating-linear-gradient(90deg, rgba(0,0,0,.25) 0 1.2vw, transparent 1.2vw 2.4vw);
@@ -247,7 +247,6 @@ body[data-theme="souls"] .section-title::before, body[data-theme="souls"] .secti
   background: linear-gradient(#c4a05a, #c4a05a) 50% 50% / 100% 1px no-repeat, radial-gradient(circle, #c4a05a 0 2.5px, transparent 3px) 50% 50% / 7px 7px no-repeat; }
 body.home[data-theme="souls"] #view .section-title { justify-content: flex-start; }
 body[data-theme="souls"] .topbar h1 { text-transform: uppercase; }
-body[data-theme="souls"] :is(.btn, .chip) { border-radius: 0; }
 
 /* =====================================================================================================
    14. بحر القراصنة — One Piece: every cover is a wanted poster, buttons tied with rope
@@ -296,7 +295,6 @@ body[data-theme="vintage"] .section-title { font-family: 'Mirza', 'Amiri', serif
 body[data-theme="vintage"] .section-title::before { width: 26px; height: 5px; border-radius: 0; background: linear-gradient(#b8913d, #b8913d) 0 0 / 100% 1px no-repeat, linear-gradient(#b8913d, #b8913d) 0 100% / 100% 1px no-repeat; }
 body[data-theme="vintage"] .topbar h1 { color: #e9cf8f; }
 body[data-theme="vintage"] .scene-vintage .frames { display: none; } /* the empty picture frames read as a glitch over the page */
-body[data-theme="vintage"] :is(.btn, .chip) { border-radius: 2px; }
 
 /* =====================================================================================================
    17. المناوبة الليلية — a security camera: REC in the corner, camera time code, green-tinted feed when you pick
@@ -378,3 +376,7 @@ body .topbar h1, body .shelf-card .name, body .section-title, body .tile .label,
 body.home #bg .bg-layer.on { opacity: .14; }
 body.home #bg.has-image .bg-tint { opacity: .2; }
 body.art-strong.home #bg .bg-layer.on { opacity: .5; }
+
+/* buttons and choices keep their soft round shape in every theme (only the old-Windows, blocks and arcade themes are square on purpose) */
+body:not([data-theme="classic"]):not([data-theme="blocks"]):not([data-theme="arcade"]):not([data-theme="cyber"]) :is(.btn, .chip, .seg button, .tabs button) { border-radius: 999px; }
+body:not([data-theme="classic"]):not([data-theme="blocks"]):not([data-theme="arcade"]):not([data-theme="cyber"]) :is(.btn.icon.round, .btn.round) { border-radius: 50%; }
