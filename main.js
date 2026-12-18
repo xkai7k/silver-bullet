@@ -1510,6 +1510,39 @@ async function videoFrame(file) {
   return job;
 }
 
+// ⏭ skip intro (your series on this PC): the first 11 minutes of an episode as one tiny grey picture (9×8) a second.
+// The page turns them into fingerprints and compares episodes. Low priority, one episode at a time; kept on disk.
+const introScanDir = () => path.join(app.getPath('userData'), 'intro-scans');
+let introBusy = Promise.resolve();
+ipcMain.handle('intro:scan', (_e, file) => {
+  const job = introBusy.then(async () => {
+    try {
+      const st = fs.statSync(file);
+      const k = require('crypto').createHash('md5').update(file.toLowerCase() + '|' + st.size + '|' + st.mtimeMs).digest('hex');
+      const cache = path.join(introScanDir(), k + '.bin');
+      if (fs.existsSync(cache)) return Array.from(fs.readFileSync(cache));
+      const ff = await ffmpegExe(); if (!ff) return null;
+      const t0 = Date.now();
+      const buf = await new Promise((resolve) => {
+        const chunks = []; let errTxt = '';
+        const p = spawn(ff, ['-v', 'error', '-t', '660', '-i', file, '-an', '-sn', '-dn', '-vf', 'fps=1,scale=9:8:flags=area,format=gray', '-f', 'rawvideo', '-'], { windowsHide: true });
+        p.stderr.on('data', (d) => { if (errTxt.length < 600) errTxt += d; });
+        try { require('os').setPriority(p.pid, require('os').constants.priority.PRIORITY_BELOW_NORMAL); } catch {}
+        const kill = setTimeout(() => { try { p.kill(); } catch {} }, 180000);
+        p.stdout.on('data', (d) => chunks.push(d));
+        p.on('close', (code) => { clearTimeout(kill); if (code) log('intro scan ffmpeg', code, errTxt.trim().slice(0, 400)); resolve(Buffer.concat(chunks)); });
+        p.on('error', () => { clearTimeout(kill); resolve(Buffer.alloc(0)); });
+      });
+      log('intro scan', path.basename(file), Math.floor(buf.length / 72), 'pictures in', Date.now() - t0, 'ms');
+      if (buf.length < 72 * 30) return null;
+      try { fs.mkdirSync(introScanDir(), { recursive: true }); fs.writeFileSync(cache, buf); } catch {}
+      return Array.from(buf);
+    } catch (e) { log('intro scan failed', e.message); return null; }
+  });
+  introBusy = job.catch(() => {});
+  return job;
+});
+
 // what the phone plays or downloads: the one-track copy (kept for a day), made the first time it's asked for
 const phoneCacheDir = () => path.join(app.getPath('temp'), 'silver-bullet-phone');
 const phoneMaking = new Map();
@@ -2575,6 +2608,170 @@ function noteOverlay(icon, title, body, ms = 9000) {
   } catch (e) { log('note failed', e.message); return false; }
 }
 ipcMain.handle('overlay:note', (_e, icon, title, body) => noteOverlay(icon, title, body));
+
+// ---------- 🌡 Temperatures: graphics card (nvidia-smi, no setup) and processor (LibreHardwareMonitor, set up once) ----------
+// Read here (not in the page) so it keeps going while a game runs and the page is paused. Too hot = a note over the game.
+const temps = { gpu: null, cpu: null, gpuName: '', at: 0, lhm: false };
+const LHM_DIR = path.join(app.getPath('userData'), 'lhm');
+const TEMP_LIMIT = { gpu: 83, cpu: 90 }; // RTX cards slow themselves down near 83; Intel/AMD desktop chips near 95–100
+const tempHot = { gpu: 0, cpu: 0 }, tempWarned = { gpu: 0, cpu: 0 };
+const NVSMI = [path.join(process.env.WINDIR || 'C:\\Windows', 'System32', 'nvidia-smi.exe'), 'nvidia-smi'];
+let nvsmi = null, nvMiss = 0; // which one works (false = none)
+function gpuTemp() { return new Promise((resolve) => {
+  if (nvsmi === false) return resolve(null);
+  const tryAt = (i) => {
+    if (i >= NVSMI.length) { if (++nvMiss >= 3) nvsmi = false; return resolve(null); } // no NVIDIA card (asked 3 times)
+    const exe = nvsmi || NVSMI[i];
+    execFile(exe, ['--query-gpu=temperature.gpu,name', '--format=csv,noheader,nounits'], { windowsHide: true, timeout: 8000 }, (err, out) => {
+      const m = /^\s*(\d+(?:\.\d+)?)\s*,\s*(.+)$/m.exec(String(out || ''));
+      if (err && err.code === 'ENOENT' && !nvsmi) return tryAt(i + 1); // not here: the next place
+      if (err || !m) { if (i === 0 && !nvsmi) return tryAt(i + 1); return resolve(null); } // a bad reading now and then: try again next time
+      nvsmi = exe; temps.gpuName = m[2].trim(); resolve(Number(m[1]));
+    });
+  };
+  tryAt(0);
+}); }
+// LibreHardwareMonitor's own little web page (only on this PC: 127.0.0.1) → the processor's package temperature
+async function lhmTemps() {
+  try {
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 2500);
+    const j = await (await net.fetch('http://127.0.0.1:8085/data.json', { signal: ctl.signal })).json(); clearTimeout(t);
+    const num = (v) => { const n = parseFloat(String(v || '').replace(',', '.')); return isFinite(n) ? n : null; };
+    let cpu = null, cpuCores = [], gpu = null;
+    const walk = (n, kind) => {
+      const img = String(n.ImageURL || ''); const k = /cpu/i.test(img) ? 'cpu' : /nvidia|ati|amd|gpu/i.test(img) ? 'gpu' : kind;
+      if (/°C/.test(String(n.Value || '')) && !(n.Children || []).length) {
+        const v = num(n.Value);
+        if (k === 'cpu' && v != null) { if (/package|tctl|tdie/i.test(n.Text)) cpu = Math.max(cpu ?? 0, v); else if (/core/i.test(n.Text)) cpuCores.push(v); }
+        if (k === 'gpu' && v != null && /core|gpu/i.test(n.Text) && !/hot ?spot|memory/i.test(n.Text)) gpu = Math.max(gpu ?? 0, v);
+      }
+      for (const c of n.Children || []) walk(c, k);
+    };
+    walk(j, '');
+    if (cpu == null && cpuCores.length) cpu = Math.max(...cpuCores);
+    return { cpu, gpu };
+  } catch { return null; }
+}
+async function readTemps() {
+  const [g, l] = await Promise.all([gpuTemp(), lhmTemps()]);
+  temps.gpu = g ?? l?.gpu ?? null; temps.cpu = l?.cpu ?? null; temps.lhm = !!l; temps.at = Date.now();
+  for (const k of ['gpu', 'cpu']) {
+    const v = temps[k];
+    tempHot[k] = v != null && v >= TEMP_LIMIT[k] ? tempHot[k] + 1 : 0;
+    if (tempHot[k] >= 2 && Date.now() - tempWarned[k] > 10 * 60000) { // hot twice in a row, and not again for 10 minutes
+      tempWarned[k] = Date.now();
+      const what = k === 'gpu' ? 'كرت الشاشة' : 'المعالج';
+      log('too hot', k, v);
+      noteOverlay('🌡️', `${what} حار: ${Math.round(v)}°`, 'خفّف الإعدادات أو تأكد إن المراوح شغالة', 12000);
+      try { remoteApi?.notifyPhone?.(`🌡️ ${what} حار`, `${Math.round(v)}° — خفّف الإعدادات أو تأكد من التهوية`); } catch {}
+    }
+  }
+  try { healthTick(); } catch {}
+  try { mainWin?.webContents.send('temps', temps); } catch {}
+  return temps;
+}
+// 💳 the programs installed on this PC (names only), so the subscriptions page can suggest what you may be paying for
+let appsMemo = { at: 0, list: [] };
+ipcMain.handle('subs:apps', () => new Promise((resolve) => {
+  if (Date.now() - appsMemo.at < 3600e3) return resolve(appsMemo.list);
+  const ps = "$k = 'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*'; " +
+    "(Get-ItemProperty $k -ErrorAction SilentlyContinue | % { $_.DisplayName }) + (Get-AppxPackage -ErrorAction SilentlyContinue | % { $_.Name }) | ? { $_ } | Sort-Object -Unique";
+  execFile('powershell', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true, timeout: 30000, maxBuffer: 4e6 }, (_e, out) => {
+    appsMemo = { at: Date.now(), list: String(out || '').split(/\r?\n/).map((x) => x.trim()).filter(Boolean) };
+    resolve(appsMemo.list);
+  });
+}));
+// ---------- 🩺 the PC's health: processor load, memory, free space on each drive, the drives' own health, uptime ----------
+// Cheap numbers every tick (load, memory); drives every 10 minutes; the disks' health every 6 hours. Before something
+// becomes a problem you get one note (over the game too) and on the phone — then not again for a while.
+temps.health = { cpu: null, ram: null, ramUsedGB: null, ramTotalGB: null, drives: [], disks: [], uptimeDays: 0, warn: [] };
+let cpuPrev = null, ramHigh = 0, cpuHigh = 0, drivesAt = 0, disksAt = 0;
+const healthSaid = {}; // what was already said, and when
+const sayOnce = (key, everyMs, icon, title, body) => {
+  if (Date.now() - (healthSaid[key] || 0) < everyMs) return false;
+  healthSaid[key] = Date.now(); log('health:', key, title, body);
+  noteOverlay(icon, title, body, 12000);
+  try { remoteApi?.notifyPhone?.(`${icon} ${title}`, body); } catch {}
+  return true;
+};
+const GB = 1024 ** 3;
+function cpuLoad() {
+  const os = require('os'); const now = os.cpus().map((c) => c.times);
+  if (!cpuPrev) { cpuPrev = now; return null; }
+  let idle = 0, total = 0;
+  now.forEach((t, i) => { const p = cpuPrev[i] || t; const d = (k) => t[k] - p[k]; idle += d('idle'); total += d('user') + d('nice') + d('sys') + d('idle') + d('irq'); });
+  cpuPrev = now; return total > 0 ? Math.round(100 * (1 - idle / total)) : null;
+}
+// what is using the processor or the memory right now (only asked when there's something to say)
+function topProcs(by) { return new Promise((resolve) => {
+  const ps = by === 'cpu'
+    ? "Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | ? { $_.Name -notmatch '^(_Total|Idle|System)$' } | sort PercentProcessorTime -desc | select -first 3 | % { $_.Name + '|' + $_.PercentProcessorTime }"
+    : "Get-Process | sort WorkingSet64 -desc | select -first 3 | % { $_.ProcessName + '|' + [math]::Round($_.WorkingSet64 / 1GB, 1) }";
+  execFile('powershell', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true, timeout: 20000 }, (_e, out) => {
+    const cores = require('os').cpus().length;
+    resolve(String(out || '').trim().split(/\r?\n/).filter(Boolean).map((l) => { const [n, v] = l.split('|'); return by === 'cpu' ? `${n.replace(/#\d+$/, '')} ${Math.round(Number(v) / cores)}%` : `${n} ${v} GB`; }).join('، '));
+  });
+}); }
+function healthTick() {
+  const os = require('os'), h = temps.health, warn = [];
+  // processor and memory
+  h.cpu = cpuLoad();
+  h.ramTotalGB = Math.round(os.totalmem() / GB * 10) / 10; h.ramUsedGB = Math.round((os.totalmem() - os.freemem()) / GB * 10) / 10;
+  h.ram = Math.round(100 * (1 - os.freemem() / os.totalmem()));
+  h.uptimeDays = Math.floor(os.uptime() / 86400);
+  ramHigh = h.ram >= 92 ? ramHigh + 1 : 0;
+  cpuHigh = h.cpu != null && h.cpu >= 95 && !restState.game ? cpuHigh + 1 : 0; // in a game a busy processor is normal
+  if (h.ram >= 92) warn.push('ram');
+  if (ramHigh >= 3) topProcs('ram').then((top) => sayOnce('ram', 30 * 60000, '🧠', `الذاكرة شبه مليانة: ${h.ram}%`, top ? `أكثر شي ياكلها: ${top}` : 'سكّر البرامج اللي ما تحتاجها'));
+  if (cpuHigh >= 8) topProcs('cpu').then((top) => sayOnce('cpu', 30 * 60000, '⚙️', `المعالج مضغوط ${h.cpu}% وأنت ما تلعب`, top ? `اللي شاغله: ${top}` : 'فيه برنامج شاغله بالخلفية'));
+  if (temps.gpu != null && temps.gpu >= TEMP_LIMIT.gpu) warn.push('gpu'); if (temps.cpu != null && temps.cpu >= TEMP_LIMIT.cpu) warn.push('cpu');
+  // free space (every 10 minutes)
+  if (Date.now() - drivesAt > 10 * 60000) {
+    drivesAt = Date.now(); h.drives = [];
+    for (const L of 'CDEFGHIJKLMNOPQRSTUVWXYZ') {
+      const root = L + ':\\';
+      try { if (!fs.existsSync(root)) continue; const st = fs.statfsSync(root); const total = st.blocks * st.bsize, free = st.bavail * st.bsize; if (total < 8 * GB) continue; h.drives.push({ root: L + ':', free: Math.round(free / GB), total: Math.round(total / GB), pct: Math.round(100 * free / total) }); } catch {}
+    }
+    for (const d of h.drives) {
+      const low = d.root === 'C:' ? d.free < 20 || d.pct < 8 : d.free < 15 || d.pct < 5;
+      if (low) sayOnce('disk-' + d.root, 24 * 3600e3, '💾', `المساحة في ${d.root} قربت تخلص`, `باقي ${d.free} GB من ${d.total} GB${d.root === 'C:' ? ' — الويندوز يبطّئ لما يضيق' : ''}. شف صفحة 💾 المساحة في الألعاب`);
+    }
+  }
+  for (const d of h.drives) if (d.root === 'C:' ? d.free < 20 || d.pct < 8 : d.free < 15 || d.pct < 5) warn.push('disk');
+  // the disks' own health (Windows keeps it; no admin needed), every 6 hours
+  if (Date.now() - disksAt > 6 * 3600e3) {
+    disksAt = Date.now();
+    execFile('powershell', ['-NoProfile', '-NonInteractive', '-Command', "Get-PhysicalDisk | % { $_.FriendlyName + '|' + $_.MediaType + '|' + $_.HealthStatus + '|' + [math]::Round($_.Size / 1GB) }"], { windowsHide: true, timeout: 30000 }, (_e, out) => {
+      h.disks = String(out || '').trim().split(/\r?\n/).filter(Boolean).map((l) => { const [name, type, health, size] = l.split('|'); return { name: name.trim(), type, health, size: Number(size) }; });
+      for (const d of h.disks) if (d.health && !/^healthy$/i.test(d.health)) sayOnce('health-' + d.name, 24 * 3600e3, '🚨', `القرص ${d.name} حالته: ${/warning/i.test(d.health) ? 'تحذير' : 'مو سليم'}`, 'خذ نسخة من أشيائك المهمة الحين، القرص ممكن يخرب');
+    });
+  }
+  for (const d of h.disks) if (d.health && !/^healthy$/i.test(d.health)) warn.push('disk-health');
+  // a gentle word when Windows hasn't restarted in over a week (updates wait, memory gets messy)
+  if (h.uptimeDays >= 8 && !restState.game) sayOnce('uptime', 3 * 24 * 3600e3, '🔄', `جهازك صار له ${h.uptimeDays} أيام ما طفى`, 'إعادة تشغيل وحدة ترتّب الذاكرة وتخلّص تحديثات الويندوز');
+  if (h.uptimeDays >= 8) warn.push('uptime');
+  h.warn = [...new Set(warn)];
+}
+let tempT = null;
+function tempLoop() {
+  clearTimeout(tempT);
+  if (cfgTempsOff()) return;
+  readTemps().catch(() => {}).finally(() => { tempT = setTimeout(tempLoop, restState.game ? 20000 : mainWin?.isVisible() && !mainWin.isMinimized() ? 8000 : 30000); });
+}
+const cfgTempsOff = () => { try { return JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'temps-off'), 'utf8')) === true; } catch { return false; } };
+ipcMain.handle('temps:get', () => temps);
+ipcMain.handle('temps:on', (_e, on) => { try { fs.writeFileSync(path.join(app.getPath('userData'), 'temps-off'), JSON.stringify(!on)); } catch {} if (on) tempLoop(); else clearTimeout(tempT); return true; });
+// one-time set-up for the processor's temperature: LibreHardwareMonitor (open source, from its own GitHub releases),
+// only on this PC (127.0.0.1), starts hidden with Windows. Windows asks once for permission (it needs to read the chip).
+ipcMain.handle('temps:setup', () => new Promise((resolve) => {
+  execFile('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'ps', 'lhm.ps1'), LHM_DIR], { windowsHide: true, timeout: 240000, maxBuffer: 2e6 }, (err, out, er) => {
+    const txt = String(out || '').trim(); log('temps setup', txt.slice(-800), String(er || (err && err.message) || '').slice(0, 400));
+    const last = txt.split(/\r?\n/).pop() || '';
+    setTimeout(() => readTemps().catch(() => {}), 9000);
+    resolve(/^OK/.test(last) ? 'ok' : /^CANCELLED/.test(last) ? 'cancelled' : /^NO_DOWNLOAD/.test(last) ? 'download' : 'failed');
+  });
+}));
+app.whenReady().then(() => setTimeout(tempLoop, 20000));
 // held Esc 3 seconds: back now; that same game won't pause the app again until it closes
 ipcMain.handle('rest:wake', () => { const g = restState.exe || ''; setRest(false, 'esc held'); if (g) { restState.skip = g; watchGame(g); } return true; });
 ipcMain.handle('win:throttle', (_e, on) => { try { mainWin?.webContents.setBackgroundThrottling(!!on); } catch {} return true; });
@@ -2739,6 +2936,38 @@ ipcMain.handle('video:seek', (_e, wcId, t) => eachFrame(wcId, (f) => f.executeJa
   v.currentTime = ${Number(t) || 0};
   return true;
 })()`)));
+
+// ⏭ skip intro: a tiny grey picture (9×8) of the video right now, taken inside the frame that plays it.
+// When the site's video can't be read that way (it comes from another site without permission), a picture of the
+// whole tab is used instead (the video fills most of it).
+const HASH_JS = `(() => {
+  const vids = [...document.querySelectorAll('video')].filter(v => v.duration && isFinite(v.duration) && v.duration > 30);
+  if (!vids.length) return null;
+  const v = vids.sort((a, b) => b.duration - a.duration)[0];
+  const out = { t: v.currentTime, d: v.duration, playing: !v.paused && !v.ended && v.readyState >= 2 };
+  if (!out.playing || window.__sbHashBad) return out;
+  try {
+    const c = window.__sbHashC || (window.__sbHashC = document.createElement('canvas')); c.width = 9; c.height = 8;
+    const x = c.getContext('2d', { willReadFrequently: true });
+    x.drawImage(v, 0, 0, 9, 8);
+    const d = x.getImageData(0, 0, 9, 8).data, g = [];
+    for (let i = 0; i < d.length; i += 4) g.push(Math.round(d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114));
+    out.g = g;
+  } catch (e) { window.__sbHashBad = true; out.bad = true; }
+  return out;
+})()`;
+ipcMain.handle('video:hash', async (_e, wcId) => {
+  const r = await eachFrame(wcId, (f) => f.executeJavaScript(HASH_JS));
+  if (!r || !r.playing || r.g) return r;
+  try { // the whole tab, made tiny
+    const wc = webContents.fromId(wcId); if (!wc || wc.isDestroyed()) return r;
+    const img = await wc.capturePage(); if (img.isEmpty()) return r;
+    const bmp = img.resize({ width: 9, height: 8, quality: 'good' }).toBitmap(); // BGRA
+    const g = []; for (let i = 0; i + 3 < bmp.length && g.length < 72; i += 4) g.push(Math.round(bmp[i + 2] * 0.299 + bmp[i + 1] * 0.587 + bmp[i] * 0.114));
+    if (g.length === 72) { r.g = g; r.page = true; }
+  } catch {}
+  return r;
+});
 
 // ---------- Music (media keys control Spotify or whatever player is active) ----------
 const MEDIA_VK = { playpause: 0xB3, next: 0xB0, prev: 0xB1, volup: 0xAF, voldown: 0xAE };
@@ -3413,7 +3642,7 @@ const MAIN_FILES = ['main.js', 'preload.js', 'roms.js', 'boot.js', 'remote.js', 
 const codeStamp = () => MAIN_FILES.map((f) => { try { return fs.statSync(path.join(SRC_DIR, f)).size + ':' + Math.round(fs.statSync(path.join(SRC_DIR, f)).mtimeMs / 1000); } catch { return 0; } }).join();
 function copyPageFiles() { // html / css / js / ps from the project folder into the running app
   if (path.resolve(SRC_DIR) === path.resolve(__dirname)) return;
-  for (const [from, to] of [[SRC_DIR, __dirname], [path.join(SRC_DIR, 'ps'), path.join(__dirname, 'ps')], [path.join(SRC_DIR, 'assets'), path.join(__dirname, 'assets')]]) {
+  for (const [from, to] of [[SRC_DIR, __dirname], [path.join(SRC_DIR, 'ps'), path.join(__dirname, 'ps')], [path.join(SRC_DIR, 'assets'), path.join(__dirname, 'assets')], [path.join(SRC_DIR, 'fonts'), path.join(__dirname, 'fonts')]]) {
     let list = []; try { list = fs.readdirSync(from); } catch { continue; }
     try { fs.mkdirSync(to, { recursive: true }); } catch {}
     for (const f of list.filter((x) => /\.(html|css|js|ps1|cs|png|ico|svg)$/i.test(x) && !/^(main|preload|roms|boot)\.js$/i.test(x))) { try { fs.copyFileSync(path.join(from, f), path.join(to, f)); } catch {} }
@@ -3469,6 +3698,20 @@ function watchSnapRequests() {
       if (/^wvstats\b/.test(cmd)) { (async () => { const out = []; for (const w of webContents.getAllWebContents()) { if (w.getType() !== 'webview') continue; for (const f of w.mainFrame.framesInSubtree) { try { const r = await f.executeJavaScript(`(() => { const v = [...document.querySelectorAll('video')].find((x) => x.videoWidth); if (!v) return ''; if (!v.__sbS) { v.__sbS = { w: 0, st: 0, since: Date.now(), t0: v.currentTime }; v.addEventListener('waiting', () => v.__sbS.w++); v.addEventListener('stalled', () => v.__sbS.st++); } const q = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : {}; let ahead = 0; for (let i = 0; i < v.buffered.length; i++) if (v.buffered.start(i) <= v.currentTime && v.buffered.end(i) >= v.currentTime) ahead = v.buffered.end(i) - v.currentTime; const S = v.__sbS; return 'secs=' + Math.round((Date.now() - S.since) / 1000) + ' played=' + Math.round(v.currentTime - S.t0) + ' waiting=' + S.w + ' stalled=' + S.st + ' dropped=' + (q.droppedVideoFrames || 0) + '/' + (q.totalVideoFrames || 0) + ' ahead=' + ahead.toFixed(1) + 's rate=' + v.playbackRate + ' paused=' + v.paused + ' ' + v.videoWidth + 'x' + v.videoHeight + ' src=' + String(v.currentSrc).slice(0, 50); })()`, false); if (r) out.push((f.url || '').slice(0, 50) + ' :: ' + r); } catch {} } } let cpu = ''; try { cpu = app.getAppMetrics().map((m) => m.type + ' ' + Math.round(m.cpu?.percentCPUUsage || 0) + '%').join(', '); } catch {} log('wvstats ' + (out.join(' || ') || 'no video') + ' | cpu ' + cpu); })(); cmd = ''; }
       if (/^wvprobe\b/.test(cmd)) { (async () => { const out = []; for (const w of webContents.getAllWebContents()) { if (w.getType() !== 'webview') continue; out.push('page ' + w.getURL().slice(0, 80) + ' audible=' + w.isCurrentlyAudible() + ' painting=' + (w.isPainting?.() ?? '?')); for (const f of w.mainFrame.framesInSubtree) { try { const r = await f.executeJavaScript(`(() => { const v = [...document.querySelectorAll('video')].map((x) => { const b = x.getBoundingClientRect(); const cs = getComputedStyle(x); return 'video ' + Math.round(b.width) + 'x' + Math.round(b.height) + ' t=' + x.currentTime.toFixed(0) + ' paused=' + x.paused + ' rs=' + x.readyState + ' vis=' + cs.visibility + ' disp=' + cs.display + ' op=' + cs.opacity + ' vw=' + x.videoWidth; }); const i = [...document.querySelectorAll('iframe')].map((x) => { const b = x.getBoundingClientRect(); const cs = getComputedStyle(x); return 'iframe ' + Math.round(b.width) + 'x' + Math.round(b.height) + ' ' + cs.display + '/' + cs.visibility + '/' + cs.opacity + ' ' + (x.src || '').slice(0, 70); }); return [...v, ...i].join(' | '); })()`, false); out.push('  frame ' + (f.url || '').slice(0, 70) + ' :: ' + r); } catch (e) { out.push('  frame ' + (f.url || '').slice(0, 60) + ' :: err ' + e.message.slice(0, 60)); } } } let gpu = ''; try { gpu = JSON.stringify(app.getGPUFeatureStatus()).slice(0, 300); } catch {} log('wvprobe\n' + out.join('\n') + '\ngpu ' + gpu); })(); cmd = ''; }
       if (/^emutest\b/.test(cmd)) { emuSelfTest(); cmd = ''; }
+      if (/^themeshots\b/.test(cmd)) { (async () => { // (diagnostics) a picture of every theme, home + games, in _themeshots; your theme comes back after
+        const views = (cmd.split(/\s+/)[2] || 'home,page:games').split(',');
+        let ids = []; const was = await mainWin.webContents.executeJavaScript('data.theme').catch(() => '');
+        try { ids = await mainWin.webContents.executeJavaScript('THEMES.map((t) => t.id)'); } catch {}
+        const only = (cmd.split(/\s+/)[1] || '').split(',').filter((x) => x && x !== 'all'); if (only.length) ids = ids.filter((x) => only.includes(x));
+        const dir = path.join(SRC_DIR, '_themeshots'); fs.mkdirSync(dir, { recursive: true });
+        for (const id of ids) for (const v of views) {
+          mainWin.webContents.send('debug:goto', `theme:${id} ${v}`);
+          await new Promise((r) => setTimeout(r, 3200));
+          try { const img = await mainWin.webContents.capturePage(); fs.writeFileSync(path.join(dir, `${id}-${v.replace(/\W+/g, '_')}.jpg`), img.resize({ width: 1280 }).toJPEG(80)); } catch (e) { log('themeshot failed', id, e.message); }
+        }
+        if (was) mainWin.webContents.send('debug:goto', `theme:${was} home`);
+        log('themeshots done', ids.length, 'themes ×', views.length);
+      })(); cmd = ''; }
       if (/^scrtest\b/.test(cmd)) { (async () => { const out = []; for (let i = 0; i < 8; i++) { const t = Date.now(); const r = await screenFrame(1920, 0.8); out.push(`${Date.now() - t}ms ${Math.round((r?.d?.length || 0) * 0.75 / 1024)}KB`); } let wh = ''; try { wh = await capWin?.webContents.executeJavaScript('(() => { const v = document.querySelector("video"); return v ? v.videoWidth + "x" + v.videoHeight : "none"; })()'); } catch {} log('screen test', wh || 'snapshots', out.join(', ')); const r = await screenFrame(1920, 0.8); if (r?.d) fs.writeFileSync(path.join(SRC_DIR, 'scr-test.jpg'), Buffer.from(r.d.split(',')[1], 'base64')); })(); cmd = ''; }
       if (cmd === 'mixer') { mixer({}).then((r) => log('mixer test', JSON.stringify({ ok: r?.ok, err: r?.err, msg: r?.msg, master: r?.master, apps: (r?.apps || []).map((x) => x.name + ' ' + Math.round(x.vol * 100) + '%' + (x.mute ? ' muted' : '') + (x.ico ? ' +icon' : '')) }))); cmd = ''; }
       if (/^ps:/.test(cmd)) { const f = path.join(SRC_DIR, 'ps', cmd.slice(3).trim().replace(/[^\w.-]/g, '') + '.ps1'); execFile('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', f], { windowsHide: true, timeout: /gitpush/.test(f) ? 300000 : 60000, maxBuffer: 4e6 }, (err, out, er) => log('ps result', path.basename(f), String(out || '').slice(0, 6000), String(er || (err && err.message) || '').slice(0, 1500))); cmd = ''; }

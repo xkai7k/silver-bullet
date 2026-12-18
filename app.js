@@ -993,6 +993,8 @@ function renderDrawer() {
     <button data-nav="deck"><span>🎛️</span>ستريم ديك<small>أزرار تتحكم بالكمبيوتر من الجوال</small></button>
     <button data-nav="mixer"><span>🎚️</span>الميكسر<small>صوت كل برنامج من الجوال</small></button>
     <div class="nav-sep">أدوات</div>
+    <button data-nav="subs"><span>💳</span>اشتراكاتي<small>ينبهك قبل التجديد، وتلغي اللي ما تستخدمه</small></button>
+    <button data-nav="health"><span>🩺</span>حالة الجهاز<small>الحرارة والمساحة والذاكرة</small></button>
     <button data-nav="plugins"><span>🔌</span>تشغيل وإطفاء المزايا<small>طفّ اللي ما تحتاجه ويخف البرنامج</small></button>
     <button data-nav="newpage"><span>＋</span>صفحة جديدة<small>تظهر بطاقة في الرئيسية</small></button>
     <div class="dr-end"><button data-nav="restart"><span>🔄</span>إعادة تشغيل البرنامج</button><button data-nav="quit" class="danger"><span>⏻</span>إغلاق البرنامج</button></div>`;
@@ -1013,6 +1015,8 @@ function renderDrawer() {
       else if (v === 'mixer') window.MixerEditor?.open();
       else if (v === 'gamesdir') pv.romsFolder('games');
       else if (v === 'theme') openThemePicker();
+      else if (v === 'subs') window.Subs?.open();
+      else if (v === 'health') window.Health?.open();
       else if (v === 'settings') openSettings();
       else if (v === 'pad') window.openPadCenter?.();
       else if (v === 'bt') window.openBtCenter?.();
@@ -1770,7 +1774,7 @@ async function launchItemNow(item) {
   if (!err && isGame) { setTimeout(() => pv.restStart?.(item.name), 1500); if (data.settings.discordId) pv.discordSet?.(data.settings.discordId, item.name); }
 }
 
-let videoPoll = null;
+let videoPoll = null, introPoll = null;
 // 😴 sleep timer for watching: after the chosen time (or at the end of the current episode) the player closes
 // on its own — it saves where you stopped first — so a late-night binge doesn't run till morning.
 const watchSleep = { timer: null, warn: null, mode: 0, afterEp: false };
@@ -2011,6 +2015,41 @@ function openWeb(item) {
     if (st && st.playing && !item._away) watchAdd(item, 2);
     epButtons(st);
   }, 2000);
+
+  // ⏭ skip intro: while an episode plays, a fingerprint of the picture every second (first 11 minutes). After two
+  // episodes of a show the intro is known, and from then on a button jumps over it. Runs on the second screen too
+  // while you play (it's tiny), but not while the app is fully stopped.
+  const introBox = document.createElement('div'); introBox.id = 'wvIntro'; introBox.hidden = true;
+  introBox.innerHTML = '<button class="btn primary">⏭ تخطي المقدمة</button>'; host.appendChild(introBox);
+  let inKey = null, inT = 0, inBusy = false, inPage = false;
+  const introWho = () => { // which show and episode is playing (a server page on another site: the episode page you came from)
+    let title = '', url = ''; try { title = wv.getTitle(); url = wv.getURL(); } catch {}
+    if (item._away || !epOf(title, url)) { title = item.lastNote || ''; url = item.lastUrl || ''; }
+    const ep = epOf(title, url), show = ep && showNameOf(title, url);
+    return show ? { show: 'web:' + show.toLowerCase().trim(), ep } : null;
+  };
+  const introDone = () => { if (inKey && window.Intro) Intro.finish(inKey.show, inKey.ep); inKey = null; };
+  const introTick = async () => {
+    if (openItem !== item) { clearInterval(introPoll); introDone(); return; }
+    if (inBusy || !wcId || !window.Intro || !pv.videoHash || window.SB_PAUSED?.() === 'game') return;
+    if (inPage && Date.now() - inT < 1900) return; // reading the whole tab: every 2 s is enough
+    inBusy = true;
+    try {
+      const r = await pv.videoHash(wcId).catch(() => null);
+      inT = Date.now();
+      const who = introWho();
+      if (!who || !r) { introBox.hidden = true; return; }
+      if (!inKey || inKey.show !== who.show || inKey.ep !== who.ep) { introDone(); inKey = who; }
+      if (r.g && r.playing) { inPage = !!r.page; const h = Intro.hashGrey(r.g); Intro.sample(who.show, who.ep, r.t, h.h, h.f); }
+      if (r.t > Intro.MAX_T + 5) introDone();
+      const k = Intro.intro(who.show, who.ep);
+      const show = !!k && r.t >= k.start - 0.5 && r.t < k.end - 3;
+      if (introBox.hidden === show) introBox.hidden = !show;
+      introBox._end = k ? k.end : 0;
+    } finally { inBusy = false; }
+  };
+  clearInterval(introPoll); introPoll = setInterval(introTick, 1000);
+  introBox.onclick = () => { if (!introBox._end || !wcId) return; pv.videoSeek(wcId, introBox._end).then((ok) => { if (ok) toast('⏭ تخطيت المقدمة'); }).catch(() => {}); introBox.hidden = true; };
 
   $('#wvBack').onclick = () => wv.canGoBack() && wv.goBack();
   $('#wvFwd').onclick = () => wv.canGoForward() && wv.goForward();

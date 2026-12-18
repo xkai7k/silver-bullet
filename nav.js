@@ -19,6 +19,7 @@
       <div class="d-top">
         <button class="btn ghost" data-act="back">→ رجوع</button>
         <div class="spacer"></div>
+        ${padLayoutOk(item) ? '<button class="btn ghost" data-act="layout" id="dLayout" title="ترتيب أزرار اليد في هاللعبة">🎮 الأزرار…</button>' : ''}
         <button class="btn ghost" data-act="rate" title="تقييم">★ تقييم</button>
         <button class="btn ghost" data-act="card" title="بطاقة تقييم تنزلها انستا أو إكس">📤 شارك التقييم</button>
         <button class="btn ghost" data-act="edit" title="إعدادات اللعبة">⚙</button>
@@ -52,6 +53,7 @@
         else if (act === 'rate') openRater(item.id);
         else if (act === 'card') window.RateCard?.open(item);
         else if (act === 'edit') openEditor(item.id);
+        else if (act === 'layout') flipLayout(item, b);
         else if (act === 'music') window.Music?.itemMenu({ preventDefault() {}, clientX: b.getBoundingClientRect().left, clientY: b.getBoundingClientRect().bottom + 6 }, item);
       };
     });
@@ -70,6 +72,7 @@
       dm.ondrop = async (e) => { e.preventDefault(); e.stopPropagation(); dm.classList.remove('over'); for (const f of e.dataTransfer.files) { const p = pv.pathForFile(f); if (p) await install(p); } };
       dm.querySelectorAll('[data-mod]').forEach((b) => b.onclick = async (e) => { e.stopPropagation(); const p = b.dataset.mod === 'dir' ? await pv.pickDir() : await pv.pickFile(); if (p) install(p); });
     }
+    if (padLayoutOk(item)) drawLayout(item, det.querySelector('#dLayout'));
     det.hidden = false;
     window.Shots?.renderInto(item, det.querySelector('#dShots'));
     fillInfo(item);
@@ -77,6 +80,18 @@
     window.Music?.hoverItem(item);
     det.querySelector('.d-play').focus();
   };
+  // 🎮 buttons per game (Nintendo consoles): "نينتندو" = A on the right like a real Nintendo pad, "عادي" = the letter on your pad
+  // is the one the game gets (A at the bottom). Remembered for this game and set every time it starts.
+  const NIN = ['nes', 'snes', 'gb', 'gbc', 'gba', 'nds', 'switch', 'wiiu'];
+  function padLayoutOk(item) { return inElectron && !!item.rom && NIN.includes(item.console) && !!pv.padLayout; }
+  const LAYOUT_TXT = { nintendo: '🎮 أزرار نينتندو (A يمين)', xbox: '🎮 أزرار عادية (A تحت)' };
+  async function drawLayout(item, b) { if (!b) return; const l = await pv.padLayout(item.rom).catch(() => 'nintendo'); b.textContent = LAYOUT_TXT[l] || LAYOUT_TXT.nintendo; b.dataset.layout = l; }
+  async function flipLayout(item, b) {
+    const next = b.dataset.layout === 'xbox' ? 'nintendo' : 'xbox';
+    await pv.padLayout(item.rom, next).catch(() => null);
+    await drawLayout(item, b);
+    toast(next === 'xbox' ? '🎮 هاللعبة: الحرف اللي على يدك هو اللي ينضغط (A تحت)' : '🎮 هاللعبة: زي يد نينتندو (A يمين، B تحت)', 4500);
+  }
   // What the game is about + your hardest trophies (kept for a day)
   async function fillInfo(item) {
     const fresh = item.info && Date.now() - (item.info.at || 0) < 86400000;

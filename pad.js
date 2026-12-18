@@ -71,6 +71,63 @@
     chips.innerHTML = all.map((d) => { const aud = iconFor(d.name, d.kind) === '🎧'; return `<span class="bchip ${d.pct != null && d.pct <= 20 ? 'low' : ''}" data-name="${esc(d.name)}" data-aud="${aud ? 1 : 0}" title="${esc(d.name)}${d.charging ? ' (يشحن)' : ''}${aud ? ' — اضغط لاختيار السماعة' : ''}" style="cursor:${aud ? 'pointer' : 'default'}">
       ${chipIcon(d)}${d.wired ? ' 🔌' : d.pct == null ? '' : d.approx ? ` ~${d.pct}%` : ` ${d.pct}%`}${d.charging ? '⚡' : ''}</span>`; }).join('');
   }
+  // ---------- 🩺 the PC's health next to the batteries: temperatures, and a dot when something needs a look ----------
+  const tchip = document.createElement('span'); tchip.className = 'temp-chip'; tchip.hidden = true; tchip.style.cursor = 'pointer';
+  chips.before(tchip);
+  let lastTemps = null;
+  const WARN_TXT = { ram: 'الذاكرة شبه مليانة', gpu: 'كرت الشاشة حار', cpu: 'المعالج حار', disk: 'مساحة قرص قربت تخلص', 'disk-health': 'قرص حالته مو سليمة', uptime: 'الجهاز له أكثر من أسبوع ما طفى' };
+  const drawTemps = (t) => {
+    lastTemps = t || lastTemps; t = lastTemps;
+    if (!t) { tchip.hidden = true; return; }
+    const w = t.health?.warn || [];
+    const part = (ico, v, what) => (v == null ? '' : `<span title="${what}">${ico} ${Math.round(v)}°</span>`);
+    const temp = `${part('🖥', t.cpu, 'المعالج')}${t.cpu != null && t.gpu != null ? ' · ' : ''}${part('🎞', t.gpu, 'كرت الشاشة')}`;
+    tchip.innerHTML = `${w.length ? '<b class="hc-dot"></b>' : '🌡️'} ${temp || '🩺'}`;
+    const hot = (t.gpu ?? 0) >= 83 || (t.cpu ?? 0) >= 90 || w.some((x) => x !== 'uptime'), warm = (t.gpu ?? 0) >= 75 || (t.cpu ?? 0) >= 80 || w.length;
+    tchip.classList.toggle('hot', !!hot); tchip.classList.toggle('warm', !hot && !!warm);
+    tchip.title = w.length ? '🩺 ' + w.map((x) => WARN_TXT[x] || x).join(' • ') : '🩺 حالة الجهاز: كل شي تمام';
+    tchip.hidden = false;
+  };
+  if (inElectron && pv.onTemps) { pv.onTemps(drawTemps); pv.tempsGet().then(drawTemps).catch(() => {}); }
+  const bar = (pct, bad) => `<i class="hp-bar${bad ? ' bad' : ''}"><i style="width:${Math.max(2, Math.min(100, pct))}%"></i></i>`;
+  function healthPanel() {
+    const t = lastTemps || {}, h = t.health || {};
+    const row = (ico, name, val, extra = '', bad = false) => `<div class="hp-row${bad ? ' bad' : ''}"><span class="hp-ico">${ico}</span><b>${name}</b><span class="hp-val">${val}</span>${extra}</div>`;
+    const tc = (v, lim) => (v == null ? '—' : `${Math.round(v)}°`);
+    const d = document.createElement('dialog'); d.dir = 'rtl'; d.className = 'health-dlg';
+    d.innerHTML = `<h2>🩺 حالة الجهاز</h2>
+      ${row('🖥', 'حرارة المعالج', t.cpu != null ? tc(t.cpu) : '<button class="btn ghost sm" data-x="setup">فعّلها</button>', '', (t.cpu ?? 0) >= 90)}
+      ${row('🎞', `حرارة كرت الشاشة${t.gpuName ? ` <small>${esc(t.gpuName)}</small>` : ''}`, tc(t.gpu), '', (t.gpu ?? 0) >= 83)}
+      ${row('⚙️', 'ضغط المعالج', h.cpu != null ? h.cpu + '%' : '—', h.cpu != null ? bar(h.cpu, h.cpu >= 95) : '')}
+      ${row('🧠', 'الذاكرة', h.ram != null ? `${h.ramUsedGB} من ${h.ramTotalGB} GB` : '—', h.ram != null ? bar(h.ram, h.ram >= 92) : '', h.ram >= 92)}
+      ${(h.drives || []).map((x) => { const low = x.root === 'C:' ? x.free < 20 || x.pct < 8 : x.free < 15 || x.pct < 5; return row('💾', `القرص ${x.root}`, `باقي ${x.free} من ${x.total} GB`, bar(100 - x.pct, low), low); }).join('')}
+      ${(h.disks || []).map((x) => { const ok = /^healthy$/i.test(x.health || ''); return row(ok ? '✅' : '🚨', esc(x.name), ok ? 'سليم' : /warning/i.test(x.health) ? 'تحذير' : 'مو سليم', `<small class="hp-sub">${esc(x.type || '')} • ${x.size} GB</small>`, !ok); }).join('')}
+      ${row('🔄', 'من آخر تشغيل', h.uptimeDays ? `${h.uptimeDays} يوم` : 'أقل من يوم', '', h.uptimeDays >= 8)}
+      <p class="hint" style="margin-top:14px">أراقب هالأشياء لحالي، وإذا قرب شي يصير مشكلة يجيك تنبيه هنا وفوق اللعبة وعلى الجوال.</p>
+      <div class="actions"><button class="btn primary" data-x="close">تمام</button></div>`;
+    document.body.appendChild(d); d.showModal();
+    d.addEventListener('close', () => d.remove());
+    d.querySelector('[data-x="close"]').onclick = () => d.close();
+    const s = d.querySelector('[data-x="setup"]'); if (s) s.onclick = () => { d.close(); cpuSetup(); };
+  }
+  function cpuSetup() {
+    const d = document.createElement('dialog'); d.dir = 'rtl'; d.style.maxWidth = '520px';
+    d.innerHTML = `<h3>🌡️ حرارة المعالج</h3>
+      <p>كرت الشاشة أقرا حرارته لحالي. المعالج يحتاج برنامج صغير مجاني (LibreHardwareMonitor) يشتغل مخفي مع الويندوز ويعطيني الحرارة على جهازك بس.</p>
+      <p class="hint">الويندوز بيسألك مرة وحدة تسمح له. ولو طلع لك سؤال عن <b>PawnIO</b> اضغط OK (هو اللي يخليه يقرا حرارة المعالج).</p>
+      <div class="actions"><button class="btn primary" data-x="go">فعّلها</button><button class="btn ghost" data-x="no">لا</button></div>`;
+    document.body.appendChild(d); d.showModal();
+    d.addEventListener('close', () => d.remove());
+    d.querySelector('[data-x="no"]').onclick = () => d.close();
+    d.querySelector('[data-x="go"]').onclick = async (e) => {
+      const b = e.currentTarget; b.disabled = true; b.textContent = 'أجهّزه… (دقيقة تقريبًا)';
+      const r = await pv.tempsSetup().catch(() => 'failed');
+      d.close();
+      toast(r === 'ok' ? '🌡️ تمام! حرارة المعالج بتطلع فوق خلال ثواني' : r === 'cancelled' ? 'ما سمحت له، فما تفعّلت' : r === 'download' ? 'ما قدرت أحمّله، تأكد من النت وجرّب مرة ثانية' : 'ما زبط، شف السجل', 6000);
+    };
+  }
+  tchip.onclick = healthPanel;
+  window.Health = { open: healthPanel };
   // click a 🎧 chip → pick which Bluetooth audio device to show the battery for
   chips.onclick = (e) => { const s = e.target.closest && e.target.closest('.bchip'); if (s && s.dataset.aud === '1') openHeadsetPicker(); };
   function openHeadsetPicker() {

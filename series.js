@@ -111,13 +111,16 @@
   const pl = document.createElement('section'); pl.id = 'player'; pl.hidden = true;
   pl.innerHTML = `<video playsinline></video>
     <div class="pl-top"><button class="btn ghost" data-close>→ رجوع</button><b class="pl-title"></b><span class="spacer"></span><button class="btn ghost" data-ext title="إذا ما اشتغل هنا">🎬 افتح بمشغّل الجهاز</button></div>
-    <div class="pl-next" hidden><span></span><button class="btn primary" data-next>الحلقة الجاية ▶</button></div>`;
+    <div class="pl-next" hidden><span></span><button class="btn primary" data-next>الحلقة الجاية ▶</button></div>
+    <div id="seIntro" hidden><button class="btn primary" data-skip>⏭ تخطي المقدمة</button></div>`;
   document.body.appendChild(pl);
   const video = pl.querySelector('video');
   video.controls = true;
   let cur = null, curShow = null, saveT = 0;
   function play(sh, ep) {
     curShow = sh; cur = ep;
+    introKey = 'dir:' + String(sh.dir || '').toLowerCase(); introBox.hidden = true;
+    findIntro(sh, ep).catch((e) => pv.log('intro: ' + e.message));
     window.Music?.pauseForApp();
     pl.hidden = false; document.body.classList.add('playing-video');
     pl.querySelector('.pl-title').textContent = `${sh.movie ? '' : sh.name + ' • '}${cleanEp(ep.name)}`;
@@ -135,8 +138,39 @@
     prog()[cur.file] = { t: Math.floor(video.currentTime), d: Math.floor(video.duration), at: Date.now() };
     save();
   }
+  // ---------- ⏭ skip intro: this show's episodes are compared (ahead of time, ffmpeg) to find the intro ----------
+  const introBox = pl.querySelector('#seIntro');
+  let introKey = '';
+  const packScan = (bytes) => { const out = []; for (let i = 0; i + 72 <= bytes.length; i += 72) { const r = Intro.hashGrey(bytes.slice(i, i + 72)); out.push((r.f ? '-' : '') + r.h); } return out; };
+  async function scanInto(key, e) {
+    if (!e || Intro.hasEp(key, e.file)) return;
+    if (window.SB_PAUSED?.() === 'game') return; // never while a game runs
+    const bytes = await pv.introScan(e.file).catch(() => null);
+    if (bytes && bytes.length) Intro.addEpisode(key, e.file, packScan(bytes));
+  }
+  async function findIntro(sh, ep) {
+    if (!inElectron || !pv.introScan || !window.Intro || sh.movie || (sh.episodes || []).length < 2) return;
+    const key = 'dir:' + String(sh.dir || '').toLowerCase(), i = sh.episodes.indexOf(ep);
+    await scanInto(key, ep);
+    // not known yet for this show: compare with the episodes around it (up to two more)
+    for (const j of [i + 1, i - 1, i + 2, i - 2]) { if (Intro.has(key)) break; await scanInto(key, sh.episodes[j]); }
+    if (cur === ep) drawIntro();
+    // ready ahead for the next one
+    if (Intro.has(key)) await scanInto(key, sh.episodes[i + 1]);
+  }
+  function drawIntro() {
+    const k = cur && introKey && window.Intro ? Intro.intro(introKey, cur.file) : null;
+    const t = video.currentTime;
+    const show = !!k && t >= k.start - 0.5 && t < k.end - 3;
+    if (introBox.hidden === show) introBox.hidden = !show;
+  }
+  introBox.querySelector('[data-skip]').onclick = () => {
+    const k = cur && Intro.intro(introKey, cur.file); if (!k) return;
+    video.currentTime = k.end; introBox.hidden = true; video.play().catch(() => {});
+  };
   function nextEp() { if (!curShow) return null; const i = curShow.episodes.indexOf(cur); return curShow.episodes[i + 1] || null; }
   video.ontimeupdate = () => {
+    drawIntro();
     const n = nextEp();
     const near = video.duration && video.duration - video.currentTime < 40;
     const box = pl.querySelector('.pl-next');

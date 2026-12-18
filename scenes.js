@@ -27,14 +27,42 @@
     }
     return `<path d="${d} L1600 900 Z" fill="${color}"/>`;
   }
+  // a palm in silhouette: a curved, tapering, ringed trunk and drooping fronds made of many leaflets (not sticks)
   function palm(x, y, s, color) {
-    const fronds = [-150, -115, -80, -40, -10, 20].map((a) => {
-      const r = (a * Math.PI) / 180, len = 170 * s;
-      const ex = x + Math.cos(r) * len, ey = y - 330 * s + Math.sin(r) * len * 0.6 + 40 * s;
-      const cx = x + Math.cos(r) * len * 0.5, cy = y - 330 * s - 60 * s;
-      return `<path d="M${x} ${y - 330 * s} Q ${cx} ${cy} ${ex} ${ey}" stroke="${color}" stroke-width="${16 * s}" fill="none" stroke-linecap="round"/>`;
-    }).join('');
-    return `<path d="M${x - 10 * s} ${y} Q ${x + 30 * s} ${y - 180 * s} ${x} ${y - 330 * s}" stroke="${color}" stroke-width="${18 * s}" fill="none" stroke-linecap="round"/>${fronds}`;
+    const lean = R(-60, 60) * s, h = 330 * s, tx = x + lean, ty = y - h;
+    const q = (t, a, c, b) => (1 - t) * (1 - t) * a + 2 * (1 - t) * t * c + t * t * b; // quadratic bezier
+    const cx = x + lean * 0.15, cy = y - h * 0.55;
+    // trunk: left and right edges of a tapering band along the curve
+    const L = [], Rr = [];
+    for (let i = 0; i <= 14; i++) {
+      const t = i / 14, px = q(t, x, cx, tx), py = q(t, y, cy, ty), w = (17 - 8 * t) * s;
+      const dx = q(Math.min(1, t + 0.01), x, cx, tx) - px, dy = q(Math.min(1, t + 0.01), y, cy, ty) - py, n = Math.hypot(dx, dy) || 1;
+      L.push(`${(px - (dy / n) * -w / 2).toFixed(1)},${(py + (dx / n) * -w / 2).toFixed(1)}`);
+      Rr.unshift(`${(px + (dy / n) * -w / 2).toFixed(1)},${(py - (dx / n) * -w / 2).toFixed(1)}`);
+    }
+    let out = `<polygon points="${L.concat(Rr).join(' ')}" fill="${color}"/>`;
+    for (let i = 1; i < 14; i++) { const t = i / 14, px = q(t, x, cx, tx), py = q(t, y, cy, ty), w = (17 - 8 * t) * s; out += `<path d="M${(px - w / 2).toFixed(1)} ${py.toFixed(1)} q${(w / 2).toFixed(1)} ${(3 * s).toFixed(1)} ${w.toFixed(1)} 0" stroke="rgba(255,255,255,.07)" stroke-width="${(1.4 * s).toFixed(1)}" fill="none"/>`; }
+    // fronds
+    const angles = [-172, -150, -128, -104, -80, -56, -32, -10, 8];
+    for (const a0 of angles) {
+      const a = (a0 + R(-6, 6)) * Math.PI / 180, len = R(150, 200) * s;
+      const ex = tx + Math.cos(a) * len, ey = ty + Math.sin(a) * len * 0.55 + len * 0.42; // tips droop
+      const mx = tx + Math.cos(a) * len * 0.5, my = ty + Math.sin(a) * len * 0.5 - 18 * s;
+      out += `<path d="M${tx.toFixed(1)} ${ty.toFixed(1)} Q${mx.toFixed(1)} ${my.toFixed(1)} ${ex.toFixed(1)} ${ey.toFixed(1)}" stroke="${color}" stroke-width="${(4 * s).toFixed(1)}" fill="none" stroke-linecap="round"/>`;
+      let leaves = '';
+      for (let k = 2; k <= 16; k++) {
+        const t = k / 17, px = q(t, tx, mx, ex), py = q(t, ty, my, ey);
+        const dx = q(t + 0.02, tx, mx, ex) - px, dy = q(t + 0.02, ty, my, ey) - py, n = Math.hypot(dx, dy) || 1;
+        const ll = (30 - 18 * t) * s, nx = -dy / n, ny = dx / n;
+        for (const side of [1, -1]) {
+          const lx = px + nx * ll * side + dx / n * ll * 0.5, ly = py + ny * ll * side + Math.abs(ny * ll) * 0.6 + 6 * s; // leaflets hang down a little
+          leaves += `M${px.toFixed(1)} ${py.toFixed(1)} L${lx.toFixed(1)} ${ly.toFixed(1)} L${(px + dx / n * 5 * s).toFixed(1)} ${(py + dy / n * 5 * s).toFixed(1)} Z `;
+        }
+      }
+      out += `<path d="${leaves}" fill="${color}"/>`;
+    }
+    out += `<circle cx="${tx.toFixed(1)}" cy="${(ty + 4 * s).toFixed(1)}" r="${(11 * s).toFixed(1)}" fill="${color}"/>`;
+    return out;
   }
   function pixelTerrain(base, block) {
     let out = '', h = 4;
@@ -42,7 +70,7 @@
       h = Math.max(2, Math.min(9, h + Math.round(R(-1.4, 1.4))));
       const top = base - h * block;
       out += `<rect x="${x}" y="${top}" width="${block}" height="${block}" fill="#5d9b32"/><rect x="${x}" y="${top + block * 0.7}" width="${block}" height="${block * 0.3}" fill="#4f8a2a"/>`;
-      for (let y = top + block; y < 900; y += block) out += `<rect x="${x}" y="${y}" width="${block}" height="${block}" fill="${y > base + block * 2 ? '#6e6e6e' : '#866043'}" opacity="${R(0.85, 1).toFixed(2)}"/>`;
+      for (let y = top + block; y < 900; y += block) { const stone = y > base + block * 2; out += `<rect x="${x}" y="${y}" width="${block}" height="${block}" fill="${stone ? '#7a7a7a' : '#8a6446'}"/><rect x="${x}" y="${y}" width="${block}" height="${block * 0.12}" fill="${stone ? '#8c8c8c' : '#9a7152'}"/>`; }
       if (rnd() < 0.12) { // a little tree
         out += `<rect x="${x + block * 0.35}" y="${top - block * 3}" width="${block * 0.3}" height="${block * 3}" fill="#6b4a2b"/>`;
         out += `<rect x="${x - block}" y="${top - block * 5}" width="${block * 3}" height="${block * 2.4}" fill="#3f7d22"/>`;
@@ -107,7 +135,7 @@
       hills(780, 18, '#5a9a36', 6)) +
       parts('cloud pixel', 4, () => `top:${R(4, 26)}%;animation-duration:${R(60, 110)}s;animation-delay:-${R(0, 100)}s`) +
       parts('leaf', 10, () => `left:${R(0, 100)}%;animation-duration:${R(9, 16)}s;animation-delay:-${R(0, 16)}s`),
-    blocks: () => svg(pixelTerrain(760, 40), 'shape-rendering="crispEdges"') +
+    blocks: () => svg(pixelTerrain(780, 52), 'shape-rendering="crispEdges"') +
       parts('cloud block', 4, () => `top:${R(4, 22)}%;animation-duration:${R(80, 140)}s;animation-delay:-${R(0, 120)}s`),
     arcade: () => parts('star', 80, () => `left:${R(0, 100)}%;top:${R(0, 70)}%;animation-duration:${R(1.5, 4)}s;animation-delay:-${R(0, 4)}s`) +
       svg(`<g fill="#2a1a66" shape-rendering="crispEdges">${Array.from({ length: 40 }, (_, i) => { const h = R(60, 220); return `<rect x="${i * 40}" y="${640 - h}" width="40" height="${h}"/>`; }).join('')}</g>`) +

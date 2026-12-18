@@ -730,6 +730,7 @@ function setupRoms(ctx) {
         if (!ra) return 'RetroArch مو مثبت. حمّله من إعدادات المحاكيات.';
         let dll;
         try { dll = await core(c.core); } catch { if (c.coreAlt) dll = await core(c.coreAlt); else throw new Error('ما قدرت أحمّل نواة ' + c.core); }
+        applyLayout(rom, con, ra, dll);
         trackSpawn(e, ra, ['-L', dll, '-f', rom], itemId);
         return '';
       }
@@ -746,6 +747,7 @@ function setupRoms(ctx) {
       if (!exe) return `محاكي ${c.label} مو مثبت. حمّله من إعدادات المحاكيات.`;
       prepare(c.emu);
       await tune(c.emu);
+      applyLayout(rom, con, exe, null);
       if (c.keys) {
         addAutoloadDir();
         // newest update for this game picked in Ryujinx's own list (in case its auto-load folder isn't read yet)
@@ -1142,6 +1144,54 @@ function setupRoms(ctx) {
     }
     return { cemu: done };
   });
+  // ---------- Button layout per game: "nintendo" (A on the right, like a real Nintendo pad — the emulators' own default)
+  // or "xbox" (the letter printed on your pad is the one the game gets: A at the bottom). Set just before the game starts.
+  const LAYOUT_F = path.join(app.getPath('userData'), 'pad-layouts.json');
+  const NINTENDO = new Set(['nes', 'snes', 'gb', 'gbc', 'gba', 'nds', 'switch', 'wiiu']);
+  const readLayouts = () => { try { return JSON.parse(fs.readFileSync(LAYOUT_F, 'utf8')); } catch { return {}; } };
+  const layoutOf = (rom) => readLayouts()[String(rom || '').toLowerCase()] || 'nintendo';
+  ipcMain.handle('pad:layout', (_e, rom, want) => {
+    const all = readLayouts(), k = String(rom || '').toLowerCase();
+    if (want === 'nintendo' || want === 'xbox') { if (want === 'nintendo') delete all[k]; else all[k] = want; try { fs.writeFileSync(LAYOUT_F, JSON.stringify(all)); } catch {} }
+    return all[k] || 'nintendo';
+  });
+  const RA_NAMES = { fceumm: 'FCEUmm', snes9x: 'Snes9x', gambatte: 'Gambatte', mgba: 'mGBA', melondsds: 'melonDS DS', melonds: 'melonDS' };
+  function applyLayout(rom, con, exe, dll) {
+    if (!NINTENDO.has(con)) return;
+    const want = layoutOf(rom), xbox = want === 'xbox';
+    try {
+      if (dll) { // RetroArch: its pad is already Nintendo's layout; "xbox" = a remap file for this one game that swaps A/B and X/Y
+        const ra = path.dirname(emuExe('retroarch') || ''); const coreId = path.basename(dll).replace(/_libretro\.dll$/i, '');
+        let name = RA_NAMES[coreId] || coreId;
+        try { const m = /^corename\s*=\s*"([^"]+)"/m.exec(fs.readFileSync(path.join(ra, 'info', coreId + '_libretro.info'), 'utf8')); if (m) name = m[1]; } catch {}
+        const f = path.join(ra, 'config', 'remaps', name, path.basename(rom).replace(/\.[^.]+$/, '') + '.rmp');
+        if (xbox) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, '# sb-layout: Silver Bullet swapped A/B and X/Y for this game\ninput_player1_btn_b = "8"\ninput_player1_btn_a = "0"\ninput_player1_btn_y = "9"\ninput_player1_btn_x = "1"\n'); }
+        else if (fs.existsSync(f) && /sb-layout|input_player1_btn_b = "8"/.test(fs.readFileSync(f, 'utf8'))) fs.unlinkSync(f);
+        log('pad layout', want, 'retroarch', name);
+      } else if (con === 'switch' && /ryujinx/i.test(path.basename(exe || ''))) {
+        const f = path.join(RYU, 'Config.json'); if (!fs.existsSync(f)) return;
+        const c = JSON.parse(fs.readFileSync(f, 'utf8').replace(/^\uFEFF/, '')); let n = 0;
+        for (const p of c.input_config || []) {
+          if (!/^Gamepad/i.test(p.backend || '') || !p.right_joycon) continue;
+          Object.assign(p.right_joycon, xbox ? { button_a: 'A', button_b: 'B', button_x: 'X', button_y: 'Y' } : { button_a: 'B', button_b: 'A', button_x: 'Y', button_y: 'X' }); n++;
+        }
+        if (n) { fs.writeFileSync(f, JSON.stringify(c, null, 2)); log('pad layout', want, 'ryujinx', n, 'pad(s)'); }
+      } else if (con === 'wiiu') {
+        const dir = path.dirname(emuExe('cemu') || '');
+        for (const f of [path.join(dir, 'portable', 'controllerProfiles', 'controller0.xml'), path.join(dir, 'controllerProfiles', 'controller0.xml')]) {
+          if (!fs.existsSync(f)) continue;
+          let x = fs.readFileSync(f, 'utf8'); const swapped = x.includes('sb-standard');
+          if (swapped === xbox) continue; // already the way you want it
+          const val = (id) => { const m = new RegExp(`<entry>\\s*<mapping>${id}</mapping>\\s*<button>(\\d+)</button>`).exec(x); return m && m[1]; };
+          const set = (id, v) => { x = x.replace(new RegExp(`(<entry>\\s*<mapping>${id}</mapping>\\s*<button>)\\d+(</button>)`), `$1${v}$2`); };
+          const [a, b, xx, y] = [val(1), val(2), val(3), val(4)];
+          if (a && b) { set(1, b); set(2, a); } if (xx && y) { set(3, y); set(4, xx); }
+          x = xbox ? x.replace(/(<\?xml[^>]*>)/, '$1\n<!-- sb-standard: A/B and X/Y swapped by Silver Bullet -->') : x.replace(/\n?<!-- sb-standard[^>]*-->/, '');
+          fs.writeFileSync(f, x); log('pad layout', want, 'cemu');
+        }
+      }
+    } catch (e) { log('pad layout failed', con, e.message); }
+  }
   ipcMain.handle('bios:status', () => ({ ps1: placeBios('ps1'), ps2: placeBios('ps2'), switchKeys: placeSwitchKeys(), switchFw: switchFirmware(), dir: BIOS, games: GAMES }));
   // Settings → "المفاتيح والبايوس": drop keys / firmware / BIOS files and they go where every emulator looks
   ipcMain.handle('bios:add', async (_e, files) => {
