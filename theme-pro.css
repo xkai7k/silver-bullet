@@ -380,3 +380,30 @@ body.art-strong.home #bg .bg-layer.on { opacity: .5; }
 /* buttons and choices keep their soft round shape in every theme (only the old-Windows, blocks and arcade themes are square on purpose) */
 body:not([data-theme="classic"]):not([data-theme="blocks"]):not([data-theme="arcade"]):not([data-theme="cyber"]) :is(.btn, .chip, .seg button, .tabs button) { border-radius: 999px; }
 body:not([data-theme="classic"]):not([data-theme="blocks"]):not([data-theme="arcade"]):not([data-theme="cyber"]) :is(.btn.icon.round, .btn.round) { border-radius: 50%; }
+
+/* ---------- the top bar: one clean set of line icons, the same height for everything, quiet until you hover ---------- */
+.ti { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; vertical-align: middle; }
+.topbar .btn.tb-big { height: 42px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-size: 15px; }
+.topbar .btn.round.tb-big { width: 42px; }
+.topbar .btn.round.tb-big .ti { width: 21px; height: 21px; }
+.topbar .btn.ghost.tb-big:not(.primary) { background: color-mix(in srgb, var(--card) 70%, transparent); }
+.topbar .btn.ghost.tb-big:not(.primary):hover { background: var(--card-hover); border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
+#rateBtn .ti { width: 18px; height: 18px; color: var(--accent); }
+#spotifyBar { height: 42px; }
+#spotifyBar .sp-btn { display: grid; place-items: center; }
+#spotifyBar .sp-btn .ti { width: 15px; height: 15px; }
+#spotifyBar .sp-play .ti { width: 16px; height: 16px; }
+#spotifyBar .sp-play .ic-pause { display: none; }
+#spotifyBar.playing .sp-play .ic-play { display: none; }
+#spotifyBar.playing .sp-play .ic-pause { display: inline; }
+.bchip, .temp-chip { height: 32px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.bchip .ti, .temp-chip .ti { width: 16px; height: 16px; opacity: .85; }
+.bchip .pico { height: 14px; }
+.temp-chip { border: 1px solid var(--border); background: color-mix(in srgb, var(--card) 70%, transparent); }
+.temp-chip .tc-l { font-style: normal; font-size: 10.5px; font-weight: 800; opacity: .65; }
+.temp-chip .tc-sep { display: inline-block; width: 1px; height: 14px; background: currentColor; opacity: .25; margin: 0 2px; }
+
+/* the strip of pages: room above, below and at the ends so a selected card's frame, glow and lift never get cut off */
+.shelf { padding: 30px 16px 46px !important; margin: -8px -16px -26px !important; scroll-padding-inline: 16px; }
+.shelf-card.focus { transform: none; }
+.shelf-card .art img { object-position: 50% 22%; } /* keep the top of the picture (faces, titles) when the card turns wide */

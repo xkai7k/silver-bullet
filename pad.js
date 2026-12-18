@@ -36,6 +36,15 @@
     ps: '<svg class="pico" viewBox="0 0 32 22"><path d="M7 2h18c3 0 4.6 1.6 5.4 4.6L32 16c.4 3.4-2.6 5.4-5 3.6L23 15H9l-4 4.6C2.6 21.4-.4 19.4 0 16L1.6 6.6C2.4 3.6 4 2 7 2z" fill="currentColor" opacity=".9"/><rect x="12" y="3.5" width="8" height="4.5" rx="1.2" fill="#0006"/><circle cx="12" cy="12" r="2.4" fill="#0008"/><circle cx="20" cy="12" r="2.4" fill="#0008"/></svg>',
   };
   PAD_ICO.ns = '<svg class="pico" viewBox="0 0 32 22"><rect x="1" y="2" width="13" height="18" rx="6" fill="#00b8e6"/><rect x="18" y="2" width="13" height="18" rx="6" fill="#ff5a4e"/><circle cx="7.5" cy="8" r="2.4" fill="#0008"/><circle cx="24.5" cy="14" r="2.4" fill="#0008"/></svg>';
+  // clean line icons in the top bar instead of emoji (emoji draw as coloured boxes on Windows)
+  const TI = (inner) => `<svg class="ti" viewBox="0 0 24 24" aria-hidden="true">${inner}</svg>`;
+  const CHIP_SVG = {
+    '🎧': TI('<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3.5" y="14" width="4" height="6" rx="1.5"/><rect x="16.5" y="14" width="4" height="6" rx="1.5"/>'),
+    '🖱': TI('<rect x="6.5" y="3.5" width="11" height="17" rx="5.5"/><path d="M12 7v3"/>'),
+    '⌨': TI('<rect x="3" y="6.5" width="18" height="11" rx="2"/><path d="M7 10h.01M10 10h.01M13 10h.01M16 10h.01M8 14h8"/>'),
+    '🔋': TI('<rect x="3" y="7.5" width="16" height="9" rx="2"/><path d="M21 11v2"/>'),
+  };
+  const chipSvg = (ic) => CHIP_SVG[ic] || ic;
   const chipIcon = (d) => {
     if (!(d.kind === 'pad' || iconFor(d.name, d.kind) === '🎮')) return iconFor(d.name, d.kind);
     if (d === padBattery || isPs(d.name)) return PAD_ICO.ps;
@@ -69,7 +78,7 @@
     if (all.length > 6) all.length = 6;
     lastAll = all.map((d) => { const ic = chipIcon(d); return { name: d.name, pct: d.pct ?? null, charging: !!d.charging, wired: !!d.wired, approx: !!d.approx, ic: ic === PAD_ICO.ps ? 'ps' : ic === PAD_ICO.ns ? 'ns' : ic === PAD_ICO.xb ? 'xb' : ic }; });
     chips.innerHTML = all.map((d) => { const aud = iconFor(d.name, d.kind) === '🎧'; return `<span class="bchip ${d.pct != null && d.pct <= 20 ? 'low' : ''}" data-name="${esc(d.name)}" data-aud="${aud ? 1 : 0}" title="${esc(d.name)}${d.charging ? ' (يشحن)' : ''}${aud ? ' — اضغط لاختيار السماعة' : ''}" style="cursor:${aud ? 'pointer' : 'default'}">
-      ${chipIcon(d)}${d.wired ? ' 🔌' : d.pct == null ? '' : d.approx ? ` ~${d.pct}%` : ` ${d.pct}%`}${d.charging ? '⚡' : ''}</span>`; }).join('');
+      ${chipSvg(chipIcon(d))}${d.wired ? TI('<path d="M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0zM12 16v5"/>') : d.pct == null ? '' : d.approx ? ` ~${d.pct}%` : ` ${d.pct}%`}${d.charging ? TI('<path d="M13 3L6 13h5l-1 8 7-10h-5z"/>') : ''}</span>`; }).join('');
   }
   // ---------- 🩺 the PC's health next to the batteries: temperatures, and a dot when something needs a look ----------
   const tchip = document.createElement('span'); tchip.className = 'temp-chip'; tchip.hidden = true; tchip.style.cursor = 'pointer';
@@ -80,9 +89,9 @@
     lastTemps = t || lastTemps; t = lastTemps;
     if (!t) { tchip.hidden = true; return; }
     const w = t.health?.warn || [];
-    const part = (ico, v, what) => (v == null ? '' : `<span title="${what}">${ico} ${Math.round(v)}°</span>`);
-    const temp = `${part('🖥', t.cpu, 'المعالج')}${t.cpu != null && t.gpu != null ? ' · ' : ''}${part('🎞', t.gpu, 'كرت الشاشة')}`;
-    tchip.innerHTML = `${w.length ? '<b class="hc-dot"></b>' : '🌡️'} ${temp || '🩺'}`;
+    const part = (lbl, v, what) => (v == null ? '' : `<span title="${what}"><i class="tc-l">${lbl}</i> ${Math.round(v)}°</span>`);
+    const temp = `${part('CPU', t.cpu, 'المعالج')}${t.cpu != null && t.gpu != null ? '<i class="tc-sep"></i>' : ''}${part('GPU', t.gpu, 'كرت الشاشة')}`;
+    tchip.innerHTML = `${w.length ? '<b class="hc-dot"></b>' : TI('<path d="M10 4a2 2 0 0 1 4 0v9.3a4 4 0 1 1-4 0z"/><path d="M12 11v5"/>')}${temp}`;
     const hot = (t.gpu ?? 0) >= 83 || (t.cpu ?? 0) >= 90 || w.some((x) => x !== 'uptime'), warm = (t.gpu ?? 0) >= 75 || (t.cpu ?? 0) >= 80 || w.length;
     tchip.classList.toggle('hot', !!hot); tchip.classList.toggle('warm', !hot && !!warm);
     tchip.title = w.length ? '🩺 ' + w.map((x) => WARN_TXT[x] || x).join(' • ') : '🩺 حالة الجهاز: كل شي تمام';
