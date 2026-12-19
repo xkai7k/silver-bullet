@@ -296,6 +296,20 @@
     own.innerHTML = /\.html?$/i.test(f) ? `<iframe src="${esc(toImageUrl(f))}" sandbox="allow-scripts" tabindex="-1" style="position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none"></iframe>` : /\.(mp4|webm|mov|mkv)$/i.test(f) ? `<video src="${esc(toImageUrl(f))}" autoplay muted loop playsinline></video>` : `<div class="own-img" style="background-image:url('${esc(toImageUrl(f))}')"></div>`;
   };
 
+  // your own background keeps going: after the app comes back (a game paused it, the window was closed to the tray and
+  // opened again, Windows woke up) a stopped or broken background video starts again by itself
+  const ownCheck = () => {
+    if (document.body.classList.contains('sb-rest') || document.hidden) return;
+    const f = data.settings?.customBg; if (!f) return;
+    if (own.dataset.src !== f || !own.firstElementChild) { own.dataset.src = ''; SB.applyLook(); return; }
+    const v = own.querySelector('video'); if (!v) return;
+    if (v.error || (v.readyState === 0 && v.networkState === 3)) { own.dataset.src = ''; SB.applyLook(); return; }
+    if (v.paused) v.play().catch(() => {});
+  };
+  ['focus', 'pageshow'].forEach((ev) => window.addEventListener(ev, () => setTimeout(ownCheck, 400)));
+  document.addEventListener('visibilitychange', () => setTimeout(ownCheck, 400));
+  setInterval(ownCheck, 8000); setTimeout(ownCheck, 3000);
+
   // ---------- Idle: after 15 minutes the menus fade and only the moving background stays ----------
   let lastInput = Date.now(), padSig = '';
   const wake = () => { lastInput = Date.now(); if (document.body.classList.contains('afk')) document.body.classList.remove('afk'); };

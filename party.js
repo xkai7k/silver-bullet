@@ -9,7 +9,10 @@
   fetch('https://api.github.com/repos/xkai7k/silver-bullet/commits?path=docs/watch.html&per_page=1').then((r) => r.json())
     .then((j) => { const sha = j?.[0]?.sha; if (/^[0-9a-f]{40}$/.test(sha || '')) GUEST_PAGE = `https://raw.githack.com/xkai7k/silver-bullet/${sha}/docs/watch.html`; }).catch(() => {});
   const SIG = 'wss://0.peerjs.com/peerjs?key=peerjs';
-  const ICE = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }];
+  const ICE = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' },
+    // a free relay for when the two networks can't reach each other directly (mobile data, strict routers): without it the
+    // picture never arrived there, only the "what's playing" messages
+    { urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443', 'turns:openrelay.metered.ca:443?transport=tcp'], username: 'openrelayproject', credential: 'openrelayproject' }];
   const $ = (s) => document.querySelector(s);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const api = window.api || {};
@@ -96,8 +99,8 @@
   function tuneSender(sender) {
     try {
       if (sender.track?.kind !== 'video') return;
-      const p = sender.getParameters(); p.degradationPreference = 'balanced';
-      p.encodings = (p.encodings && p.encodings.length ? p.encodings : [{}]).map((e) => ({ ...e, maxBitrate: 2500000, maxFramerate: 30 })); // a phone on mobile data can't take more: past this it stutters instead of getting sharper
+      const p = sender.getParameters(); p.degradationPreference = 'maintain-framerate';
+      p.encodings = (p.encodings && p.encodings.length ? p.encodings : [{}]).map((e) => ({ ...e, maxBitrate: 2200000, maxFramerate: 30, priority: 'high', networkPriority: 'high' })); // a phone on mobile data can't take more: past this it stutters instead of getting sharper
       sender.setParameters(p).catch(() => {});
     } catch {}
   }
@@ -112,7 +115,7 @@
   async function shareScreen(on) {
     if (!party) return;
     if (on && !party.stream) {
-      try { party.stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: true }); }
+      try { party.stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 30, max: 30 }, width: { max: 1280 }, height: { max: 720 } }, audio: true }); /* 720p: the PC encodes it without effort and the friend's picture keeps up instead of lagging behind */ }
       catch (e) { toastP('ما قدرت أشارك الشاشة: ' + e.message); party.sharing = false; drawPanel(); return; }
       party.stream.getVideoTracks()[0]?.addEventListener('ended', () => shareScreen(false));
       try { const v = party.stream.getVideoTracks()[0]; if (v) v.contentHint = 'motion'; } catch {} // a moving picture (video), not text: smooth beats sharp
@@ -244,9 +247,9 @@
   const chatCss = document.createElement('style'); chatCss.textContent = `
     #partyChat{inset:auto auto 0 0;margin:0;padding:0 0 28px 24px;border:0;background:transparent;width:min(440px,60vw);height:70vh;overflow:visible;pointer-events:none;color:#fff}
     #partyChat .pc-msgs{position:absolute;left:24px;bottom:28px;display:flex;flex-direction:column;gap:6px;align-items:flex-start;max-width:100%}
-    #partyChat .pc-m{background:#0d0f14cc;backdrop-filter:blur(10px);border:1px solid #ffffff1a;padding:7px 12px;border-radius:14px;font-size:15px;line-height:1.4;max-width:100%;word-break:break-word;animation:pcIn .25s ease-out;transition:opacity .6s,transform .6s;box-shadow:0 6px 20px #0006}
+    #partyChat .pc-m{background:#0d0f14e6;border:1px solid #ffffff1a;padding:7px 12px;border-radius:14px;font-size:15px;line-height:1.4;max-width:100%;word-break:break-word;animation:pcIn .25s ease-out;transition:opacity .6s,transform .6s;box-shadow:0 4px 12px #0005}
     #partyChat .pc-m b{color:var(--accent,#e8c26a)}#partyChat .pc-m.me b{color:#8fd3ff}#partyChat .pc-m.out{opacity:0;transform:translateY(-6px)}
-    #partyChat .pc-fx{position:absolute;inset:0}#partyChat .pc-r{position:absolute;left:var(--x);bottom:20px;font-size:42px;display:flex;flex-direction:column;align-items:center;animation:pcUp var(--d) ease-out forwards;filter:drop-shadow(0 4px 10px #0008)}
+    #partyChat .pc-fx{position:absolute;inset:0}#partyChat .pc-r{position:absolute;left:var(--x);bottom:20px;font-size:42px;display:flex;flex-direction:column;align-items:center;animation:pcUp var(--d) ease-out forwards;text-shadow:0 3px 8px #000a;will-change:transform,opacity}
     #partyChat .pc-r small{font-size:11px;background:#0009;padding:1px 6px;border-radius:6px;margin-top:2px;font-weight:700}
     @keyframes pcIn{from{opacity:0;transform:translateY(8px)}}@keyframes pcUp{0%{opacity:0;transform:translateY(20px) scale(.6)}15%{opacity:1;transform:translateY(0) scale(1.1)}100%{opacity:0;transform:translateY(-55vh) scale(1)}}
     #partyPanel .pp-chat{display:flex;flex-direction:column;gap:8px;margin:10px 0}#partyPanel .pp-emo{display:flex;gap:4px;flex-wrap:wrap}#partyPanel .pp-emo button{font-size:20px;width:38px;height:38px;border-radius:10px;border:0;background:#ffffff10;cursor:pointer}#partyPanel .pp-emo button:hover{background:#ffffff22;transform:scale(1.08)}

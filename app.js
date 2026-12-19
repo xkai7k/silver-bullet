@@ -636,7 +636,10 @@ function setHomeFocus(n, instant = false) {
   $('#shelfInfo').querySelectorAll('.mini[data-item]').forEach((m) => {
     const f = findItem(m.dataset.item);
     m.onclick = () => f && launchItem(f.item);
-    m.onmouseenter = () => f && (f.item.hero || f.item.image) && setBackground(toImageUrl(f.item.hero || f.item.image));
+    // the backdrop changes only once the pointer rests on a card (sweeping across the row used to swap a full-screen
+    // blurred picture for every card it crossed, and the row stuttered)
+    m.onmouseenter = () => { clearTimeout(window._bgHoverT); if (f && (f.item.hero || f.item.image)) window._bgHoverT = setTimeout(() => setBackground(toImageUrl(f.item.hero || f.item.image)), 260); };
+    m.onmouseleave = () => clearTimeout(window._bgHoverT);
   });
 }
 
@@ -1921,7 +1924,7 @@ function openWeb(item) {
     // the first page the item's own address lands on is where the site lives now (sites hop between addresses;
     // ad redirects are already stopped before they land), so its episodes still count as "your" site
     if (item._rehome) { delete item._rehome; firstPage = true; }
-    if (firstPage) { firstPage = false; const s = siteOf(e.url); if (s && homeSite && s !== homeSite) { pv.log(`web: ${homeSite} lives at ${s} now`); homeSite = s; } }
+    if (firstPage) { firstPage = false; const s = siteOf(e.url); if (s && homeSite && s !== homeSite) { pv.log(`web: ${homeSite} lives at ${s} now`); try { (data.siteMoves ||= {})[homeSite] = new URL(e.url).host; save(); } catch {} homeSite = s; } }
     if (homeSite && siteOf(e.url) !== homeSite && siteOf(item.lastUrl || item.target) !== siteOf(e.url)) { item._away = true; return; }
     item._away = false;
     if (/[?&](s|q|search)=|\/search\b/i.test(e.url) && item.lastUrl && epOf(item.lastNote, item.lastUrl)) return; // looking around (a search) doesn't lose the episode you're on
@@ -3737,6 +3740,20 @@ function remoteNet(on, key) {
 setTimeout(() => { if (inElectron) pv.remoteInfo().then((r) => remoteNet(r.on && r.net, r.key)).catch(() => {}); }, 6000);
 $('#remoteOn').onchange = async () => { const r = await pv.remoteSet($('#remoteOn').checked); drawRemote(r); pushRemote(); };
 let remoteShows = [], remoteShowsAt = 0;
+// a site that moved house (topcinema.guru → topcinema.fan): its old address now sends you to ads, so the phone gets
+// the new one. Known from when the app followed the move; a site of the same name that moved counts too.
+function siteNow(u) {
+  try {
+    const x = new URL(u), moves = data.siteMoves || {}, b = (h) => h.replace(/^www\./, '').split('.').slice(-2).join('.'), brand = (h) => b(h).split('.')[0];
+    for (let i = 0; i < 4; i++) {
+      const here = b(x.hostname);
+      const kin = (x, y) => { let i = 0; while (i < x.length && x[i] === y[i]) i++; return x === y || i >= Math.max(6, Math.min(x.length, y.length) * 0.75); };
+      const to = moves[here] || Object.values(moves).find((v) => kin(brand(v), brand(here)) && b(v) !== here && !moves[b(v)]);
+      if (!to || b(to) === here) break; x.host = to;
+    }
+    return x.href;
+  } catch { return u; }
+}
 async function pushRemote() {
   const pic = (i) => (i.noArt ? '' : (i.image || i.hero || ''));
   // the phone shows games only: no launchers, installers, emulators, tools or web links, and nothing whose file is gone
@@ -3750,7 +3767,7 @@ async function pushRemote() {
     ...allItems().filter((i) => isGameItem(i) && i.owned && !notGame(i)).slice(0, 300).map((i) => ({ id: i.id, name: i.name, img: pic(i), owned: true, sid: /^steam:\/\/(?:install|rungameid)\/(\d+)/.exec(i.target || '')?.[1] || '' })),
   ];
   const w = page('watch');
-  const watch = (w?.items || []).map((i) => ({ id: i.id, name: i.name, img: pic(i), url: isWeb(i.lastUrl || i.target) ? (i.lastUrl || i.target) : '', note: i.lastNote || '', ep: epOf(i.lastNote, i.lastUrl), time: i.lastTime || 0, fav: !!i.fav }));
+  const watch = (w?.items || []).map((i) => ({ id: i.id, name: i.name, img: pic(i), url: isWeb(i.lastUrl || i.target) ? siteNow(i.lastUrl || i.target) : '', home: isWeb(i.target) ? siteNow(i.target) : '', note: i.lastNote || '', ep: epOf(i.lastNote, i.lastUrl), time: i.lastTime || 0, fav: !!i.fav }));
   if (window.Series && Date.now() - remoteShowsAt > 10 * 60000 && !window.SB_PAUSED?.()) {
     remoteShowsAt = Date.now();
     let mine = []; try { mine = w?.folders?.length ? await Series.scanAll() : []; } catch {}

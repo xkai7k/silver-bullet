@@ -1600,7 +1600,7 @@ async function speedFix(ff, file) {
   log('clip speed fix', path.basename(file), 'picture', v.toFixed(1) + 's', 'sound', a.toFixed(1) + 's', 'x' + (1 / k).toFixed(2));
   return 'setpts=PTS*' + k.toFixed(6) + ',';
 }
-// game clips for the phone: recorders (Razer, Kairos…) save at a changing frame rate with jumps in the timing,
+// game clips for the phone: recorders (Kairos, NVIDIA…) save at a changing frame rate with jumps in the timing,
 // which the PC shrugs off but an iPhone plays as stutter and freezes. So the clip is rebuilt at a steady 60/30 fps,
 // fresh timestamps, one sound track kept in step — by the graphics card, a few seconds per clip.
 const steadyMaking = new Map();
@@ -1687,7 +1687,9 @@ ipcMain.handle('shots:scan', async (_e, games) => {
   // games: [{ id, name, appid }]
   const result = {}; const add = (id, f, src) => { (result[id] ||= []).push({ f, src }); };
   const byNorm = games.map((g) => ({ ...g, n: normName(g.name) })).filter((g) => g.n.length >= 3);
+  const SUB = /^(صور|فيديوهات|screenshots|clips|videos|pictures)$/i; // the sorter's kind folders are not game names
   const matchFolder = (folder) => {
+    if (SUB.test(String(folder || '').trim())) return null;
     const n = normName(folder);
     if (n.length < 3) return null;
     return byNorm.find((g) => g.n === n) || byNorm.find((g) => n.includes(g.n) || g.n.includes(n));
@@ -1710,10 +1712,12 @@ ipcMain.handle('shots:scan', async (_e, games) => {
   const folderRoots = [
     [videos, 'NVIDIA'], [path.join(videos, 'NVIDIA'), 'NVIDIA'], [path.join(videos, 'Medal'), 'Medal'], [path.join(videos, 'Medal', 'Clips'), 'Medal'],
     [path.join(pictures, 'Medal'), 'Medal'], [shotsRoot(), 'Preview'], [path.join(pictures, 'Screenshots'), 'Windows'],
-    [path.join(videos, 'Kairos'), 'Kairos'], [path.join(videos, 'Wand'), 'Wand'], [path.join(videos, 'SteelSeries Moments', 'Exported Clips'), 'SteelSeries'],
+    [path.join(videos, 'Kairos'), 'Kairos'], [path.join(videos, 'Wand'), 'Wand'],
+    // the capture sorter moves everything (Kairos, NVIDIA, Xbox…) into Videos/لقطات الألعاب/<Game>/صور|فيديوهات once a day;
+    // without this root, every clip it moved vanished from the app and the phone
+    [path.join(videos, 'لقطات الألعاب'), 'Kairos'], [path.join(videos, 'SteelSeries Moments', 'Exported Clips'), 'SteelSeries'],
   ];
-  // Razer Cortex keeps its clips per account: GameClips/<account>/Videos/<Game>
-  try { const rz = path.join(process.env.LOCALAPPDATA || '', 'Razer', 'Razer Cortex', 'GameClips'); for (const u of fs.readdirSync(rz)) folderRoots.push([path.join(rz, u, 'Videos'), 'Razer']); } catch {}
+  // Razer Cortex captures are not shown (you removed them); SteelSeries stays, you use it
   for (const [root, src] of folderRoots) {
     let ents = []; try { ents = fs.readdirSync(root, { withFileTypes: true }); } catch { continue; }
     for (const d of ents) {
@@ -2961,8 +2965,12 @@ ipcMain.handle('video:hash', async (_e, wcId) => {
   if (!r || !r.playing || r.g) return r;
   try { // the whole tab, made tiny
     const wc = webContents.fromId(wcId); if (!wc || wc.isDestroyed()) return r;
-    const img = await wc.capturePage(); if (img.isEmpty()) return r;
-    const bmp = img.resize({ width: 9, height: 8, quality: 'good' }).toBitmap(); // BGRA
+    // only the middle of the tab (where the video is), and shrunk the quick way: a full 1440p capture every second,
+    // shrunk carefully, held up the app for a moment each time (the episode and the mouse stuttered)
+    let img = null;
+    try { const b = await wc.executeJavaScript('[innerWidth, innerHeight]'); const [w, h] = b || [0, 0]; if (w > 100 && h > 100) img = await wc.capturePage({ x: Math.round(w * 0.2), y: Math.round(h * 0.2), width: Math.round(w * 0.6), height: Math.round(h * 0.6) }); } catch {}
+    if (!img) img = await wc.capturePage(); if (img.isEmpty()) return r;
+    const bmp = img.resize({ width: 9, height: 8, quality: 'low' }).toBitmap(); // BGRA
     const g = []; for (let i = 0; i + 3 < bmp.length && g.length < 72; i += 4) g.push(Math.round(bmp[i + 2] * 0.299 + bmp[i + 1] * 0.587 + bmp[i] * 0.114));
     if (g.length === 72) { r.g = g; r.page = true; }
   } catch {}
@@ -3018,6 +3026,136 @@ function steamRoot() {
       resolve(fs.existsSync(guess) ? guess : null);
     });
   });
+}
+
+// ---------- 📱 the phone/iPad player for your sites ----------
+// The phone can't use this app's browser (its logins, the ad blocker, the site fixes), so the PC does the browsing: it opens
+// the episode in a hidden window, finds the video servers, the next episode and the season's episodes, and hands the phone
+// just that. The phone shows the player alone (no site, no ads) and can't be thrown to another page by the player.
+const PEEK_JS = `(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const AD = /(doubleclick|googlesyndication|popads|popcash|propellerads|exoclick|exosrv|juicyads|adsterra|a-ads|hilltopads|adcash|onclickads|clickadu|trafficjunky|mgid|revcontent|taboola|outbrain|adnxs|monetag|highperformanceformat|bidgear|yllix|disqus|facebook|twitter|google|stripe|recaptcha|hcaptcha|cloudflare|gstatic|youtube-nocookie)\\./i;
+  const base = (h) => String(h || '').replace(/^www\\./, '').split('.').slice(-2).join('.');
+  const abs = (v) => { try { return new URL(v, location.href).href; } catch { return ''; } };
+  const isPlayer = (src) => { try { const u = new URL(src, location.href); return /^https?:$/.test(u.protocol) && base(u.hostname) !== base(location.hostname) && !AD.test(u.hostname); } catch { return false; } };
+  const mainFrame = () => { let best = '', area = 0; for (const f of document.querySelectorAll('iframe')) { const src = f.src || f.dataset.src || ''; if (!isPlayer(src)) continue; const r = f.getBoundingClientRect(); const a = Math.max(1, r.width * r.height); if (a > area) { area = a; best = abs(src); } } return best; };
+  const vis = (el) => { const r = el.getBoundingClientRect(); return r.width > 4 && r.height > 4; };
+  const K = window.__sbKit || {};
+  const epIn = K.epIn || (() => 0);
+  const clean = (t) => String(t || '').replace(/\\s+/g, ' ').trim();
+  const out = { ok: true, url: location.href, title: clean(document.title), servers: [], next: '', prev: '', eps: [], watch: '', ep: 0 };
+  const seen = new Set();
+  const add = (name, src) => { if (!src || seen.has(src) || !isPlayer(src)) return; seen.add(src); out.servers.push({ name: clean(name).slice(0, 30), src }); };
+  // 1) server buttons that carry the player's address
+  for (const b of [...document.querySelectorAll('[data-watch],[data-embed],[data-link],[data-url],[data-server],[data-frame],[data-src]')].filter((e) => !/^(IFRAME|IMG|SCRIPT|VIDEO|SOURCE)$/.test(e.tagName)).slice(0, 40)) {
+    for (const k of ['data-watch', 'data-embed', 'data-link', 'data-url', 'data-frame', 'data-src', 'data-server']) {
+      let v = b.getAttribute(k) || '', src = '';
+      if (/^(https?:)?\\/\\//.test(v)) src = abs(v);
+      else if (/<iframe/i.test(v)) { const m = /src=["']([^"']+)/.exec(v); if (m) src = abs(m[1]); }
+      else if (/^[A-Za-z0-9+/=]{24,}$/.test(v)) { try { const d = atob(v); if (/^https?:/.test(d)) src = d; else { const m = /src=["']([^"']+)/.exec(d); if (m) src = abs(m[1]); } } catch {} }
+      if (src && isPlayer(src)) { add(b.textContent, src); break; }
+    }
+  }
+  // 2) server buttons that load the player when pressed: press each and note what loads
+  if (!out.servers.length) {
+    const list = [...document.querySelectorAll('[class*="erver"] li, [class*="erver"] button, [class*="erver-item"], li[data-server], [class*="watch"] ul li, [class*="Watch"] ul li')].filter(vis).filter((b) => !b.querySelector('a[href^="http"]:not([href*="#"])') || /\\b(server|سيرفر)\\b/i.test(b.textContent)).slice(0, 10);
+    const first = mainFrame(); if (first) add(list[0] ? list[0].textContent : '', first);
+    for (const b of list) { const before = mainFrame(); try { b.click(); } catch {} for (let i = 0; i < 10; i++) { await sleep(350); const now = mainFrame(); if (now && now !== before) break; } add(b.textContent, mainFrame()); }
+  }
+  if (!out.servers.length) { const m = mainFrame(); if (m) add('', m); }
+  if (!out.servers.length) { const v = document.querySelector('video[src^="http"]') || document.querySelector('video source[src^="http"]'); if (v) out.servers.push({ name: '', src: v.src || v.getAttribute('src'), video: true }); }
+  // an episode page that leads to its own watch page
+  if (!out.servers.length) { const here = location.href.split('#')[0]; const a = [...document.querySelectorAll('a[href]')].find((x) => x.host === location.host && x.href.split('#')[0] !== here && (/\\/watch\\/?$/i.test(x.pathname) || /^\\s*(مشاهدة|شاهد|watch)\\b/i.test(x.textContent))); if (a) out.watch = a.href; }
+  try { out.next = (await Promise.race([window.__sbNext ? window.__sbNext() : null, sleep(5000)])) || ''; } catch {}
+  // this show's episodes on the page
+  let path = location.pathname; try { path = decodeURIComponent(path); } catch {}
+  out.ep = epIn(document.title) || epIn(path.replace(/[-_/]+/g, ' '));
+  const key = (h) => (K.showKey ? K.showKey(h) : '');
+  const all = [];
+  for (const a of document.querySelectorAll('a[href]')) {
+    if (a.host !== location.host) continue;
+    const n = epIn(a.textContent) || (K.hrefText ? epIn(K.hrefText(a)) : 0); if (!n) continue;
+    all.push({ n, u: a.href.split('#')[0], k: key(a.href) });
+  }
+  // this show: the page's own address, or the next episode's, or the show most of the episode links belong to
+  let me = key(location.href);
+  if (!all.some((e) => e.k === me)) me = out.next ? key(out.next) : '';
+  if (!all.some((e) => e.k === me)) { const c = {}; for (const e of all) c[e.k] = (c[e.k] || 0) + 1; me = Object.keys(c).sort((x, y) => c[y] - c[x])[0] || ''; }
+  for (const e of all) { if (e.k !== me || out.eps.some((x) => x.u === e.u || x.n === e.n)) continue; out.eps.push({ n: e.n, u: e.u }); if (out.eps.length >= 200) break; }
+  out.eps.sort((x, y) => x.n - y.n);
+  const pv = out.eps.find((e) => e.n === out.ep - 1); if (pv) out.prev = pv.u;
+  if (!out.next) { const nx = out.eps.find((e) => e.n === out.ep + 1); if (nx) out.next = nx.u; }
+  return out;
+})()`;
+const peekCache = new Map(); // address → { at, r }
+let peekWin = null, peekQ = Promise.resolve(), peekIdle = 0;
+async function webResolve(url, home) {
+  if (!/^https?:\/\//i.test(url || '')) return { ok: false };
+  const hit = peekCache.get(url); if (hit && Date.now() - hit.at < 20 * 60000) return hit.r;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const run = async () => {
+    if (!peekWin || peekWin.isDestroyed()) {
+      peekWin = new BrowserWindow({ show: false, width: 1280, height: 800, skipTaskbar: true, focusable: false, webPreferences: { partition: 'persist:preview', contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
+      peekWin.webContents.setAudioMuted(true);
+      peekWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+      // the page sending itself to another site on its own (a full-page ad: "Toggle VPN"…) is stopped; only the
+      // addresses this reader opens itself, and the site's own server redirects (a site moving house), go through
+      peekWin.webContents.on('will-navigate', (e, u) => { try { const b = (h) => h.replace(/^www\./, '').split('.').slice(-2).join('.'); if (!peekWin._ok?.has(b(new URL(u).hostname))) e.preventDefault(); } catch { e.preventDefault(); } });
+      // a redirect may only go to a site of the same name (topcinema.guru → topcinema.fan); an old address that was
+      // taken over and now forwards to ads is stopped there
+      peekWin.webContents.on('will-redirect', (e, u, _inPlace, isMain) => { if (!isMain) return; try { const b = (h) => h.replace(/^www\./, '').split('.').slice(-2).join('.'); const nb = b(new URL(u).hostname); if (peekWin._ok?.has(nb)) return; const kin = (x, y) => { x = x.split('.')[0]; y = y.split('.')[0]; let i = 0; while (i < x.length && x[i] === y[i]) i++; return x === y || i >= Math.max(6, Math.min(x.length, y.length) * 0.75); }; if ([...(peekWin._ok || [])].some((x) => kin(x, nb))) peekWin._ok.add(nb); else { log('phone player: stopped a redirect to', nb); e.preventDefault(); } } catch { e.preventDefault(); } });
+    }
+    peekWin._ok = new Set(); peekWin._err = '';
+    if (!peekWin._errHooked) { peekWin._errHooked = true; peekWin.webContents.on('did-fail-load', (_e, code, desc, u, isMain) => { if (isMain) peekWin._err = `${code} ${desc} ${String(u).slice(0, 80)}`; }); }
+    const wc = peekWin.webContents;
+    const bad = () => { const u = wc.getURL(); return !u || u.startsWith('chrome-error') || u === 'about:blank'; };
+    const load = async (u) => { log('phone player: opening', u.slice(0, 100)); try { peekWin._ok.add(new URL(u).hostname.replace(/^www\./, '').split('.').slice(-2).join('.')); } catch {} try { await Promise.race([wc.loadURL(u), sleep(25000)]); } catch {} return !bad(); };
+    let ok = await load(url);
+    if (!ok && /^https?:/i.test(home || '')) { // the site moved: its home address says where it lives now
+      if (await load(home)) { try { const now = new URL(wc.getURL()), want = new URL(url); if (now.host !== want.host) { want.host = now.host; ok = await load(want.href); } } catch {} }
+    }
+    if (!ok) { log('phone player: could not open', JSON.stringify({ u: wc.getURL().slice(0, 120), e: peekWin._err || '', loading: wc.isLoading(), title: wc.getTitle() })); return { ok: false, msg: 'ما فتح الموقع' }; }
+    for (let i = 0; i < 12 && /just a moment|لحظة|checking your browser/i.test(wc.getTitle()); i++) await sleep(1500); // Cloudflare's check passes by itself
+    const fix = webFix();
+    const read = async () => { if (fix) await wc.executeJavaScript(fix).catch(() => {}); await sleep(2200); return wc.executeJavaScript(PEEK_JS, true).catch((e) => ({ ok: false, msg: e.message })); };
+    let r = await read();
+    // the site moved and its episodes got new addresses (the old one is "Page Not Found"): search the site for the
+    // same show, season and episode, and take the result that matches the old address best
+    if (r?.ok && !r.servers.length && /not found|404|غير موجود|لم يتم العثور|الصفحة غير/i.test(r.title || '')) {
+      try {
+        let slug = ''; try { slug = decodeURIComponent(new URL(url).pathname); } catch { slug = new URL(url).pathname; }
+        slug = slug.replace(/[/_-]+/g, ' ').replace(/\s+\S\s*$/, '').trim();
+        const q = slug.replace(/(مشاهدة|مسلسل|فيلم|انمي|اون ?لاين|مترجمة?|كاملة?|online|watch)/gi, ' ').replace(/\s+/g, ' ').trim();
+        const origin = new URL(wc.getURL()).origin;
+        if (q && await load(origin + '/?s=' + encodeURIComponent(q))) {
+          await sleep(1500);
+          const best = await wc.executeJavaScript(`((slug) => {
+            const toks = (t) => t.toLowerCase().replace(/[أإآ]/g, 'ا').split(/[\\s/_-]+/).filter((w) => w.length > 1);
+            const want = new Set(toks(slug)), epw = (/(?:الحلقة|episode)\\s+(\\d+)/i.exec(slug) || [])[1];
+            let top = null, score = 0;
+            for (const a of document.querySelectorAll('a[href]')) {
+              if (a.host !== location.host) continue;
+              let h = ''; try { h = decodeURIComponent(a.pathname); } catch { continue; }
+              const t = toks(h + ' ' + a.textContent); if (epw && !new RegExp('(الحلقة|episode)[\\\\s-]+' + epw + '(\\\\D|$)', 'i').test(h + ' ' + a.textContent)) continue;
+              const sc = t.filter((w) => want.has(w)).length; if (sc > score) { score = sc; top = a.href; }
+            }
+            return score >= 3 ? top : '';
+          })(${JSON.stringify(slug)})`).catch(() => '');
+          log('phone player: moved episode, searched', q.slice(0, 60), '→', best ? best.slice(0, 100) : 'nothing');
+          if (best && await load(best)) { const n = await read(); if (n?.ok) r = n; }
+        }
+      } catch (e) { log('phone player: search failed', e.message); }
+    }
+    if (r?.ok && !r.servers.length && r.watch && await load(r.watch)) { const w = await read(); if (w?.ok && w.servers.length) r = { ...w, eps: w.eps.length ? w.eps : r.eps, next: w.next || r.next, prev: w.prev || r.prev, ep: w.ep || r.ep }; }
+    try { wc.loadURL('about:blank'); } catch {} // stop the hidden player
+    return r;
+  };
+  const p = peekQ.then(run, run); peekQ = p.catch(() => {});
+  let r; try { r = await p; } catch (e) { r = { ok: false, msg: e.message }; }
+  if (r?.ok && r.servers?.length) { peekCache.set(url, { at: Date.now(), r }); if (peekCache.size > 60) peekCache.delete(peekCache.keys().next().value); }
+  clearTimeout(peekIdle); peekIdle = setTimeout(() => { try { peekWin?.destroy(); } catch {} peekWin = null; }, 3 * 60000); // hand the memory back when the phone stops asking
+  log('phone player:', url.slice(0, 90), r?.ok ? `${r.servers?.length || 0} servers, next ${r.next ? 'yes' : 'no'}, ${r.eps?.length || 0} episodes` : 'failed ' + (r?.msg || ''));
+  return r || { ok: false };
 }
 
 // ---------- Backgrounds: your Wallpaper Engine wallpapers, and the picture on your Windows desktop ----------
@@ -3826,7 +3964,7 @@ app.whenReady().then(() => {
       }
     } catch (e) { log('phone page rebuild failed', e.message); }
   }, 20000);
-  try { remoteApi = require('./remote')({ ipcMain, app, net, log, wakeHelper, getWin: () => mainWin, mediaAsk, mediaKey: mediaKeyPress, setVolume: setAppVolume, torAdd: (w) => tor?.add?.(w) || { ok: false }, lanAddress, qrSvgOf, pcAction, pcInfo, steamInstall: steamRemoteInstall, steamDl: () => steamDlList, steamAct, steamUpdates: () => steamUpdates, steamUpdateNow, pcInput, mixer, deckGet: () => deckCfg(), deckSet: (d) => { deckCache = { ...deckClean(d), kairos: 1 }; fs.writeFileSync(deckFile(), JSON.stringify(deckCache)); try { mainWin?.webContents.send('deck:changed'); } catch {} return deckCache; }, screenFrame, playInfo, setPlayLimit, shareFile, sharedList, sharedDel, phoneVersion, phoneSmall, phoneClip, clipMeta, videoFrame, steamClear: () => { for (const [id, t] of steamTracked) if (t.doneAt) steamTracked.delete(id); steamDlList = steamDlList.filter((x) => x.st !== 'done'); } }); } catch (e) { log('phone remote failed', e.message); }
+  try { remoteApi = require('./remote')({ ipcMain, app, net, log, wakeHelper, webResolve, getWin: () => mainWin, mediaAsk, mediaKey: mediaKeyPress, setVolume: setAppVolume, torAdd: (w) => tor?.add?.(w) || { ok: false }, lanAddress, qrSvgOf, pcAction, pcInfo, steamInstall: steamRemoteInstall, steamDl: () => steamDlList, steamAct, steamUpdates: () => steamUpdates, steamUpdateNow, pcInput, mixer, deckGet: () => deckCfg(), deckSet: (d) => { deckCache = { ...deckClean(d), kairos: 1 }; fs.writeFileSync(deckFile(), JSON.stringify(deckCache)); try { mainWin?.webContents.send('deck:changed'); } catch {} return deckCache; }, screenFrame, playInfo, setPlayLimit, shareFile, sharedList, sharedDel, phoneVersion, phoneSmall, phoneClip, clipMeta, videoFrame, steamClear: () => { for (const [id, t] of steamTracked) if (t.doneAt) steamTracked.delete(id); steamDlList = steamDlList.filter((x) => x.st !== 'done'); } }); } catch (e) { log('phone remote failed', e.message); }
   unpackTools();
   // Block common ad / pop-up networks inside the in-app web tabs (movie sites are full of them).
   // Only requests to those networks are looked at: every other request (the video itself) goes straight through,

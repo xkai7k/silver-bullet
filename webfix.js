@@ -57,6 +57,7 @@
     return norm(t).toLowerCase().replace(/(?:s\d{1,3}\s*e\d{1,4})|(?:الموسم|موسم|season|الحلقة|حلقة|episode|\bep)[-\s_=]*[\w\u0600-\u06ff]*?(?=[-_/&?]|$)/gi, '')
       .replace(/\d+/g, '').replace(/[^a-z\u0621-\u064a]+/g, '');
   };
+  window.__sbKit = { epIn, showKey, hrefText }; // used by the phone/iPad player (main.js PEEK_JS)
   window.__sbNext = async () => {
     const here = location.href.split('#')[0];
     const links = [...document.querySelectorAll('a[href]')].filter((a) => a.host === location.host && a.href.split('#')[0] !== here);

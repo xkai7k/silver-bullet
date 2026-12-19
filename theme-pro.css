@@ -680,3 +680,7 @@ body[data-theme="plaindark"] .shelf-card .meta { text-shadow: 0 1px 6px rgba(0,0
 .scene-pirate .pr-front { animation: prSea 6s ease-in-out infinite alternate; }
 @keyframes prSea { to { transform: translateX(-25px); } }
 .scene-pirate .pr-foam { animation: eyeGlow 3s ease-in-out infinite alternate; }
+
+/* the blurred backdrop sits on its own layer: fading between pictures doesn't redraw the blur over the whole page */
+#bg .bg-layer { will-change: opacity; transform: translateZ(0); backface-visibility: hidden; }
+#bg { contain: strict; }
