@@ -539,7 +539,7 @@ function renderHome() {
     const row = el.dataset.row, key = el.dataset.key;
     const move = (d) => { const k = rowKeys(row), i = k.indexOf(key), j = i + d; if (j < 0 || j >= k.length) return; [k[i], k[j]] = [k[j], k[i]]; setOrder(row, k); };
     el.oncontextmenu = (e) => { const k = rowKeys(row), i = k.indexOf(key); showCtx(e, [
-      { label: '✕ شيلها من هنا', run: () => { ((data.homeHide ||= {})[row] ||= {})[key] = Date.now(); if (data.homeOrder?.[row]) data.homeOrder[row] = data.homeOrder[row].filter((x) => x !== key); save(); renderHome(); toast('انشالت من هنا بس، وما انحذف شي من جهازك. ترجع لما تفتحها مرة ثانية'); } },
+      { label: '✕ شيلها من هنا', run: () => { ((data.homeHide ||= {})[row] ||= {})[key] = Date.now(); if (data.homeOrder?.[row]) data.homeOrder[row] = data.homeOrder[row].filter((x) => x !== key); save(); renderHome(); } },
       '-',
       ...(i > 0 ? [{ label: '← قدّمها', run: () => move(-1) }] : []),
       ...(i < k.length - 1 ? [{ label: '→ أخّرها', run: () => move(1) }] : []),
