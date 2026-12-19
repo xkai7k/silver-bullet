@@ -559,3 +559,8 @@ dialog .actions > .btn:not(.icon) { min-width: 108px; padding-inline: 22px; }
 /* the suns sat behind the greeting at the top: moved to open sky */
 .scene-farm .farm-sun { right: 34vw; top: 9vh; }
 .scene-blocks .mc-sun { right: 34vw; top: 10vh; }
+
+/* ================= Home rows: take a card off, or drag it into your order (19 Dec) ================= */
+:is(.recent, .resume)[draggable="true"] { cursor: pointer; }
+:is(.recent, .resume).row-drag { opacity: .45; }
+:is(.recent, .resume).row-over { outline: 2px dashed var(--accent); outline-offset: 4px; }

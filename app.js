@@ -407,11 +407,15 @@ const pageArt = (p) => p.items.find((i) => i.hero || i.image);
 
 function renderHome() {
   const items = allItems();
-  const resumable = items.filter((i) => isWeb(i.target) && i.lastUrl && (i.lastUrl !== i.target || i.lastTime))
-    .sort((a, b) => (b.lastOpened || 0) - (a.lastOpened || 0)).slice(0, 8);
-  const recent = items.filter((i) => !isWeb(i.target) && i.lastOpened && findItem(i.id)?.page.type !== 'mods' && !(data.missing || []).includes(i.id)) // gone from the disk: not offered again
-    .sort((a, b) => b.lastOpened - a.lastOpened).slice(0, 3);
-  const sres = window.Series?.resumeList() || [];
+  // "آخر ما فتحت" / "كمّل من وين وقفت": you can take a card off the row (it comes back the next time you open it)
+  // and drag cards into your own order; nothing is deleted from the PC
+  const hidden = (row, key, at) => { const h = data.homeHide?.[row]?.[key]; return h && (at || 0) <= h; };
+  const arrange = (row, list, key) => { const o = data.homeOrder?.[row] || []; const pos = (x) => { const i = o.indexOf(key(x)); return i < 0 ? -1 : i; }; return list.map((x, n) => [x, n]).sort(([a, n1], [b, n2]) => { const pa = pos(a), pb = pos(b); if (pa < 0 && pb < 0) return n1 - n2; if (pa < 0) return -1; if (pb < 0) return 1; return pa - pb; }).map(([x]) => x); };
+  const resumable = arrange('resume', items.filter((i) => isWeb(i.target) && i.lastUrl && (i.lastUrl !== i.target || i.lastTime) && !hidden('resume', i.id, i.lastOpened))
+    .sort((a, b) => (b.lastOpened || 0) - (a.lastOpened || 0)).slice(0, 8), (i) => i.id);
+  const recent = arrange('recent', items.filter((i) => !isWeb(i.target) && i.lastOpened && findItem(i.id)?.page.type !== 'mods' && !(data.missing || []).includes(i.id) && !hidden('recent', i.id, i.lastOpened)) // gone from the disk: not offered again
+    .sort((a, b) => b.lastOpened - a.lastOpened).slice(0, 3), (i) => i.id);
+  const sres = arrange('resume', (window.Series?.resumeList() || []).filter((r) => !hidden('resume', 's:' + r.dir, r.p?.at)), (r) => 's:' + r.dir);
   homeFocus = Math.max(0, Math.min(data.homeFocus ?? 0, data.pages.length - 1));
 
   const artFor = (p) => {
@@ -435,7 +439,7 @@ function renderHome() {
       <div class="section-title">آخر ما فتحت</div>
       <div class="recent-row">
         ${recent.map((i) => `
-          <div class="recent" tabindex="0" data-item="${i.id}" title="${esc(i.name)}">
+          <div class="recent" tabindex="0" draggable="true" data-row="recent" data-key="${i.id}" data-item="${i.id}" title="${esc(i.name)}">
             ${coverHtml(i)}
             <div class="label">${esc(i.name)}</div>
           </div>`).join('')}
@@ -444,12 +448,12 @@ function renderHome() {
       <div class="section-title">كمّل من وين وقفت</div>
       <div class="resume-row">
         ${sres.map((r) => `
-          <div class="resume" tabindex="0" data-sres="${esc(r.dir)}">
+          <div class="resume" tabindex="0" draggable="true" data-row="resume" data-key="${esc('s:' + r.dir)}" data-sres="${esc(r.dir)}">
             <div class="thumb">🎞️</div>
             <div><b>${esc(r.dir.split(/[\\/]/).pop())}</b><small>${esc(r.file.split(/[\\/]/).pop().replace(/\.[^.]+$/, ''))} • ⏱ ${fmtClock(r.p.t)}</small></div>
           </div>`).join('')}
         ${resumable.map((i) => `
-          <div class="resume" tabindex="0" data-item="${i.id}">
+          <div class="resume" tabindex="0" draggable="true" data-row="resume" data-key="${i.id}" data-item="${i.id}">
             <div class="thumb" style="${i.image ? `background-image:url('${esc(toImageUrl(i.image))}')` : ''}">${i.image ? '' : esc(i.name[0])}</div>
             <div><b>${esc(i.name)}</b>${epOf(i.lastNote, i.lastUrl) ? `<em class="ep">📺 ${esc(epOf(i.lastNote, i.lastUrl))}</em>` : ''}<small>${esc([i.lastNote, i.lastTime ? `⏱ ${fmtClock(i.lastTime)}` : ''].filter(Boolean).join(' • ') || 'آخر مكان فتحته')}</small></div>
           </div>`).join('')}
@@ -527,6 +531,29 @@ function renderHome() {
   view.querySelectorAll('.resume[data-item], .recent').forEach((el) => {
     const f = findItem(el.dataset.item);
     el.onclick = () => { if (f) launchItem(f.item); };
+  });
+  // right-click: take it off the row, or move it; drag a card onto another to swap places
+  const rowKeys = (row) => [...view.querySelectorAll(`[data-row="${row}"]`)].map((x) => x.dataset.key);
+  const setOrder = (row, keys) => { (data.homeOrder ||= {})[row] = keys; save(); renderHome(); };
+  view.querySelectorAll('[data-row]').forEach((el) => {
+    const row = el.dataset.row, key = el.dataset.key;
+    const move = (d) => { const k = rowKeys(row), i = k.indexOf(key), j = i + d; if (j < 0 || j >= k.length) return; [k[i], k[j]] = [k[j], k[i]]; setOrder(row, k); };
+    el.oncontextmenu = (e) => { const k = rowKeys(row), i = k.indexOf(key); showCtx(e, [
+      { label: '✕ شيلها من هنا', run: () => { ((data.homeHide ||= {})[row] ||= {})[key] = Date.now(); if (data.homeOrder?.[row]) data.homeOrder[row] = data.homeOrder[row].filter((x) => x !== key); save(); renderHome(); toast('انشالت من هنا بس، وما انحذف شي من جهازك. ترجع لما تفتحها مرة ثانية'); } },
+      '-',
+      ...(i > 0 ? [{ label: '← قدّمها', run: () => move(-1) }] : []),
+      ...(i < k.length - 1 ? [{ label: '→ أخّرها', run: () => move(1) }] : []),
+      ...(data.homeOrder?.[row]?.length ? [{ label: '↺ رتّبها بالوقت مثل أول', run: () => { delete data.homeOrder[row]; save(); renderHome(); } }] : []),
+    ]); };
+    el.ondragstart = (e) => { e.dataTransfer.setData('text/sb-row', row + '|' + key); e.dataTransfer.effectAllowed = 'move'; el.classList.add('row-drag'); };
+    el.ondragend = () => { el.classList.remove('row-drag'); view.querySelectorAll('.row-over').forEach((x) => x.classList.remove('row-over')); };
+    el.ondragover = (e) => { if (![...e.dataTransfer.types].includes('text/sb-row')) return; e.preventDefault(); e.stopPropagation(); el.classList.add('row-over'); };
+    el.ondragleave = () => el.classList.remove('row-over');
+    el.ondrop = (e) => {
+      const [r, from] = (e.dataTransfer.getData('text/sb-row') || '').split('|'); el.classList.remove('row-over');
+      if (r !== row || !from || from === key) return; e.preventDefault(); e.stopPropagation();
+      const k = rowKeys(row).filter((x) => x !== from); k.splice(k.indexOf(key) + (rowKeys(row).indexOf(from) < rowKeys(row).indexOf(key) ? 1 : 0), 0, from); setOrder(row, k);
+    };
   });
   // Mouse wheel over the strip moves between pages
   let wheelLock = 0;
