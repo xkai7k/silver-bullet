@@ -3158,6 +3158,78 @@ async function webResolve(url, home) {
   return r || { ok: false };
 }
 
+// ---------- the video itself, for the phone: no ad can come with it ----------
+// A player site (Doodstream, Streamtape…) refuses to play in a locked box, and unlocked it shows ads. So the PC opens
+// the player in a hidden window of its own (as if from the episode page), presses play, and notes the address the
+// video itself comes from (an .m3u8 list or an .mp4). The phone then plays that in its own player, through the PC.
+let mediaWin = null, mediaQ = Promise.resolve(), mediaIdle = 0;
+const mediaCache = new Map();
+const MEDIA_AD = /(doubleclick|googlesyndication|googletagmanager|google-analytics|popads|popcash|propellerads|exoclick|exosrv|juicyads|adsterra|a-ads|hilltopads|adcash|onclickads|clickadu|trafficjunky|mgid|revcontent|taboola|outbrain|adnxs|monetag|highperformanceformat|bidgear|yllix|imasdk|pubmatic|rubiconproject|criteo|ads\.|adserver|vast|histats|yandex)/i;
+async function webMedia(src, ref) {
+  const hit = mediaCache.get(src); if (hit && Date.now() - hit.at < 20 * 60000) return hit.r;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const run = async () => {
+    const ses = session.fromPartition('sbmedia');
+    if (!ses._sbHooked) {
+      ses._sbHooked = true;
+      try { ses.setUserAgent(session.fromPartition('persist:preview').getUserAgent()); } catch {}
+      ses.webRequest.onBeforeRequest({ urls: ['*://*/*'] }, (d, cb) => { let h = ''; try { h = new URL(d.url).hostname; } catch {} cb({ cancel: d.resourceType !== 'mainFrame' && MEDIA_AD.test(h) }); });
+      // the request for the video carries the headers the video's server wants (Referer, cookies): they're kept
+      ses.webRequest.onBeforeSendHeaders({ urls: ['*://*/*'] }, (d, cb) => { const f = ses._sbFound; if (f && /\.(m3u8|mp4|m4v|mpd)(\?|$)|\/hls\/|master\.txt|playlist/i.test(d.url)) f.req.set(d.url, d.requestHeaders); cb({ requestHeaders: d.requestHeaders }); });
+      ses.webRequest.onHeadersReceived({ urls: ['*://*/*'] }, (d, cb) => {
+        const f = ses._sbFound;
+        if (f && d.resourceType !== 'mainFrame' && d.resourceType !== 'subFrame') {
+          const hv = (k) => { for (const [n, v] of Object.entries(d.responseHeaders || {})) if (n.toLowerCase() === k) return String(v?.[0] || ''); return ''; };
+          const ct = hv('content-type').toLowerCase(), len = Number(hv('content-length')) || 0;
+          const list = /mpegurl/.test(ct) || (/\.m3u8(\?|$)/i.test(d.url) && !/text\/html/.test(ct));
+          const file = !list && (/^video\/(mp4|webm|x-m4v)/.test(ct) || (/\.(mp4|m4v)(\?|$)/i.test(d.url) && !/text\/html/.test(ct))) && (len === 0 || len > 3e6 || d.statusCode === 206);
+          if ((list || file) && d.statusCode < 400) f.hits.push({ url: d.url, kind: list ? 'hls' : 'mp4', at: Date.now() });
+        }
+        cb({ responseHeaders: d.responseHeaders });
+      });
+    }
+    if (!mediaWin || mediaWin.isDestroyed()) {
+      mediaWin = new BrowserWindow({ show: false, width: 1280, height: 720, skipTaskbar: true, focusable: false, webPreferences: { session: ses, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required' } });
+      mediaWin.webContents.setAudioMuted(true);
+      mediaWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+      mediaWin.webContents.on('will-navigate', (e) => { if (mediaWin._lock) e.preventDefault(); }); // once play is pressed, the page sending itself somewhere is an ad
+    }
+    const wc = mediaWin.webContents;
+    const found = ses._sbFound = { hits: [], req: new Map() };
+    mediaWin._lock = false;
+    log('phone video: opening', src.slice(0, 100));
+    try { await Promise.race([wc.loadURL(src, { httpReferrer: ref || '' }), sleep(20000)]); } catch {}
+    const PLAY = `(() => { try { for (const v of document.querySelectorAll('video')) { v.muted = true; v.play().catch(() => {}); }
+      try { window.jwplayer && jwplayer().play && jwplayer().play(); } catch {}
+      const b = document.querySelector('.vjs-big-play-button,.jw-display-icon-container,.plyr__control--overlaid,[class*="play-button"],[class*="playbtn"],[aria-label="Play"],#play,.play,button[title*="Play" i]'); if (b) b.click(); } catch {} })()`;
+    await sleep(1200); mediaWin._lock = true;
+    let best = null;
+    for (let i = 0; i < 24 && !best; i++) {
+      if (i % 2 === 0) {
+        for (const fr of wc.mainFrame.framesInSubtree) fr.executeJavaScript(PLAY).catch(() => {});
+        if (i % 4 === 0) { try { wc.sendInputEvent({ type: 'mouseDown', x: 640, y: 360, button: 'left', clickCount: 1 }); wc.sendInputEvent({ type: 'mouseUp', x: 640, y: 360, button: 'left', clickCount: 1 }); } catch {} }
+      }
+      await sleep(800);
+      const hls = found.hits.find((h) => h.kind === 'hls'), mp4 = found.hits.find((h) => h.kind === 'mp4');
+      if (hls) best = hls; else if (mp4 && Date.now() - mp4.at > 1500) best = mp4; // an .m3u8 often follows a short .mp4: wait a moment for it
+    }
+    ses._sbFound = null;
+    try { wc.loadURL('about:blank'); } catch {}
+    if (!best) { log('phone video: no video found on', src.slice(0, 80)); return { ok: false }; }
+    const raw = found.req.get(best.url) || {};
+    const keep = {}; for (const [k, v] of Object.entries(raw)) if (/^(referer|origin|cookie|user-agent|accept-language)$/i.test(k)) keep[k] = v;
+    if (!Object.keys(keep).some((k) => /^referer$/i.test(k))) { try { keep.Referer = new URL(src).origin + '/'; } catch {} }
+    if (!Object.keys(keep).some((k) => /^user-agent$/i.test(k))) keep['User-Agent'] = ses.getUserAgent();
+    log('phone video:', best.kind, best.url.slice(0, 90));
+    return { ok: true, url: best.url, kind: best.kind, headers: keep };
+  };
+  const p = mediaQ.then(run, run); mediaQ = p.catch(() => {});
+  let r; try { r = await p; } catch (e) { r = { ok: false, msg: e.message }; }
+  if (r?.ok) { mediaCache.set(src, { at: Date.now(), r }); if (mediaCache.size > 40) mediaCache.delete(mediaCache.keys().next().value); }
+  clearTimeout(mediaIdle); mediaIdle = setTimeout(() => { try { mediaWin?.destroy(); } catch {} mediaWin = null; }, 3 * 60000);
+  return r || { ok: false };
+}
+
 // ---------- Backgrounds: your Wallpaper Engine wallpapers, and the picture on your Windows desktop ----------
 ipcMain.handle('bg:wallpaperEngine', async () => {
   const out = [], seen = new Set();
@@ -3964,7 +4036,7 @@ app.whenReady().then(() => {
       }
     } catch (e) { log('phone page rebuild failed', e.message); }
   }, 20000);
-  try { remoteApi = require('./remote')({ ipcMain, app, net, log, wakeHelper, webResolve, getWin: () => mainWin, mediaAsk, mediaKey: mediaKeyPress, setVolume: setAppVolume, torAdd: (w) => tor?.add?.(w) || { ok: false }, lanAddress, qrSvgOf, pcAction, pcInfo, steamInstall: steamRemoteInstall, steamDl: () => steamDlList, steamAct, steamUpdates: () => steamUpdates, steamUpdateNow, pcInput, mixer, deckGet: () => deckCfg(), deckSet: (d) => { deckCache = { ...deckClean(d), kairos: 1 }; fs.writeFileSync(deckFile(), JSON.stringify(deckCache)); try { mainWin?.webContents.send('deck:changed'); } catch {} return deckCache; }, screenFrame, playInfo, setPlayLimit, shareFile, sharedList, sharedDel, phoneVersion, phoneSmall, phoneClip, clipMeta, videoFrame, steamClear: () => { for (const [id, t] of steamTracked) if (t.doneAt) steamTracked.delete(id); steamDlList = steamDlList.filter((x) => x.st !== 'done'); } }); } catch (e) { log('phone remote failed', e.message); }
+  try { remoteApi = require('./remote')({ ipcMain, app, net, log, wakeHelper, webResolve, webMedia, getWin: () => mainWin, mediaAsk, mediaKey: mediaKeyPress, setVolume: setAppVolume, torAdd: (w) => tor?.add?.(w) || { ok: false }, lanAddress, qrSvgOf, pcAction, pcInfo, steamInstall: steamRemoteInstall, steamDl: () => steamDlList, steamAct, steamUpdates: () => steamUpdates, steamUpdateNow, pcInput, mixer, deckGet: () => deckCfg(), deckSet: (d) => { deckCache = { ...deckClean(d), kairos: 1 }; fs.writeFileSync(deckFile(), JSON.stringify(deckCache)); try { mainWin?.webContents.send('deck:changed'); } catch {} return deckCache; }, screenFrame, playInfo, setPlayLimit, shareFile, sharedList, sharedDel, phoneVersion, phoneSmall, phoneClip, clipMeta, videoFrame, steamClear: () => { for (const [id, t] of steamTracked) if (t.doneAt) steamTracked.delete(id); steamDlList = steamDlList.filter((x) => x.st !== 'done'); } }); } catch (e) { log('phone remote failed', e.message); }
   unpackTools();
   // Block common ad / pop-up networks inside the in-app web tabs (movie sites are full of them).
   // Only requests to those networks are looked at: every other request (the video itself) goes straight through,
