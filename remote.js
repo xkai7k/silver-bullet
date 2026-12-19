@@ -380,7 +380,7 @@ module.exports = function setupRemote({ ipcMain, app, net, log, wakeHelper, webR
   let pageSha = cfg.pageSha || 'main';
   const refreshSha = () => net.fetch('https://api.github.com/repos/xkai7k/silver-bullet/commits?path=docs/remote.html&per_page=1', { headers: { 'User-Agent': 'SilverBullet' } })
     .then((r) => r.json()).then((j) => { const sha = j?.[0]?.sha; if (/^[0-9a-f]{40}$/.test(sha || '') && sha !== pageSha) { pageSha = cfg.pageSha = sha; saveCfg(); log('phone remote page', sha.slice(0, 7)); } }).catch(() => {});
-  setTimeout(refreshSha, 15000); setTimeout(refreshSha, 3 * 60 * 1000); setInterval(refreshSha, 30 * 60 * 1000);
+  setTimeout(refreshSha, 15000); setTimeout(refreshSha, 3 * 60 * 1000); setInterval(refreshSha, 5 * 60 * 1000); // a new page reaches the phone within minutes of a push
   const netUrl = () => `https://raw.githack.com/xkai7k/silver-bullet/${pageSha}/docs/remote.html?k=${cfg.key}`;
   const info = () => ({ on: !!cfg.on, url: url(), fixed: `http://${host()}:${PORT}/?k=${cfg.key}`, qr: cfg.on ? qrSvgOf(url()) : '', net: !!cfg.net, ntfyOn: !!cfg.ntfyOn, ntfy: cfg.ntfy || '', pinSet: !!cfg.pinHash, ytKeySet: !!cfg.ytKey, devices: devList(), key: cfg.key, netUrl: netUrl(), netQr: cfg.on && cfg.net ? qrSvgOf(netUrl()) : '' });
 
