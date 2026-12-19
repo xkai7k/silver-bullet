@@ -68,7 +68,7 @@
       if (d > before || s.reminded === key) continue;
       s.reminded = key; save();
       const lu = lastUsed(s), idle = lu ? Math.floor((Date.now() - lu) / DAY) : null;
-      const when = d <= 0 ? 'يتجدد اليوم' : d === 1 ? 'يتجدد بكرة' : `يتجدد بعد ${d} أيام`;
+      const when = d <= 0 ? 'يتجدد اليوم' : d === 1 ? 'يتجدد بكرا' : `يتجدد بعد ${d} أيام`;
       const use = idle === null ? '' : idle >= 14 ? ` — ما استخدمته من ${idle} يوم` : '';
       const body = `${when} (${money(Number(s.price) || 0, s.cur)})${use}`;
       toast(`💳 ${s.name}: ${body}`, 9000);
@@ -97,7 +97,7 @@
     const rows = subs.map((s) => {
       const v = svcOf(s), d = daysTo(s), lu = lastUsed(s), idle = lu ? Math.floor((Date.now() - lu) / DAY) : null;
       const unused = !s.cancelled && (idle === null ? false : idle >= 21);
-      const due = s.cancelled ? `ملغي — ينتهي ${s.next}` : !s.next ? 'حط تاريخ التجديد' : d <= 0 ? 'يتجدد اليوم' : d === 1 ? 'يتجدد بكرة' : `يتجدد بعد ${d} يوم • ${s.next}`;
+      const due = s.cancelled ? `ملغي — ينتهي ${s.next}` : !s.next ? 'حط تاريخ التجديد' : d <= 0 ? 'يتجدد اليوم' : d === 1 ? 'يتجدد بكرا' : `يتجدد بعد ${d} يوم • ${s.next}`;
       return `<div class="sb-row${s.cancelled ? ' off' : ''}${unused ? ' idle' : ''}${!s.cancelled && d <= (s.remind ?? 3) ? ' soon' : ''}" data-id="${esc(s.id)}">
         <span class="sb-ico">${v?.ico || '💳'}</span>
         <div class="sb-main"><b>${esc(s.name)}</b><small>${esc(due)}</small>

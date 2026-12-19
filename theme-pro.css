@@ -407,3 +407,155 @@ body:not([data-theme="classic"]):not([data-theme="blocks"]):not([data-theme="arc
 .shelf { padding: 30px 16px 46px !important; margin: -8px -16px -26px !important; scroll-padding-inline: 16px; }
 .shelf-card.focus { transform: none; }
 .shelf-card .art img { object-position: 50% 22%; } /* keep the top of the picture (faces, titles) when the card turns wide */
+/* the row of games under the strip: tall enough for whole covers (it was cutting them off at the bottom) */
+#shelfInfo { height: auto !important; min-height: 214px; overflow: visible !important; }
+#shelfInfo .mini-row { overflow-x: auto !important; overflow-y: visible; padding: 8px 2px 10px; scrollbar-width: none; }
+#shelfInfo .mini-row::-webkit-scrollbar { display: none; }
+#shelfInfo .info-head { margin-bottom: 6px; }
+@media (min-width: 1500px) { #shelfInfo { min-height: 232px; } }
+
+/* ================= Settings: side menu + grouped cards (19 Dec) ================= */
+#settings { width: min(940px, 95vw); height: min(680px, 90vh); padding: 0; display: none; overflow: hidden; }
+#settings[open] { display: flex; flex-direction: column; }
+#settings > h2 { margin: 0; padding: 22px 28px 16px; font-size: 24px; border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent); }
+#settings .set-x { position: absolute; top: 16px; inset-inline-end: 18px; width: 40px; height: 40px; padding: 0; display: grid; place-items: center; font-size: 16px; }
+#settings .set-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 220px 1fr; }
+#settings .set-nav { flex-direction: column; flex-wrap: nowrap; gap: 4px; margin: 0; padding: 14px 12px; overflow-y: auto; border-inline-end: 1px solid color-mix(in srgb, var(--border) 70%, transparent); background: rgba(127,127,127,.06); }
+#settings .set-nav .tab { display: flex; align-items: center; gap: 10px; width: 100%; padding: 11px 14px; border: 0; border-radius: 12px; text-align: start; font-size: 15px; line-height: 1.3; opacity: .82; transition: background .15s, opacity .15s; }
+#settings .set-nav .tab i { font-style: normal; width: 22px; text-align: center; font-size: 17px; flex: none; }
+#settings .set-nav .tab:hover { background: rgba(127,127,127,.14); opacity: 1; }
+#settings .set-nav .tab.on { opacity: 1; font-weight: 700; background: var(--accent); color: var(--accent-text); box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 35%, transparent); }
+#settings .set-nav .tab:focus { outline: none; }
+#settings .set-nav .tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#settings .set-pane { overflow-y: auto; padding: 20px 26px 26px; scrollbar-width: thin; }
+#settings .set-pane > div > :last-child { margin-bottom: 0; }
+/* each group is a card with a small title */
+#settings .set-sec { padding: 14px 18px 6px; margin-bottom: 14px; border-radius: 16px; background: rgba(127,127,127,.09); border: 1px solid color-mix(in srgb, var(--border) 55%, transparent); }
+#settings .set-sec h4 { margin: 0 0 12px; font-size: 12.5px; font-weight: 700; letter-spacing: .3px; color: var(--accent); opacity: .95; }
+#settings .set-sec > label, #settings .set-sec > .set-row { margin: 0; padding: 10px 0; border-bottom: 1px solid rgba(127,127,127,.14); }
+#settings .set-sec > :is(label, .set-row):last-of-type { border-bottom: 0; }
+#settings .set-sec > .hint { margin: -4px 0 10px; font-size: 12.5px; }
+#settings .set-sec > .hint:empty { display: none; }
+#settings label { font-size: 14.5px; opacity: 1; }
+/* a setting with a list: the words on one side, the list on the other */
+#settings label:has(> select) { display: grid; grid-template-columns: 1fr minmax(180px, 250px); align-items: center; gap: 16px; }
+#settings label > select { margin-top: 0; }
+#settings label.stack input { margin-top: 8px; }
+#settings label.range { display: grid; grid-template-columns: 1fr minmax(180px, 250px); align-items: center; gap: 16px; }
+#settings label.range input { margin: 0; padding: 0; border: 0; background: none; accent-color: var(--accent); }
+#settings .set-row { gap: 10px; }
+#settings .set-row span { font-size: 14.5px; }
+/* switches instead of small checkboxes (same inputs, same ids) */
+#settings label.check { display: flex; align-items: center; gap: 14px; cursor: pointer; line-height: 1.5; }
+#settings label.check input[type=checkbox], #settings .plug input[type=checkbox] {
+  appearance: none; -webkit-appearance: none; order: 2; flex: none; margin: 0; margin-inline-start: auto;
+  width: 44px; height: 24px; padding: 0; border-radius: 999px; border: 1px solid rgba(127,127,127,.45);
+  background: rgba(127,127,127,.28); position: relative; cursor: pointer; transition: background .18s, border-color .18s;
+}
+#settings label.check input[type=checkbox]::after, #settings .plug input[type=checkbox]::after {
+  content: ''; position: absolute; top: 2px; inset-inline-start: 2px; width: 18px; height: 18px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.35); transition: inset-inline-start .18s;
+}
+#settings label.check input:checked, #settings .plug input:checked { background: var(--accent); border-color: transparent; }
+#settings label.check input:checked::after, #settings .plug input:checked::after { inset-inline-start: 22px; }
+#settings label.check input:disabled { opacity: .4; cursor: not-allowed; }
+#settings label.check input:focus-visible, #settings .plug input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* features list: two columns of tidy cards */
+#settings #pluginList { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 10px; }
+#settings .plug { margin: 0; border: 1px solid color-mix(in srgb, var(--border) 55%, transparent); background: rgba(127,127,127,.09); padding: 12px 14px; }
+#settings .plug .pt b { font-size: 14.5px; }
+#settings .plug .pt small { line-height: 1.45; margin-top: 2px; }
+#settings .keys-drop { margin-bottom: 14px; }
+#settings .adv-dev .set-row { padding-top: 0; }
+/* the device box inside advanced */
+#settings .dev-grid { margin: 4px 0 10px; }
+/* narrow window: menu on top as a scrolling row */
+@media (max-width: 760px) {
+  #settings .set-body { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  #settings .set-nav { flex-direction: row; overflow-x: auto; border-inline-end: 0; border-bottom: 1px solid var(--border); }
+  #settings .set-nav .tab { width: auto; white-space: nowrap; }
+}
+/* Windows 95 theme: keep its title bar, square everything */
+body[data-theme="classic"] #settings > h2 { margin: 3px 3px 0; padding: 4px 8px; font-size: 14px; border: 0; }
+body[data-theme="classic"] #settings .set-x { top: 5px; inset-inline-end: 6px; width: 22px; height: 20px; font-size: 11px; border-radius: 0; }
+body[data-theme="classic"] #settings :is(.set-sec, .plug, .set-nav .tab) { border-radius: 0; }
+body[data-theme="classic"] #settings :is(label.check input, .plug input) { border-radius: 0; }
+body[data-theme="classic"] #settings :is(label.check input, .plug input)::after { border-radius: 0; }
+:is(body[data-theme="blocks"], body[data-theme="arcade"]) #settings :is(.set-sec, .plug, .set-nav .tab) { border-radius: 4px; }
+
+/* ================= Menu (☰): tidy groups, names with their note under them (19 Dec) ================= */
+#drawer { width: 400px; }
+#drawerNav { padding: 4px 14px 22px; }
+.dr-quick { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 4px 0 6px; }
+#drawerNav .dr-quick .dq { width: calc(25% - 6px); min-height: 84px; padding: 12px 4px; font-size: 12.5px; line-height: 1.3; border: 1px solid color-mix(in srgb, var(--border) 50%, transparent); }
+#drawerNav .dr-quick.q3 .dq { width: calc(33.333% - 6px); }
+#drawerNav .dr-quick .dq span { font-size: 22px; }
+#drawerNav .dq:hover { background: rgba(127,127,127,.2); }
+#drawerNav .dq.on { border-color: transparent; }
+.nav-sep { margin: 18px 8px 6px; font-size: 12px; font-weight: 700; letter-spacing: .3px; color: var(--accent); opacity: .95; }
+#drawerNav .dr-item { gap: 12px; padding: 9px 10px; margin: 1px 0; border-radius: 14px; font-size: 15.5px; }
+#drawerNav .dr-item .dr-ic { flex: none; width: 38px; height: 38px; display: grid; place-items: center; font-size: 19px; border-radius: 11px; background: rgba(127,127,127,.13); }
+#drawerNav .dr-item .dr-tx { flex: 1; min-width: 0; width: auto; display: flex; flex-direction: column; gap: 1px; text-align: start; font-size: inherit; }
+#drawerNav .dr-item .dr-tx b { font-weight: 600; }
+#drawerNav .dr-item .dr-tx small { margin: 0; font-size: 12.5px; opacity: .62; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dr-end { grid-template-columns: 1fr 1fr; margin-top: 18px; padding-top: 14px; }
+#drawerNav .dr-end button { justify-content: center; gap: 8px; padding: 11px 8px; font-size: 14.5px; border: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
+#drawerNav .dr-end button span { width: auto; font-size: 16px; }
+#drawerNav .dr-end .danger:hover { background: rgba(255, 90, 90, .14); }
+body[data-theme="classic"] #drawerNav :is(.dq, .dr-item, .dr-item .dr-ic, .dr-end button) { border-radius: 0; }
+
+/* ================= Home: the line under the strip (19 Dec) ================= */
+/* empty pages: the note sits right under the page name, not across the screen */
+#shelfInfo .empty.small { display: inline-block; padding: 10px 16px; border-radius: 12px; background: rgba(127,127,127,.12); border: 1px solid color-mix(in srgb, var(--border) 60%, transparent); font-size: 14.5px; }
+/* calendar: the next appointments as small cards with their countdown */
+#shelfInfo .cal-mini-row { gap: 12px; }
+#shelfInfo .cal-mini { direction: rtl; flex: none; width: 220px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 14px 16px; text-align: start; cursor: pointer;
+  font: inherit; color: var(--text); border-radius: 16px; border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  border-inline-start: 4px solid var(--c); background: var(--card); backdrop-filter: var(--blur); box-shadow: var(--shadow); transition: transform .15s, background .2s; }
+#shelfInfo .cal-mini:hover { transform: translateY(-3px); background: var(--card-hover); }
+#shelfInfo .cal-mini b { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+#shelfInfo .cal-mini span { font-size: 13.5px; color: var(--accent); font-weight: 700; }
+#shelfInfo .cal-mini small { font-size: 12.5px; opacity: .7; }
+body[data-theme="classic"] #shelfInfo :is(.cal-mini, .empty.small) { border-radius: 0; }
+
+/* ================= Dialog buttons: short words ("تم"، "فعّلها") were squeezed into circles (19 Dec) ================= */
+dialog .btn:not(.icon):not(.set-x) { min-width: 64px; }
+dialog .actions > .btn:not(.icon) { min-width: 108px; padding-inline: 22px; }
+
+/* ================= Scenes closer to their names (19 Dec) ================= */
+/* magic school: moonlit hall windows that breathe, banners that sway a little, a second shooting star */
+.scene-wizard .wz-glass { animation: wzGlass 7s ease-in-out infinite alternate; }
+@keyframes wzGlass { to { fill: #2a3c74; } }
+.scene-wizard .wz-banner { transform-box: fill-box; transform-origin: 50% 0; animation: wzBanner 6s ease-in-out infinite alternate; }
+.scene-wizard .wz-banner:nth-of-type(2n) { animation-duration: 7.5s; animation-delay: -3s; }
+@keyframes wzBanner { from { transform: skewX(-1.2deg); } to { transform: skewX(1.2deg); } }
+.scene-wizard .wz-shoot.s2 { top: 22vh; left: 30vw; animation-delay: -4.5s; animation-duration: 13s; }
+.scene-wizard .candle { box-shadow: 0 0 22px 6px rgba(255, 200, 90, .18); }
+/* blocks: the square sun */
+.scene-blocks .mc-sun { position: absolute; top: 7vh; right: 10vw; width: 96px; height: 96px; background: #fff7c2; box-shadow: 0 0 0 14px rgba(255, 240, 150, .35), 0 0 90px rgba(255, 240, 150, .6); image-rendering: pixelated; }
+/* souls: the bonfire */
+.scene-souls .bonfire { position: absolute; left: 50%; bottom: 5.5vh; width: 120px; height: 120px; transform: translateX(-50%); pointer-events: none; }
+.scene-souls .bonfire i { position: absolute; left: 50%; bottom: 0; width: 46px; height: 90px; margin-left: -23px; border-radius: 50% 50% 35% 35% / 65% 65% 35% 35%;
+  background: radial-gradient(ellipse at 50% 85%, #fff3c4 0%, #ffb547 28%, #ff6a1a 55%, rgba(180, 40, 10, 0) 75%); filter: blur(1px); transform-origin: 50% 100%; animation: bfFlame 1.1s ease-in-out infinite alternate; mix-blend-mode: screen; }
+.scene-souls .bonfire i:nth-child(2) { width: 32px; height: 70px; margin-left: -34px; animation-duration: .8s; animation-delay: -.3s; }
+.scene-souls .bonfire i:nth-child(3) { width: 30px; height: 64px; margin-left: 4px; animation-duration: .95s; animation-delay: -.6s; }
+.scene-souls .bonfire::after { content: ''; position: absolute; left: 50%; bottom: -20px; width: 420px; height: 220px; transform: translateX(-50%); background: radial-gradient(ellipse at 50% 80%, rgba(255, 130, 40, .28), transparent 65%); animation: bfGlow 2.4s ease-in-out infinite alternate; }
+@keyframes bfFlame { from { transform: scaleY(.88) skewX(-3deg); } to { transform: scaleY(1.08) skewX(3deg); } }
+@keyframes bfGlow { to { opacity: .65; } }
+/* cyberpunk: flying cars (two tail lights) crossing between the towers, the ad screen flickers */
+.scene-cyber .car { left: -60px; width: 34px; height: 5px; border-radius: 3px; background: linear-gradient(90deg, #ff2a6d 0 30%, transparent 30% 70%, #ff2a6d 70%); box-shadow: 0 0 10px 2px rgba(255, 42, 109, .7); animation: carFly linear infinite; }
+.scene-cyber .car:nth-child(2n) { background: linear-gradient(90deg, #05d9e8 0 30%, transparent 30% 70%, #05d9e8 70%); box-shadow: 0 0 10px 2px rgba(5, 217, 232, .7); animation-direction: reverse; }
+@keyframes carFly { to { transform: translateX(calc(100vw + 120px)) translateY(-3vh); } }
+.scene-cyber .cy-ad { animation: cyAd 3s steps(2) infinite; }
+@keyframes cyAd { 50% { opacity: .5; } }
+/* Windows 95: desktop icons down the side */
+.scene-classic .w95-icons { position: absolute; left: 22px; bottom: 120px; display: grid; gap: 22px; font-family: Tahoma, 'MS Sans Serif', sans-serif; }
+.scene-classic .w95-icons span { display: grid; justify-items: center; gap: 4px; width: 84px; color: #fff; text-align: center; }
+.scene-classic .w95-icons b { font-size: 32px; filter: drop-shadow(1px 1px 0 rgba(0,0,0,.6)); }
+.scene-classic .w95-icons small { font-size: 11px; padding: 0 3px; background: rgba(0, 0, 0, 0); }
+.scene-arcade .crt-lines { position: absolute; inset: 0; background: repeating-linear-gradient(0deg, rgba(0,0,0,.22) 0 2px, transparent 2px 4px); mix-blend-mode: multiply; }
+.scene-arcade .coin { position: absolute; left: 50%; bottom: 4vh; transform: translateX(-50%); font-family: 'Press Start 2P', monospace; font-size: 14px; color: #ffe14d; text-shadow: 0 0 8px rgba(255, 225, 77, .8); animation: coinBlink 1.2s steps(1) infinite; letter-spacing: 2px; }
+@keyframes coinBlink { 50% { opacity: 0; } }
+/* the suns sat behind the greeting at the top: moved to open sky */
+.scene-farm .farm-sun { right: 34vw; top: 9vh; }
+.scene-blocks .mc-sun { right: 34vw; top: 10vh; }

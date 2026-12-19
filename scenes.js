@@ -202,6 +202,178 @@
   add('souls', () => parts('ash', 30, () => `left:${R(0, 100)}%;animation-duration:${R(10, 20)}s;animation-delay:-${R(0, 20)}s`));
   add('wood', () => `<div class="shelves"></div>`);
 
+  // ================= 19 Dec: every theme closer to what it's named after =================
+  const px = (x, y, w, h, c) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${c}"/>`;
+  const pick = (a) => a[Math.floor(rnd() * a.length)];
+
+  // --- the magic school: the great hall at night — an open starry ceiling, tall arched windows,
+  //     four house banners, long tables, and a hall full of floating candles ---
+  function hallWindow(x, y, w, h) {
+    const r = w / 2;
+    let o = `<path d="M${x} ${y + h} V${y + r} Q${x} ${y} ${x + r} ${y - r * 0.55} Q${x + w} ${y} ${x + w} ${y + r} V${y + h} Z" fill="#1c2a55" class="wz-glass"/>`;
+    o += `<path d="M${x} ${y + h} V${y + r} Q${x} ${y} ${x + r} ${y - r * 0.55} Q${x + w} ${y} ${x + w} ${y + r} V${y + h} Z" fill="none" stroke="#2b2240" stroke-width="10"/>`;
+    o += `<path d="M${x + r} ${y - r * 0.5} V${y + h} M${x} ${y + h * 0.42} H${x + w} M${x} ${y + h * 0.72} H${x + w}" stroke="#2b2240" stroke-width="5"/>`;
+    return o;
+  }
+  function banner(x, y, w, h, bg, trim) {
+    return `<g class="wz-banner"><rect x="${x - 6}" y="${y - 8}" width="${w + 12}" height="8" rx="3" fill="#6b5320"/>
+      <path d="M${x} ${y} H${x + w} V${y + h} L${x + w / 2} ${y + h - w * 0.45} L${x} ${y + h} Z" fill="${bg}"/>
+      <path d="M${x + 7} ${y} V${y + h - 12} M${x + w - 7} ${y} V${y + h - 12}" stroke="${trim}" stroke-width="4" opacity=".9"/>
+      <path d="M${x + w / 2} ${y + h * 0.22} l${w * 0.2} ${w * 0.26} l${-w * 0.2} ${w * 0.26} l${-w * 0.2} ${-w * 0.26} Z" fill="${trim}"/>
+      <circle cx="${x + w / 2}" cy="${y + h * 0.22 + w * 0.26}" r="${w * 0.07}" fill="${bg}"/></g>`;
+  }
+  SCENES.wizard = () => `<div class="moon wz-moon"></div>` +
+    parts('star', 90, () => `left:${R(0, 100)}%;top:${R(0, 48)}%;animation-duration:${R(2, 6)}s;animation-delay:-${R(0, 6)}s`) +
+    `<i class="wz-shoot"></i><i class="wz-shoot s2"></i>` + svg(`
+      <defs><linearGradient id="wzWall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#231c3a"/><stop offset="1" stop-color="#140f22"/></linearGradient>
+        <linearGradient id="wzFloor" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a1a12"/><stop offset="1" stop-color="#140c08"/></linearGradient>
+        <radialGradient id="wzGlow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffcf6b" stop-opacity=".35"/><stop offset="1" stop-color="#ffcf6b" stop-opacity="0"/></radialGradient></defs>
+      <path d="M0 420 H1600 V900 H0 Z" fill="url(#wzWall)"/>
+      ${Array.from({ length: 6 }, (_, r) => Array.from({ length: 22 }, (_, c) => `<rect x="${c * 76 + (r % 2) * 38 - 20}" y="${430 + r * 26}" width="72" height="22" fill="none" stroke="#2c2446" stroke-width="2" opacity=".55"/>`).join('')).join('')}
+      <path d="M0 420 H1600" stroke="#3a2f58" stroke-width="12"/>
+      ${[120, 470, 820, 1170].map((x) => hallWindow(x + 70, 470, 170, 300)).join('')}
+      ${[[60, '#7f0909', '#d4a017'], [400, '#1a472a', '#c0c0c0'], [1100, '#0e1a40', '#a77b3d'], [1450, '#e3b32a', '#1d1d1d']].map(([x, bg, tr]) => banner(x, 440, 96, 300, bg, tr)).join('')}
+      <rect x="0" y="770" width="1600" height="130" fill="url(#wzFloor)"/>
+      ${[0, 1, 2, 3].map((i) => { const x = 140 + i * 360; return `<path d="M${x} 900 L${x + 70} 790 L${x + 160} 790 L${x + 150} 900 Z" fill="#3a2414"/><path d="M${x + 70} 790 L${x + 160} 790" stroke="#5a3a20" stroke-width="4"/>` +
+        Array.from({ length: 4 }, (_, k) => `<rect x="${x + 82 + k * 18}" y="${812 + k * 22}" width="5" height="10" fill="#f4ecd6"/><circle cx="${x + 84.5 + k * 18}" cy="${806 + k * 22}" r="16" fill="url(#wzGlow)"/>`).join(''); }).join('')}`) +
+    parts('candle', 30, () => `left:${R(2, 98)}%;top:${R(6, 52)}%;animation-duration:${R(5, 11)}s;animation-delay:-${R(0, 10)}s;transform:scale(${R(0.6, 1.1).toFixed(2)})`);
+
+  // --- the farm: a pixel-art farm in the morning — farmhouse, tilled rows with crops, fence, trees ---
+  function pixTree(x, base, u) {
+    let o = px(x + u * 2, base - u * 6, u * 2, u * 6, '#6b4226') + px(x + u * 2.5, base - u * 6, u * 0.5, u * 6, '#7f5230');
+    const rows = [[1, 5], [0, 7], [0, 7], [0, 7], [1, 5], [2, 3]];
+    rows.forEach(([a, n], r) => { for (let i = 0; i < n; i++) o += px(x + (a + i - 0.5) * u, base - u * (12 - r), u, u, rnd() < 0.25 ? '#2f7a2a' : rnd() < 0.3 ? '#57a83a' : '#3f8f30'); });
+    return o;
+  }
+  function farmhouse(x, base, u) {
+    let o = '';
+    o += px(x, base - u * 12, u * 22, u * 12, '#c7884a');
+    for (let r = 0; r < 12; r += 2) o += px(x, base - u * 12 + r * u, u * 22, u * 0.35, '#a96d38');
+    o += px(x + u * 16, base - u * 22, u * 2.5, u * 5, '#7a3b2a') + px(x + u * 15.6, base - u * 22.6, u * 3.3, u * 0.8, '#5c2c20');
+    o += px(x + u * 9, base - u * 7, u * 4, u * 7, '#6b3d22') + px(x + u * 12, base - u * 4, u * 0.6, u * 0.6, '#e8c15a');
+    for (const wx of [x + u * 2.5, x + u * 15.5]) o += px(wx, base - u * 9, u * 4, u * 4, '#5a3418') + px(wx + u * 0.5, base - u * 8.5, u * 3, u * 3, '#ffe08a') + px(wx + u * 1.75, base - u * 8.5, u * 0.5, u * 3, '#5a3418') + px(wx + u * 0.5, base - u * 7.25, u * 3, u * 0.5, '#5a3418');
+    return o;
+  }
+  function roof(x, base, u) { // stepped red roof
+    let o = '';
+    for (let i = 0; i < 8; i++) o += px(x - u * 2 + i * u * 1.5, base - u * 12 - (i + 1) * u, u * 25 - i * u * 3, u, i % 2 ? '#c24f37' : '#b5432f');
+    return o;
+  }
+  SCENES.farm = () => `<div class="sun farm-sun"></div>` + parts('cloud pixel', 5, () => `top:${R(4, 26)}%;animation-duration:${R(60, 110)}s;animation-delay:-${R(0, 100)}s`) +
+    parts('leaf', 8, () => `left:${R(0, 100)}%;animation-duration:${R(9, 16)}s;animation-delay:-${R(0, 16)}s`) + svg((() => {
+      const u = 10; let o = '';
+      // far hills in steps
+      let h = 0; for (let x = 0; x < 1600; x += 40) { h = Math.max(4, Math.min(14, h + Math.round(R(-2, 2)))); o += px(x, 600 - h * u, 40, h * u + 300, '#8fcf6a'); }
+      for (let x = 0; x < 1600; x += 40) { const hh = 4 + Math.round(R(0, 3)); o += px(x, 650 - hh * u, 40, hh * u + 300, '#74b84a'); }
+      for (const tx of [60, 230, 470, 1490]) o += pixTree(tx, 660, u);
+      // the farmhouse on the right
+      o += farmhouse(1150, 680, u) + roof(1150, 680, u);
+      // ground
+      o += px(0, 660, 1600, 240, '#5fae3a');
+      for (let i = 0; i < 140; i++) o += px(Math.round(R(0, 160)) * u, Math.round(R(67, 89)) * u, u, u, rnd() < 0.5 ? '#4f9a30' : '#7cc451');
+      // tilled field with crops
+      for (let r = 0; r < 5; r++) {
+        const y = 700 + r * 36;
+        o += px(240, y, 760, 24, '#6b4226') + px(240, y, 760, 5, '#8a5a34');
+        for (let c = 0; c < 19; c++) {
+          const x = 256 + c * 40, k = (r * 7 + c * 3) % 6;
+          if (k === 5) continue;
+          o += px(x + 8, y - 10, 4, 12, '#3f8f30') + px(x + 2, y - 14, 8, 5, '#57a83a') + px(x + 12, y - 16, 8, 5, '#57a83a');
+          if (k === 1) o += px(x + 4, y - 4, 12, 8, '#f2f0e6') + px(x + 6, y - 6, 8, 4, '#ffffff'); // cauliflower
+          if (k === 2) o += px(x + 6, y - 2, 8, 8, '#f0b23a'); // pumpkin-ish
+          if (k === 3) o += px(x + 6, y - 4, 7, 7, '#d8465a'); // berries
+        }
+      }
+      // fence
+      for (let x = 0; x < 1600; x += 48) o += px(x, 640, 10, 50, '#9c6a3a') + px(x, 640, 10, 4, '#b98450');
+      o += px(0, 652, 1600, 7, '#9c6a3a') + px(0, 674, 1600, 7, '#9c6a3a');
+      // a dirt path to the house
+      o += px(1240, 680, 40, 220, '#c9a26b') + px(1240, 680, 6, 220, '#b48d58');
+      return o;
+    })(), 'shape-rendering="crispEdges"');
+
+  // --- blocks: textured grass/dirt/stone with ore, blocky trees, a square sun ---
+  function blockFace(x, y, b, base, shades) {
+    const q = b / 4; let o = px(x, y, b, b, base);
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) if (rnd() < 0.45) o += px(x + i * q, y + j * q, q, q, pick(shades));
+    return o;
+  }
+  SCENES.blocks = () => `<div class="mc-sun"></div>` + parts('cloud block', 5, () => `top:${R(4, 22)}%;animation-duration:${R(80, 140)}s;animation-delay:-${R(0, 120)}s`) + svg((() => {
+    const b = 52, base = 780; let o = '', h = 4;
+    for (let x = 0; x < 1600; x += b) {
+      h = Math.max(2, Math.min(9, h + Math.round(R(-1.4, 1.4))));
+      const top = base - h * b, q = b / 4;
+      // grass block: green top with drips over the dirt
+      o += blockFace(x, top, b, '#866043', ['#79553a', '#96704f', '#6c4b32']);
+      o += px(x, top, b, q, '#5d9b32');
+      for (let i = 0; i < 4; i++) { o += px(x + i * q, top, q, q, pick(['#5d9b32', '#6aab3a', '#548d2d'])); if (rnd() < 0.55) o += px(x + i * q, top + q, q, q * (rnd() < 0.4 ? 2 : 1), '#5d9b32'); }
+      for (let y = top + b, d = 1; y < 900; y += b, d++) {
+        if (d < 3) o += blockFace(x, y, b, '#866043', ['#79553a', '#96704f', '#6c4b32']);
+        else {
+          o += blockFace(x, y, b, '#7f7f7f', ['#747474', '#8e8e8e', '#6a6a6a']);
+          const ore = rnd(); const oc = ore < 0.08 ? '#1d1d1d' : ore < 0.12 ? '#d8af93' : ore < 0.135 ? '#5decf5' : null;
+          if (oc) for (let k = 0; k < 4; k++) o += px(x + Math.floor(R(0, 3.99)) * q, y + Math.floor(R(0, 3.99)) * q, q, q, oc);
+        }
+      }
+      if (rnd() < 0.14 && h > 2) { // oak tree
+        for (let k = 1; k <= 4; k++) o += blockFace(x, top - k * b, b, '#6b5130', ['#5c4428', '#7a5d38']);
+        for (let lx = -2; lx <= 2; lx++) for (let ly = 5; ly <= 7; ly++) { if ((Math.abs(lx) === 2 && ly === 7) || rnd() < 0.08) continue; o += blockFace(x + lx * b, top - ly * b, b, '#3f7d22', ['#356b1c', '#4a8f2a', '#2e5f18']); }
+        o += blockFace(x, top - 8 * b, b, '#3f7d22', ['#356b1c', '#4a8f2a']);
+      }
+      if (rnd() < 0.18) o += px(x + q * 1.5, top - q, q, q, rnd() < 0.5 ? '#e8d22a' : '#d8322a') + px(x + q * 1.75, top - q * 0.2, q * 0.5, q * 0.2, '#3f7d22'); // a flower
+    }
+    return o;
+  })(), 'shape-rendering="crispEdges"');
+
+  // --- souls: add a bonfire (a sword in the ashes) in the foreground ---
+  add('souls', () => svg(`
+      <ellipse cx="800" cy="852" rx="120" ry="20" fill="#1a1410"/>
+      <g fill="#2a221b">${Array.from({ length: 14 }, (_, i) => `<ellipse cx="${700 + i * 15}" cy="${846 - Math.sin(i / 13 * Math.PI) * 18}" rx="18" ry="9"/>`).join('')}</g>
+      <path d="M770 850 Q790 790 800 790 Q812 792 830 850" fill="none" stroke="#3a2c20" stroke-width="7"/>
+      <g transform="rotate(8 800 760)"><rect x="796" y="650" width="8" height="190" fill="#8b8f96"/><rect x="782" y="700" width="36" height="7" fill="#5a4a3a"/><rect x="797" y="655" width="3" height="185" fill="#c9ced6" opacity=".6"/></g>`) +
+    `<div class="bonfire"><i></i><i></i><i></i></div>`);
+
+  // --- jazz: a club stage — red velvet curtains, wooden stage, a piano and a vintage microphone ---
+  SCENES.jazz = () => `<div class="spot s1"></div><div class="spot s2"></div>` + svg(`
+      <defs><linearGradient id="jzCur" x1="0" y1="0" x2="1" y2="0">${Array.from({ length: 9 }, (_, i) => `<stop offset="${i / 8}" stop-color="${i % 2 ? '#5a0c16' : '#8e1a28'}"/>`).join('')}</linearGradient>
+        <linearGradient id="jzStage" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a2a16"/><stop offset="1" stop-color="#1e0f07"/></linearGradient></defs>
+      ${skyline(720, 'rgba(25,8,14,.9)', 60, 240, 0.12, '#ffcf6b')}
+      <rect x="0" y="720" width="1600" height="180" fill="url(#jzStage)"/>
+      ${Array.from({ length: 16 }, (_, i) => `<path d="M${i * 100} 720 L${i * 100 - 60} 900" stroke="#2a160a" stroke-width="2"/>`).join('')}
+      <rect x="0" y="716" width="1600" height="6" fill="#d4af37" opacity=".55"/>
+      <path d="M0 0 H260 Q230 300 250 560 Q200 600 0 640 Z" fill="url(#jzCur)"/>
+      <path d="M1600 0 H1340 Q1370 300 1350 560 Q1400 600 1600 640 Z" fill="url(#jzCur)"/>
+      <path d="M0 0 H1600 V70 Q1200 110 800 80 Q400 110 0 70 Z" fill="#7a1422"/><path d="M0 70 Q400 110 800 80 Q1200 110 1600 70" fill="none" stroke="#d4af37" stroke-width="5"/>
+      ${Array.from({ length: 20 }, (_, i) => `<circle cx="${40 + i * 80}" cy="${86 + (i % 2) * 8}" r="6" fill="#d4af37"/>`).join('')}
+      <g fill="#120709"><path d="M330 720 V600 Q330 560 380 560 H560 Q600 560 600 600 V720 Z"/><rect x="340" y="700" width="16" height="70"/><rect x="574" y="700" width="16" height="70"/>
+        <rect x="380" y="620" width="200" height="10" fill="#e9e2d0" opacity=".7"/>${Array.from({ length: 14 }, (_, i) => `<rect x="${384 + i * 14}" y="620" width="6" height="6" fill="#120709"/>`).join('')}</g>
+      <g stroke="#1a0b0e" fill="#1a0b0e"><rect x="1096" y="560" width="6" height="160"/><path d="M1070 720 L1128 720" stroke-width="6"/><rect x="1086" y="520" width="26" height="40" rx="12"/>
+        ${[0, 1, 2, 3].map((i) => `<rect x="1088" y="${526 + i * 8}" width="22" height="3" fill="#5a4a2a"/>`).join('')}</g>
+      <g fill="#140709"><ellipse cx="1260" cy="660" rx="44" ry="60"/><ellipse cx="1260" cy="590" rx="32" ry="36"/><rect x="1256" y="440" width="8" height="250"/><rect x="1252" y="430" width="16" height="22" rx="4"/></g>`) +
+    parts('note', 14, () => `left:${R(4, 96)}%;animation-duration:${R(12, 22)}s;animation-delay:-${R(0, 22)}s;font-size:${R(18, 34)}px`).replace(/<\/i>/g, () => (rnd() < 0.5 ? '♪' : '♫') + '</i>');
+
+  // --- cyberpunk: neon shop signs, a giant ad screen, flying cars between the towers ---
+  add('cyber', () => svg(`
+      ${[[90, 260, '#ff2a6d', 'ラーメン'], [1460, 220, '#05d9e8', 'ホテル'], [300, 330, '#fcee0a', '24H'], [1240, 300, '#ff2a6d', 'BAR']].map(([x, y, c, t]) => `<g class="flicker"><rect x="${x}" y="${y}" width="${t.length > 3 ? 54 : 64}" height="${t.length > 3 ? 220 : 56}" rx="6" fill="rgba(5,5,12,.85)" stroke="${c}" stroke-width="3"/>
+        <text x="${x + (t.length > 3 ? 27 : 32)}" y="${y + (t.length > 3 ? 46 : 38)}" fill="${c}" font-family="monospace" font-size="${t.length > 3 ? 34 : 26}" text-anchor="middle" ${t.length > 3 ? 'writing-mode="tb"' : ''} style="filter:drop-shadow(0 0 6px ${c})">${t}</text></g>`).join('')}
+      <rect x="560" y="170" width="300" height="150" fill="rgba(0,240,255,.08)" stroke="#00f0ff" stroke-width="2"/><rect x="570" y="180" width="280" height="130" fill="url(#cf)" class="cy-ad"/>
+      <text x="710" y="262" fill="#fcee0a" font-family="monospace" font-size="44" text-anchor="middle" class="flicker f2">NEO//2077</text>`) +
+    parts('car', 5, () => `top:${R(20, 45)}%;animation-duration:${R(9, 18)}s;animation-delay:-${R(0, 18)}s`));
+  // --- Windows 95: the teal desktop with a few icons, instead of only stars ---
+  add('classic', () => `<div class="w95-icons">${[['🖥️', 'My Computer'], ['🗑️', 'Recycle Bin'], ['📁', 'My Documents'], ['🌐', 'Internet']].map(([i, t]) => `<span><b>${i}</b><small>${t}</small></span>`).join('')}</div>`);
+
+  // --- pirates: a black flag with a skull on the main mast, a palm island; arcade: CRT lines and a blinking coin prompt ---
+  add('pirate', () => svg(`
+      <path d="M1340 598 Q1420 560 1500 598 Z" fill="#e8d39a"/>
+      <g fill="#2c5a2a"><rect x="1416" y="500" width="8" height="98" transform="rotate(6 1420 598)" fill="#6b4a2b"/>
+        <path d="M1430 500 q-40 -10 -70 14 q34 -8 70 -6 Z"/><path d="M1430 500 q40 -14 76 8 q-36 -4 -76 0 Z"/><path d="M1430 500 q-14 -32 -44 -40 q26 22 36 42 Z"/><path d="M1430 500 q20 -30 52 -30 q-30 14 -44 34 Z"/></g>
+      <g class="sway"><g transform="translate(820 700) scale(.6)">
+        <path d="M0 -300 H96 Q86 -276 96 -252 H0 Z" fill="#111"/>
+        <circle cx="48" cy="-280" r="13" fill="#f4f1e8"/><rect x="40" y="-272" width="16" height="9" rx="2" fill="#f4f1e8"/>
+        <circle cx="43" cy="-282" r="3.5" fill="#111"/><circle cx="53" cy="-282" r="3.5" fill="#111"/>
+        <path d="M28 -262 L68 -246 M68 -262 L28 -246" stroke="#f4f1e8" stroke-width="5" stroke-linecap="round"/></g></g>`));
+  add('arcade', () => `<div class="crt-lines"></div><div class="coin">INSERT COIN</div>`);
+
   let current = '';
   window.applyScene = function applyScene(themeId) {
     if (themeId === current) return;

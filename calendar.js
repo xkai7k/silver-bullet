@@ -257,7 +257,7 @@
       e.notified ||= {};
       const marks = [];
       if (e.remind === 'week' || e.remind === 'both') marks.push(['w', 7, 'باقي أسبوع']);
-      if (e.remind === 'day' || e.remind === 'both') marks.push(['d', 1, 'بكرة']);
+      if (e.remind === 'day' || e.remind === 'both') marks.push(['d', 1, 'بكرا']);
       marks.push(['0', 0, 'اليوم']);
       for (const [k, days, label] of marks) {
         const when = new Date(at.getFullYear(), at.getMonth(), at.getDate() - days, days ? 9 : 0, 0).getTime();
@@ -280,7 +280,7 @@
     if (!up) return '';
     const days = Math.ceil((new Date(up.at.getFullYear(), up.at.getMonth(), up.at.getDate()) - new Date(new Date().setHours(0, 0, 0, 0))) / 86400000);
     if (window.I18n?.en?.()) return `📅 ${up.e.title}: ${days <= 0 ? 'today' : days === 1 ? 'tomorrow' : `in ${days} days`}`;
-    return `📅 ${up.e.title} ${days <= 0 ? 'اليوم' : days === 1 ? 'بكرة' : `بعد ${days} يوم`}`;
+    return `📅 ${up.e.title} ${days <= 0 ? 'اليوم' : days === 1 ? 'بكرا' : `بعد ${days} يوم`}`;
   };
   window.Calendar = { render: draw, add: (day) => openEvent(null, day),
     // the next few events with their time left (for the little countdown under the calendar card on the home screen)

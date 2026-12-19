@@ -181,13 +181,42 @@
 
   <dialog id="settings">
     <h2>الإعدادات</h2>
-    <div class="tabs"><button type="button" class="tab on" data-tab="general">عام</button><button type="button" class="tab" data-tab="look">الشكل والخلفية</button><button type="button" class="tab" data-tab="keys">المفاتيح والبايوس</button><button type="button" class="tab" data-tab="plugins">تشغيل وإطفاء المزايا</button><button type="button" class="tab" data-tab="phone">الجوال</button><button type="button" class="tab" data-tab="moods">المزاج</button><button type="button" class="tab" data-tab="controls">التحكم</button><button type="button" class="tab" data-tab="advanced">متقدم</button></div>
+    <button type="button" class="btn ghost icon round set-x" id="settingsClose" title="إغلاق (Esc)">✕</button>
+    <div class="set-body">
+    <nav class="tabs set-nav">
+      <button type="button" class="tab on" data-tab="general"><i>⚙️</i><span>عام</span></button>
+      <button type="button" class="tab" data-tab="look"><i>🎨</i><span>الشكل والخلفية</span></button>
+      <button type="button" class="tab" data-tab="controls"><i>🎮</i><span>التحكم</span></button>
+      <button type="button" class="tab" data-tab="moods"><i>✨</i><span>المزاج</span></button>
+      <button type="button" class="tab" data-tab="phone"><i>📱</i><span>الجوال</span></button>
+      <button type="button" class="tab" data-tab="keys"><i>🔑</i><span>المفاتيح والبايوس</span></button>
+      <button type="button" class="tab" data-tab="plugins"><i>🔌</i><span>تشغيل وإطفاء المزايا</span></button>
+      <button type="button" class="tab" data-tab="advanced"><i>🛠️</i><span>متقدم</span></button>
+    </nav>
+    <div class="set-pane">
+    <div id="setGeneral">
+      <div class="set-sec"><h4>عنك</h4>
+        <label>اسمك (يناديك فيه البرنامج)<input id="setName" maxlength="24" placeholder="اسمك"></label>
+        <label>اللغة / Language<select id="setLang" class="no-tr"><option value="ar">العربية</option><option value="en">English</option></select></label>
+      </div>
+      <div class="set-sec"><h4>التشغيل</h4>
+        <label class="check"><input type="checkbox" id="setAutostart"> شغّل Silver Bullet تلقائياً مع ويندوز</label>
+        <label class="check"><input type="checkbox" id="setAfk"> إذا ما لمست شي ١٥ دقيقة، تختفي القوائم ويبقى المنظر المتحرك (يرجع أول ما تحرك الماوس أو اليد)</label>
+      </div>
+      <div class="set-sec"><h4>اللعب</h4>
+        <label>⏱ حد اللعب اليومي (يجيك تنبيه هنا وعلى الجوال لما توصله)<select id="setPlayLimit"><option value="0">بدون حد</option><option value="60">ساعة</option><option value="120">ساعتين</option><option value="180">٣ ساعات</option><option value="240">٤ ساعات</option><option value="300">٥ ساعات</option><option value="360">٦ ساعات</option></select></label>
+      </div>
+    </div>
     <div id="setLook" hidden>
-      <div class="set-row"><span>صورتك (تطلع فوق يمين)</span><button type="button" class="btn ghost sm" id="setAvatarPick">اختر صورة…</button><button type="button" class="btn ghost sm" id="setAvatarClear">بدون</button></div>
-            <div class="set-row"><span>خلفية من عندك (صورة أو فيديو)</span><button type="button" class="btn ghost sm" id="setBgPick">اختر…</button><button type="button" class="btn ghost sm" id="setBgClear">بدون</button></div>
-      <label>إضاءة البرنامج <input type="range" id="setBright" min="40" max="130" step="5"></label>
-      <label class="check"><input type="checkbox" id="setArtStrong"> صورة اللعبة تغطي الخلفية بالكامل (بدل ما تكون خفيفة فوق تصميم الثيم)</label>
-      <label class="check"><input type="checkbox" id="setEmoji"> 😀 إيموجي ملوّن بشكل الجوال (بدل إيموجي ويندوز)</label>
+      <div class="set-sec"><h4>صورتك والخلفية</h4>
+        <div class="set-row"><span>صورتك (تطلع فوق يمين)</span><button type="button" class="btn ghost sm" id="setAvatarPick">اختر صورة…</button><button type="button" class="btn ghost sm" id="setAvatarClear">بدون</button></div>
+        <div class="set-row"><span>خلفية من عندك (صورة أو فيديو)</span><button type="button" class="btn ghost sm" id="setBgPick">اختر…</button><button type="button" class="btn ghost sm" id="setBgClear">بدون</button></div>
+        <label class="range">إضاءة البرنامج <input type="range" id="setBright" min="40" max="130" step="5"></label>
+      </div>
+      <div class="set-sec"><h4>العرض</h4>
+        <label class="check"><input type="checkbox" id="setArtStrong"> صورة اللعبة تغطي الخلفية بالكامل (بدل ما تكون خفيفة فوق تصميم الثيم)</label>
+        <label class="check"><input type="checkbox" id="setEmoji"> 😀 إيموجي ملوّن بشكل الجوال (بدل إيموجي ويندوز)</label>
+      </div>
       <p class="hint">صورة أي لعبة أو صفحة تقدر تغيّرها: كليك يمين عليها ← "غيّر الصورة".</p>
     </div>
     <div id="setKeys" hidden>
@@ -197,15 +226,21 @@
       <p class="hint">أحطها في مكانها لكل محاكي (Ryujinx، Lichii، PCSX2، DuckStation…) لحالي. ما تنرفع للنت أبد.</p>
     </div>
     <div id="setPhone" hidden>
-      <label class="check"><input type="checkbox" id="remoteOn"> 📱 تحكّم بالبرنامج من جوالك (نفس الواي فاي)</label>
-      <div id="remoteBox"></div>
-      <label class="check"><input type="checkbox" id="remoteNetOn"> 🌍 ومن أي مكان (حتى لو جوالك على بيانات الجوال أو شبكة ثانية)</label>
-      <div id="remoteNetBox"></div>
-      <label class="check"><input type="checkbox" id="remoteNtfy"> 🔔 نبّهني على الجوال لما يخلص تحميل (عن طريق تطبيق ntfy المجاني)</label>
-      <div id="remoteNtfyBox"></div>
-      <label>🔒 رمز التحكم من الجوال (٤ إلى ٨ أرقام): يطلبه الجوال قبل شاشة الجهاز والماوس والإطفاء<div class="row"><input id="remotePin" type="password" inputmode="numeric" maxlength="8" placeholder="مثلاً 4821" dir="ltr"><button type="button" class="btn" id="remotePinGo">احفظ الرمز</button></div><small class="hint" id="remotePinState"></small></label>
-      <div id="remoteDevs"></div>
-      <div class="set-row"><span>🎛️ ستريم ديك وميكسر في الجوال والآيباد</span><button type="button" class="btn ghost sm" id="deckOpen">🎛️ خصّص أزرار الستريم ديك</button></div>
+      <div class="set-sec"><h4>الاتصال</h4>
+        <label class="check"><input type="checkbox" id="remoteOn"> 📱 تحكّم بالبرنامج من جوالك (نفس الواي فاي)</label>
+        <div id="remoteBox"></div>
+        <label class="check"><input type="checkbox" id="remoteNetOn"> 🌍 ومن أي مكان (حتى لو جوالك على بيانات الجوال أو شبكة ثانية)</label>
+        <div id="remoteNetBox"></div>
+        <label class="check"><input type="checkbox" id="remoteNtfy"> 🔔 نبّهني على الجوال لما يخلص تحميل (عن طريق تطبيق ntfy المجاني)</label>
+        <div id="remoteNtfyBox"></div>
+      </div>
+      <div class="set-sec"><h4>الأمان</h4>
+        <label>🔒 رمز التحكم من الجوال (٤ إلى ٨ أرقام): يطلبه الجوال قبل شاشة الجهاز والماوس والإطفاء<div class="row"><input id="remotePin" type="password" inputmode="numeric" maxlength="8" placeholder="مثلاً 4821" dir="ltr"><button type="button" class="btn" id="remotePinGo">احفظ الرمز</button></div><small class="hint" id="remotePinState"></small></label>
+        <div id="remoteDevs"></div>
+      </div>
+      <div class="set-sec"><h4>ستريم ديك</h4>
+        <div class="set-row"><span>🎛️ ستريم ديك وميكسر في الجوال والآيباد</span><button type="button" class="btn ghost sm" id="deckOpen">🎛️ خصّص أزرار الستريم ديك</button></div>
+      </div>
       <p class="hint">من الجوال: تشغّل أي لعبة أو موقع، وتشوف لقطاتك، وتبدأ تحميل. يشتغل بس على شبكة بيتك، وبالرابط السري اللي في الباركود. أول مرة ممكن ويندوز يسألك عن الجدار الناري: اختر <b>السماح</b>.</p>
     </div>
     <div id="setPlugins" hidden>
@@ -213,32 +248,34 @@
       <div id="pluginList"></div>
     </div>
     <div id="setAdvanced" hidden>
-      <label class="check"><input type="checkbox" id="advLite"> وضع خفيف: حركات أقل (للأجهزة الضعيفة أو اللابتوب على البطارية)</label>
-      <label class="check"><input type="checkbox" id="advReduceFx"> بدون تمويه خلف القوائم (أسرع)</label>
-      <label>🎵 مفتاح يوتيوب (اختياري — عشان البحث واستيراد القوائم في مشغّل الجوال) <input id="advYtKey" type="text" dir="ltr" placeholder="YouTube Data API key" style="width:100%;box-sizing:border-box"></label>
-      <div class="hint" id="advYtHint" style="margin:-4px 0 8px"></div>
-      <label>🎮 Discord App ID (اختياري — يبيّن لأصدقائك وش تلعب الحين) <input id="advDiscordId" type="text" dir="ltr" inputmode="numeric" placeholder="Discord Application ID" style="width:100%;box-sizing:border-box"></label>
-      <div class="hint" id="advDiscordHint" style="margin:-4px 0 8px">سوّ تطبيق مجاني في discord.com/developers → انسخ Application ID → الصقه هنا، وخلّي Discord مفتوح.</div>
-      <button type="button" class="btn ghost" id="advEmuUpdate" style="margin:4px 0">🔄 حدّث المحاكيات</button>
-      <div class="hint" id="advEmuUpdateHint" style="margin:-2px 0 10px"></div>
-      <label class="check"><input type="checkbox" id="advSpWeb"> 🎵 شغّل سبوتيفاي في Brave بالخلفية بدل التطبيق (ما ينقلك له، وتتحكم فيه من هنا ومن الجوال)</label>
-      <label class="check"><input type="checkbox" id="advAutoNext"> آخر الحلقة: يعد 10 ثواني وينقلك للحلقة اللي بعدها</label>
-      <label>⬇ التحميل وقت اللعب <select id="advTorGame"><option value="">اسألني لما أشغّل لعبة</option><option value="normal">يكمّل بسرعته العادية</option><option value="slow">أبطأ (عشان البنق)</option></select></label>
-      <label>💾 وين تنزل الألعاب (التورنت) <select id="advDrive"><option value="">اسألني كل مرة</option></select></label>
-      <div id="advDevice" class="adv-dev"></div>
-      <div class="set-row"><span>بيانات البرنامج</span><button type="button" class="btn ghost sm" id="advOpenData">📂 افتح</button><button type="button" class="btn ghost sm" id="advLogs">📜 السجلات</button></div>
+      <div class="set-sec"><h4>الأداء</h4>
+        <label class="check"><input type="checkbox" id="advLite"> وضع خفيف: حركات أقل (للأجهزة الضعيفة أو اللابتوب على البطارية)</label>
+        <label class="check"><input type="checkbox" id="advReduceFx"> بدون تمويه خلف القوائم (أسرع)</label>
+      </div>
+      <div class="set-sec"><h4>المشاهدة والموسيقى</h4>
+        <label class="check"><input type="checkbox" id="advAutoNext"> آخر الحلقة: يعد 10 ثواني وينقلك للحلقة اللي بعدها</label>
+        <label class="check"><input type="checkbox" id="advSpWeb"> 🎵 شغّل سبوتيفاي في Brave بالخلفية بدل التطبيق (ما ينقلك له، وتتحكم فيه من هنا ومن الجوال)</label>
+      </div>
+      <div class="set-sec"><h4>التحميلات</h4>
+        <label>⬇ التحميل وقت اللعب <select id="advTorGame"><option value="">اسألني لما أشغّل لعبة</option><option value="normal">يكمّل بسرعته العادية</option><option value="slow">أبطأ (عشان البنق)</option></select></label>
+        <label>💾 وين تنزل الألعاب (التورنت) <select id="advDrive"><option value="">اسألني كل مرة</option></select></label>
+        <div class="set-row"><span>المحاكيات</span><button type="button" class="btn ghost sm" id="advEmuUpdate">🔄 حدّث المحاكيات</button></div>
+        <div class="hint" id="advEmuUpdateHint"></div>
+      </div>
+      <div class="set-sec"><h4>الربط (اختياري)</h4>
+        <label class="stack">🎵 مفتاح يوتيوب (عشان البحث واستيراد القوائم في مشغّل الجوال) <input id="advYtKey" type="text" dir="ltr" placeholder="YouTube Data API key"></label>
+        <div class="hint" id="advYtHint"></div>
+        <label class="stack">🎮 Discord App ID (يبيّن لأصدقائك وش تلعب الحين) <input id="advDiscordId" type="text" dir="ltr" inputmode="numeric" placeholder="Discord Application ID"></label>
+        <div class="hint" id="advDiscordHint">سوّ تطبيق مجاني في discord.com/developers → انسخ Application ID → الصقه هنا، وخلّي Discord مفتوح.</div>
+      </div>
+      <div class="set-sec"><h4>جهازي والبيانات</h4>
+        <div id="advDevice" class="adv-dev"></div>
+        <div class="set-row"><span>بيانات البرنامج</span><button type="button" class="btn ghost sm" id="advOpenData">📂 افتح</button><button type="button" class="btn ghost sm" id="advLogs">📜 السجلات</button></div>
+      </div>
     </div>
     <div id="setMoods" hidden></div>
     <div id="setControls" hidden></div>
-    <div id="setGeneral">
-    <label>اسمك (يناديك فيه البرنامج)<input id="setName" maxlength="24" placeholder="اسمك"></label>
-    <label>اللغة / Language<select id="setLang" class="no-tr"><option value="ar">العربية</option><option value="en">English</option></select></label>
-    <label class="check"><input type="checkbox" id="setAutostart"> شغّل Silver Bullet تلقائياً مع ويندوز</label>
-    <label>⏱ حد اللعب اليومي (يجيك تنبيه هنا وعلى الجوال لما توصله)<select id="setPlayLimit"><option value="0">بدون حد</option><option value="60">ساعة</option><option value="120">ساعتين</option><option value="180">٣ ساعات</option><option value="240">٤ ساعات</option><option value="300">٥ ساعات</option><option value="360">٦ ساعات</option></select></label>
-    <label class="check"><input type="checkbox" id="setAfk"> إذا ما لمست شي ١٥ دقيقة، تختفي القوائم ويبقى المنظر المتحرك (يرجع أول ما تحرك الماوس أو اليد)</label>
     </div>
-    <div class="actions">
-      <button type="button" class="btn ghost" id="settingsClose">تم</button>
     </div>
   </dialog>
 

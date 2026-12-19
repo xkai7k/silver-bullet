@@ -540,6 +540,15 @@ function renderHome() {
   setHomeFocus(homeFocus, true);
 }
 
+// "بكرا"، "بعد ٣ أيام"، "بعد ٥ ساعات": short enough for the small cards on the home page
+function calLeftShort(at) {
+  const en = window.I18n?.en?.(), ms = at - Date.now(), h = Math.round(ms / 3600000);
+  const d = Math.round((new Date(at).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 86400000);
+  if (d <= 0) return h <= 1 ? (en ? 'within the hour' : 'خلال ساعة') : (en ? `today, in ${h} hours` : `اليوم، بعد ${h} ساعات`);
+  if (d === 1) return en ? 'tomorrow' : 'بكرا';
+  if (d === 2) return en ? 'in 2 days' : 'بعد يومين';
+  return en ? `in ${d} days` : d <= 10 ? `بعد ${d} أيام` : `بعد ${d} يوم`;
+}
 function setHomeFocus(n, instant = false) {
   if (currentPageId || !data.pages.length) return;
   n = Math.max(0, Math.min(n, data.pages.length - 1));
@@ -572,10 +581,12 @@ function setHomeFocus(n, instant = false) {
     ${preview.length ? `<div class="mini-row">${preview.map((i) => `
       <div class="mini ${['games', 'emu', 'owned'].includes(p.type) && !i.emuId ? '' : 'app'}" tabindex="0" data-item="${i.id}" title="${esc(i.name)}">${coverHtml(i)}</div>`).join('')}
       ${p.items.length > preview.length ? `<div class="mini more" id="seeAll">+${p.items.filter((i) => !i.owned).length - preview.length > 0 ? p.items.filter((i) => !i.owned).length - preview.length : p.items.length - preview.length}</div>` : ''}</div>`
+      : p.type === 'calendar' && (window.Calendar?.upcoming?.(4) || []).length ? `<div class="mini-row cal-mini-row">${window.Calendar.upcoming(4).map((u) => `<button class="cal-mini" style="--c:${esc(u.color || 'var(--accent)')}" data-go="${p.id}"><b>${esc(u.title || 'موعد')}</b><span>⏳ ${esc(calLeftShort(u.at))}</span><small>${esc(new Date(u.at).toLocaleDateString(LOC('ar-SA-u-ca-gregory-nu-latn'), { weekday: 'long', day: 'numeric', month: 'long' }))}</small></button>`).join('')}</div>`
       : `<div class="empty small">${p.type === 'calendar' ? esc(window.nextEventLine?.() || 'ادخل وأضف مواعيدك، ويطلع لك عد تنازلي لكل واحد') : p.type === 'gallery' ? 'لقطاتك من كل الألعاب' : 'الصفحة فاضية، ادخلها وأضف أشياء.'}</div>`}`;
   wireImages($('#shelfInfo'));
   $('#openFocused')?.addEventListener('click', () => goPage(p.id));
   const seeAll = $('#seeAll'); if (seeAll) seeAll.onclick = () => goPage(p.id);
+  $('#shelfInfo').querySelectorAll('.cal-mini').forEach((b) => { b.onclick = () => goPage(b.dataset.go); });
   $('#shelfInfo').querySelectorAll('.mini[data-item]').forEach((m) => {
     const f = findItem(m.dataset.item);
     m.onclick = () => f && launchItem(f.item);
@@ -974,30 +985,35 @@ function leaderboardHtml(p) {
 // ---------- Drawer (☰) ----------
 function renderDrawer() {
   const nav = $('#drawerNav');
+  // the most used first; the rest sit in tidy groups below
   const quick = [
-    ['home', '🏠', 'الرئيسية'], ['ratings', '⭐', 'التقييم'], ['theme', '🎨', 'الثيمات'], ['settings', '⚙️', 'الإعدادات'],
-    ['pad', '🎮', 'اليد والأجهزة'], ['bt', '📶', 'البلوتوث'], ['emu', '🕹️', 'المحاكيات'], ['help', '؟', 'التعليمات'],
-    ['downloads', '⬇', 'التحميلات'], ['logs', '📜', 'السجلات'], ['stores', '🛒', 'المتاجر'], ['features', '✨', 'وش يسوي البرنامج'],
+    ['home', '🏠', 'الرئيسية'], ['settings', '⚙️', 'الإعدادات'], ['pad', '🎮', 'اليد والأجهزة'], ['bt', '📶', 'البلوتوث'],
+    ['downloads', '⬇️', 'التحميلات'], ['ratings', '⭐', 'التقييم'], ['theme', '🎨', 'الثيمات'], ['emu', '🕹️', 'المحاكيات'], ['help', '❔', 'التعليمات'],
   ];
   // only what isn't already on the screen: the top bar (rating, help), the dock (themes) and the home page cards (games, emulators…)
   const shown = (id) => { const el = document.getElementById(id); return !!el && !el.hidden && el.offsetParent !== null; };
   const onHome = new Set(data.pages.map((p) => p.type || p.id));
   const dupe = { home: !currentPageId, ratings: shown('rateBtn'), help: shown('helpBtn'), theme: shown('themeBtn'), emu: onHome.has('emu') || !!page('emu') };
   quick.splice(0, quick.length, ...quick.filter(([k]) => !dupe[k]));
+  const row = (k, i, t, d) => `<button data-nav="${k}" class="dr-item"><span class="dr-ic">${i}</span><span class="dr-tx"><b>${t}</b>${d ? `<small>${d}</small>` : ''}</span></button>`;
   nav.innerHTML = `
-    <div class="dr-quick">${quick.map(([k, i, t]) => `<button data-nav="${k}" class="dq ${k === 'home' && !currentPageId ? 'on' : ''}"><span>${i}</span>${t}</button>`).join('')}</div>
-    <div class="nav-sep">مجلداتك</div>
-    <button data-nav="mods"><span>🧩</span>المودات والتعريبات<small>اسحبها هنا</small></button>
-    <button data-nav="keys"><span>🔑</span>المفاتيح والبايوس<small>السويتش وغيره</small></button>
+    <div class="dr-quick${quick.length % 4 === 0 || quick.length > 6 ? '' : ' q3'}">${quick.map(([k, i, t]) => `<button data-nav="${k}" class="dq ${k === 'home' && !currentPageId ? 'on' : ''}"><span>${i}</span>${t}</button>`).join('')}</div>
+    <div class="nav-sep">مكتبتك</div>
+    ${row('stores', '🛒', 'ألعابي من المتاجر', 'من Steam و Epic وباقي المتاجر')}
+    ${row('mods', '🧩', 'المودات والتعريبات', 'اسحبها هنا')}
+    ${row('keys', '🔑', 'المفاتيح والبايوس', 'السويتش وغيره')}
     <div class="nav-sep">الجوال والآيباد</div>
-    <button data-nav="deck"><span>🎛️</span>ستريم ديك<small>أزرار تتحكم بالكمبيوتر من الجوال</small></button>
-    <button data-nav="mixer"><span>🎚️</span>الميكسر<small>صوت كل برنامج من الجوال</small></button>
+    ${row('deck', '🎛️', 'ستريم ديك', 'أزرار تتحكم بالكمبيوتر من الجوال')}
+    ${row('mixer', '🎚️', 'الميكسر', 'صوت كل برنامج من الجوال')}
     <div class="nav-sep">أدوات</div>
-    <button data-nav="subs"><span>💳</span>اشتراكاتي<small>ينبهك قبل التجديد، وتلغي اللي ما تستخدمه</small></button>
-    <button data-nav="health"><span>🩺</span>حالة الجهاز<small>الحرارة والمساحة والذاكرة</small></button>
-    <button data-nav="plugins"><span>🔌</span>تشغيل وإطفاء المزايا<small>طفّ اللي ما تحتاجه ويخف البرنامج</small></button>
-    <button data-nav="newpage"><span>＋</span>صفحة جديدة<small>تظهر بطاقة في الرئيسية</small></button>
-    <div class="dr-end"><button data-nav="restart"><span>🔄</span>إعادة تشغيل البرنامج</button><button data-nav="quit" class="danger"><span>⏻</span>إغلاق البرنامج</button></div>`;
+    ${row('subs', '💳', 'اشتراكاتي', 'ينبهك قبل التجديد، وتلغي اللي ما تستخدمه')}
+    ${row('health', '🩺', 'حالة الجهاز', 'الحرارة والمساحة والذاكرة')}
+    ${row('plugins', '🔌', 'تشغيل وإطفاء المزايا', 'طفّ اللي ما تحتاجه ويخف البرنامج')}
+    ${row('newpage', '＋', 'صفحة جديدة', 'تظهر بطاقة في الرئيسية')}
+    <div class="nav-sep">المساعدة</div>
+    ${row('features', '✨', 'وش يسوي البرنامج', '')}
+    ${row('logs', '📜', 'السجلات', 'اللي نزل، والأخطاء وحلولها')}
+    <div class="dr-end"><button data-nav="restart"><span>🔄</span>إعادة التشغيل</button><button data-nav="quit" class="danger"><span>⏻</span>إغلاق البرنامج</button></div>`;
   nav.querySelectorAll('[data-nav]').forEach((b) => {
     b.onclick = () => {
       const v = b.dataset.nav;
@@ -2921,6 +2937,7 @@ setTimeout(pollSpotify, 1500);
 function openSettings(tab = 'general') {
   $('#setAutostart').checked = !!data.settings.autostart;
   document.querySelectorAll('#settings .tab').forEach((t) => t.classList.toggle('on', t.dataset.tab === tab));
+  const pane = $('#settings .set-pane'); if (pane && pane.dataset.tab !== tab) { pane.dataset.tab = tab; pane.scrollTop = 0; }
   for (const [t, id] of [['general', 'setGeneral'], ['controls', 'setControls'], ['moods', 'setMoods'], ['look', 'setLook'], ['keys', 'setKeys'], ['plugins', 'setPlugins'], ['advanced', 'setAdvanced'], ['phone', 'setPhone']]) $('#' + id).hidden = tab !== t;
   if (tab === 'phone') drawRemote();
   if (tab === 'keys') keysStatus();
@@ -2934,7 +2951,7 @@ function openSettings(tab = 'general') {
   $('#setName').value = data.user?.name || '';
   $('#setBright').value = Math.round((data.settings.brightness ?? 1) * 100);
   $('#setAfk').checked = data.settings.afk !== false;
-  $('#settings').showModal();
+  if (!$('#settings').open) $('#settings').showModal();
 }
 $('#settingsClose').onclick = () => $('#settings').close();
 $('#setAutostart').onchange = async () => { data.settings.autostart = $('#setAutostart').checked; save(); const on = await pv.autostart(data.settings.autostart); autostartSaid(on, true); };
@@ -2944,7 +2961,7 @@ function autostartSaid(on, loud) {
 }
 // every start: point Windows at where the app is now (after an update or a move), and check Windows didn't switch it off
 setTimeout(async () => { if (inElectron && data.settings.autostart) autostartSaid(await pv.autostart(true).catch(() => true), false); }, 20000);
-document.querySelectorAll('#settings .tab').forEach((t) => t.onclick = () => { const open = $('#settings').open; if (open) $('#settings').close(); openSettings(t.dataset.tab); });
+document.querySelectorAll('#settings .tab').forEach((t) => t.onclick = () => { openSettings(t.dataset.tab); t.blur(); $('#settings .set-pane')?.scrollTo(0, 0); });
 // "phone-style emoji": colour emoji drawn like on phones (Google's Noto, free to use) instead of Windows' flat ones
 function applyEmoji() {
   if (!data || !data.settings) return; // startup: the 300ms timer can fire before data loads — it re-runs once data is ready
