@@ -4034,7 +4034,7 @@ async function drawAccounts(seg, box = $('#accList')) {
       <button type="button" class="chip ${mode === 'split' ? 'on' : ''}" data-mode="split" title="كل حساب وساعاته لحاله (الرقم الكبير = أكثر حساب لعبها)">👥 كل حساب لحاله</button></div>` : '';
   box.innerHTML = modeHtml + list.map((a) => `<button type="button" class="acc ${off.has(a.key) ? 'off' : 'on'}" data-k="${esc(a.key)}" title="${off.has(a.key) ? 'اضغط يرجع ينحسب' : 'اضغط يطلع من وقتك'}">
       <span class="acc-ic">${off.has(a.key) ? '✕' : '✓'}</span><b dir="auto">${esc(String(a.name || '').includes('@') ? (a.kind + ' ' + String(a.key).slice(-4)) : a.name)}</b>
-      <small>${a.kind}${a.recent ? ' • المسجّل الحين' : ''}${a.games ? ` • ${a.games} لعبة • ${fmtTime(a.minutes)}` : ''}</small></button>`).join('') || '<div class="empty small">ما لقيت حسابات ستيم أو إيبك على الجهاز</div>';
+      <small dir="rtl" style="display:flex;flex-wrap:wrap;gap:4px 10px;unicode-bidi:isolate">${[a.kind + (a.recent ? ' (المسجّل الحين)' : ''), a.kind === 'Steam' ? `${a.games} لعبة على جهازك` : '', a.minutes ? `${a.minutes >= 60 ? Math.round(a.minutes / 60) + ' ساعة لعب' : a.minutes + ' دقيقة لعب'}` : ''].filter(Boolean).map((t) => `<span dir="rtl" style="unicode-bidi:isolate">${esc(t)}</span>`).join('<span style="opacity:.4">|</span>')}</small></button>`).join('') || '<div class="empty small">ما لقيت حسابات ستيم أو إيبك على الجهاز</div>';
   box.querySelectorAll('[data-mode]').forEach((b) => b.onclick = async () => {
     if (data.steamTimeMode === b.dataset.mode) return;
     data.steamTimeMode = b.dataset.mode; save();
@@ -4074,7 +4074,7 @@ function openAccounts() {
   const d = document.createElement('dialog'); d.className = 'acc-dlg';
   d.innerHTML = `<h2 style="margin:0 0 6px">👤 حسابات الألعاب على جهازك</h2>
     <p class="hint" style="margin:0 0 12px">اضغط على أي حساب (مثل حساب خويك) وتختفي ألعابه وساعاته. اضغطه مرة ثانية وترجع.</p>
-    <div class="acc-list" id="accListDlg"><div class="empty small">أدوّر على الحسابات…</div></div>
+    <style>#accListDlg{display:grid;grid-template-columns:1fr;gap:8px;min-width:440px}#accListDlg .acc{width:100%}#accListDlg .acc-mode{grid-column:1/-1}</style><div class="acc-list" id="accListDlg"><div class="empty small">أدوّر على الحسابات…</div></div>
     <div class="actions"><button type="button" class="btn ghost" data-close>تم</button></div>`;
   document.body.appendChild(d); d.showModal();
   d.addEventListener('close', () => d.remove());

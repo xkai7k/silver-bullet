@@ -3405,15 +3405,23 @@ ipcMain.handle('accounts:list', async () => {
       const users = getCI(parseVdf(readText(path.join(root, 'config', 'loginusers.vdf')) || ''), 'users') || {};
       const byAcc = {};
       for (const [id64, u] of Object.entries(users)) { try { byAcc[String(BigInt(id64) - 76561197960265728n)] = { name: getCI(u, 'PersonaName') || '', login: getCI(u, 'AccountName') || '', recent: getCI(u, 'MostRecent') === '1' }; } catch {} }
+      // only real games installed on this PC count (not Wallpaper Engine, tools, soundtracks or games long uninstalled)
+      const installed = new Map(); // appid -> account that installed it
+      { const libs = new SteamLibs([root]); const lf = readText(path.join(root, 'steamapps', 'libraryfolders.vdf'));
+        if (lf) for (const v of Object.values(getCI(parseVdf(lf), 'libraryfolders') || {})) { const p = typeof v === 'object' ? getCI(v, 'path') : null; if (p) libs.add(p); }
+        for (const l of libs) { let files = []; try { files = fs.readdirSync(path.join(l, 'steamapps')).filter((f) => /^appmanifest_\d+\.acf$/.test(f)); } catch {}
+          for (const f of files) { try { const st = getCI(parseVdf(readText(path.join(l, 'steamapps', f)) || ''), 'AppState'); const id = String(getCI(st, 'appid') || ''), nm = String(getCI(st, 'name') || ''), o = String(getCI(st, 'LastOwner') || '');
+            if (!id || SKIP.test(nm) || id === '228980' || id === '431960') continue; installed.set(id, /^\d{15,}$/.test(o) ? String(BigInt(o) - STEAM64) : ''); } catch {} } } }
       let dirs = []; try { dirs = fs.readdirSync(path.join(root, 'userdata')).filter((d) => /^\d+$/.test(d) && d !== '0'); } catch {}
       for (const d of dirs) {
         let games = 0, minutes = 0;
         try {
           const apps = getCI(getCI(getCI(getCI(getCI(parseVdf(readText(path.join(root, 'userdata', d, 'config', 'localconfig.vdf')) || ''), 'UserLocalConfigStore'), 'Software'), 'Valve'), 'Steam'), 'apps') || {};
-          for (const a of Object.values(apps)) { const pt = Number(getCI(a, 'Playtime') || 0); if (pt) { games++; minutes += pt; } }
+          const mine = new Set([...installed].filter(([, o]) => o === d).map(([id]) => id));
+          for (const [id, a] of Object.entries(apps)) { if (!installed.has(id)) continue; const pt = Number(getCI(a, 'Playtime') || 0); if (pt) { minutes += pt; mine.add(id); } }
+          games = mine.size;
         } catch {}
         const u = byAcc[d] || {};
-        try { const own = await steamOwners(); const mine = Object.values(own).filter((x) => x.has('steam:' + d)).length; if (mine) games = mine; } catch {}
         if (!games && !u.name) continue; // an empty leftover folder
         out.push({ key: 'steam:' + d, kind: 'Steam', name: u.name || u.login || d, login: u.login || '', recent: !!u.recent, games, minutes });
       }
