@@ -672,3 +672,11 @@ body[data-theme="plaindark"] :is(.tile .cover, .shelf-card, .mini .cover, .recen
 body[data-theme="plaindark"] .tile:hover .cover, body[data-theme="plaindark"] .tile:focus .cover { transform: translateY(-4px); box-shadow: 0 0 0 2px #5b8def, 0 14px 30px rgba(0,0,0,.4); }
 body[data-theme="plaindark"] .topbar h1 { font-weight: 700; }
 body[data-theme="plaindark"] .shelf-card .meta { text-shadow: 0 1px 6px rgba(0,0,0,.6); }
+.scene-najdi .nj-flame { transform-box: fill-box; transform-origin: 50% 100%; animation: slFlame 1.6s ease-in-out infinite alternate; }
+.scene-blocks .mc-float { animation: mcFloat 7s ease-in-out infinite alternate; }
+.scene-blocks .mc-float.f2 { animation-duration: 9s; animation-delay: -3s; } .scene-blocks .mc-float.f3 { animation-duration: 8s; animation-delay: -5s; }
+@keyframes mcFloat { to { transform: translateY(-14px); } }
+.scene-blocks .mc-island { animation: mcFloat 12s ease-in-out infinite alternate; }
+.scene-pirate .pr-front { animation: prSea 6s ease-in-out infinite alternate; }
+@keyframes prSea { to { transform: translateX(-25px); } }
+.scene-pirate .pr-foam { animation: eyeGlow 3s ease-in-out infinite alternate; }
