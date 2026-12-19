@@ -261,6 +261,14 @@ const avgRating = (i) => {
   const v = Object.values(i.ratings || {}).filter((n) => typeof n === 'number');
   return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
 };
+// a Steam game played on more than one account of this PC: "each on its own" shows every account's hours
+const accHours = (i) => {
+  if ((data.steamTimeMode || 'split') !== 'split') return '';
+  const off = new Set(data.skipAccounts || []);
+  const e = Object.entries(i.steamByAcc || {}).filter(([k, v]) => v > 0 && !off.has(k));
+  if (e.length < 2) return '';
+  return e.sort((a, b) => b[1] - a[1]).map(([k, v]) => `${(data.accNames || {})[k] || k.replace('steam:', '')}: ${fmtTime(v)}`).join(' | ');
+};
 const playMinutes = (i) => Math.round((i.playtime || 0) / 60) + (i.steamMinutes || 0);
 const fmtTime = (m) => m >= 60 ? `${Math.floor(m / 60)} س${m % 60 ? ` ${m % 60} د` : ''}` : `${m} د`;
 // Which season / episode a site is on, read from the page's title and address ("الموسم الاول الحلقة 17", "S02E05",
@@ -627,7 +635,7 @@ function markSeen(ids) { data.seen ||= {}; let n = 0; for (const id of ids) if (
 function newCount() { return allItems().filter(isNewItem).length; }
 function tileHtml(i, p = page()) {
   const game = isGameItem(i, p);
-  const a = game ? avgRating(i) : null, m = playMinutes(i);
+  const a = game ? avgRating(i) : null, m = playMinutes(i), accT = accHours(i);
   return `
     <div class="tile ${selection.has(i.id) ? 'picked' : ''} ${isNewItem(i) ? 'is-new' : ''} ${(data.missing || []).includes(i.id) ? 'missing' : ''}" tabindex="0" data-item="${i.id}" draggable="true">
       ${coverHtml(i)}${i.pinTop ? '<span class="pin-badge" title="مثبّتة أول القائمة">📍</span>' : ''}${isNewItem(i) ? '<span class="new-badge">جديد</span>' : ''}${(data.missing || []).includes(i.id) ? '<span class="miss-badge" title="ملفه انحذف أو انتقل">⚠ مو موجود</span>' : ''}
@@ -635,7 +643,7 @@ function tileHtml(i, p = page()) {
       ${game ? `<button class="rate-btn" data-rate="${i.id}" title="تقييم">★</button>` : ''}
       <div class="label">${esc(i.name)}</div>
       ${!game && i.lastUrl && isWeb(i.lastUrl) && (epOf(i.lastNote, i.lastUrl) || i.lastTime) ? `<div class="sub ep">📺 ${esc([epOf(i.lastNote, i.lastUrl), i.lastTime ? `⏱ ${fmtClock(i.lastTime)}` : ''].filter(Boolean).join(' • '))}</div>` : ''}
-      ${i.desc ? `<div class="sub desc">${esc(i.desc)}</div>` : `<div class="sub">${esc([...(i.categories || []).filter((c) => c !== i.platformLabel), m ? fmtTime(m) : ''].filter(Boolean).join(' • '))}</div>`}
+      ${i.desc ? `<div class="sub desc">${esc(i.desc)}</div>` : `<div class="sub">${esc([...(i.categories || []).filter((c) => c !== i.platformLabel), accT || (m ? fmtTime(m) : '')].filter(Boolean).join(' • '))}</div>`}
     </div>`;
 }
 
@@ -1276,9 +1284,10 @@ async function autoCoverFor(item, announce) {
 // ---------- Import (Steam / Epic) ----------
 async function runImport(kind, target = null, quiet = false) {
   if (!quiet) toast('جاري البحث عن الألعاب…');
-  const res = (await (kind === 'steam' ? pv.importSteam({ skip: data.skipAccounts || [] }) : kind === 'epic' ? pv.importEpic() : pv.importMore(kind)).catch((e) => ({ error: 'ما قدرت أدوّر: ' + (e?.message || e) }))) || {};
+  const res = (await (kind === 'steam' ? pv.importSteam({ skip: data.skipAccounts || [], mode: data.steamTimeMode || 'split' }) : kind === 'epic' ? pv.importEpic() : pv.importMore(kind)).catch((e) => ({ error: 'ما قدرت أدوّر: ' + (e?.message || e) }))) || {};
   if (res.error) { if (!quiet) toast(res.error); return 0; }
   res.games = Array.isArray(res.games) ? res.games : [];
+  if (res.accNames) data.accNames = { ...(data.accNames || {}), ...res.accNames };
   const p = target || page();
   let added = 0, updated = 0;
   const needCovers = [];
@@ -1290,6 +1299,7 @@ async function runImport(kind, target = null, quiet = false) {
         const grew = g.steamMinutes - (existing.steamMinutes ?? g.steamMinutes);
         if (grew > 0 && grew < 7 * 24 * 60) { (data.playLog ||= []).push({ id: existing.id, t: Date.now(), s: grew * 60, steam: 1 }); existing.lastPlayed = Date.now(); }
         existing.steamMinutes = g.steamMinutes;
+        if (g.steamByAcc) existing.steamByAcc = g.steamByAcc;
       }
       if (!existing.image && g.image) existing.image = g.image;
       if (!existing.hero && g.hero) existing.hero = g.hero;
@@ -2479,7 +2489,7 @@ window.addEventListener('drop', async (e) => {
           if (gp.items.some((i) => gameKey(i.name) === gameKey(name) && !i.owned && !i.store)) { toast(`${name} موجودة من قبل في ${gp.name}`); dupN++; continue; }
           // find it on this PC (Steam, Epic, Ubisoft, EA, GOG…) so it starts straight away
           toast(`🔎 أدوّر على ${name} في جهازك…`, 3000);
-          const lists = await Promise.all([pv.importSteam?.({ skip: data.skipAccounts || [] }), pv.importEpic?.(), pv.importMore?.('all')].map((x) => Promise.resolve(x).catch(() => null)));
+          const lists = await Promise.all([pv.importSteam?.({ skip: data.skipAccounts || [], mode: data.steamTimeMode || 'split' }), pv.importEpic?.(), pv.importMore?.('all')].map((x) => Promise.resolve(x).catch(() => null)));
           const found = lists.flatMap((r) => r?.games || []).find((g) => gameKey(g.name) === gameKey(name)) || lists.flatMap((r) => r?.games || []).find((g) => gameKey(g.name).startsWith(gameKey(name)) || gameKey(name).startsWith(gameKey(g.name)));
           const owned = gp.items.find((i) => i.owned && gameKey(i.name) === gameKey(name));
           const item = { id: uid(), name, target: found?.target || '', args: found?.args, image: cover || found?.image || '', categories: [], voice: '' };
@@ -3988,9 +3998,21 @@ async function drawAccounts(seg) {
   const list = await pv.accountsList().catch(() => []);
   if (!$('#accList')) return;
   const off = new Set(data.skipAccounts || []);
-  box.innerHTML = list.map((a) => `<button type="button" class="acc ${off.has(a.key) ? 'off' : 'on'}" data-k="${esc(a.key)}" title="${off.has(a.key) ? 'اضغط يرجع ينحسب' : 'اضغط يطلع من وقتك'}">
+  for (const a of list) if (a.key.startsWith('steam:') && a.name) (data.accNames ||= {})[a.key] = a.name;
+  const mode = data.steamTimeMode || 'split';
+  const modeHtml = list.filter((a) => a.kind === 'Steam').length > 1 ? `<div class="acc-mode" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 10px"><small style="opacity:.7">وقت اللعبة اللي لعبتها من أكثر من حساب:</small>
+      <button type="button" class="chip ${mode === 'sum' ? 'on' : ''}" data-mode="sum" title="ساعات الحسابات تنجمع في رقم واحد">➕ مجموع</button>
+      <button type="button" class="chip ${mode === 'split' ? 'on' : ''}" data-mode="split" title="كل حساب وساعاته لحاله (الرقم الكبير = أكثر حساب لعبها)">👥 كل حساب لحاله</button></div>` : '';
+  box.innerHTML = modeHtml + list.map((a) => `<button type="button" class="acc ${off.has(a.key) ? 'off' : 'on'}" data-k="${esc(a.key)}" title="${off.has(a.key) ? 'اضغط يرجع ينحسب' : 'اضغط يطلع من وقتك'}">
       <span class="acc-ic">${off.has(a.key) ? '✕' : '✓'}</span><b dir="auto">${esc(a.name)}</b>
       <small>${a.kind}${a.recent ? ' • المسجّل الحين' : ''}${a.games ? ` • ${a.games} لعبة • ${fmtTime(a.minutes)}` : ''}</small></button>`).join('') || '<div class="empty small">ما لقيت حسابات ستيم أو إيبك على الجهاز</div>';
+  box.querySelectorAll('[data-mode]').forEach((b) => b.onclick = async () => {
+    if (data.steamTimeMode === b.dataset.mode) return;
+    data.steamTimeMode = b.dataset.mode; save();
+    const g = page('games'); if (g) await runImport('steam', g, true);
+    toast(b.dataset.mode === 'sum' ? '➕ صارت ساعات الحسابات مجموعة' : '👥 صار كل حساب وساعاته لحاله');
+    if (currentPageId === 'games' && gamesTab === 'stats') renderStats(seg); else drawAccounts(seg);
+  });
   box.querySelectorAll('.acc').forEach((b) => b.onclick = async () => {
     const k = b.dataset.k, a = list.find((x) => x.key === k);
     const s = new Set(data.skipAccounts || []); const out = !s.has(k);

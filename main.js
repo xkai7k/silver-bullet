@@ -3302,7 +3302,12 @@ ipcMain.handle('import:steam', async (_e, opts) => {
 
   const hidden = hiddenBy(await steamOwners(), skip);
   // Play time (minutes) from every local Steam user
-  const minutes = {};
+  const minutes = {}, byAcc = {}, accNames = {};
+  const sumMode = opts?.mode === 'sum'; // "مجموع": the accounts' hours add up; otherwise each account stays on its own
+  try {
+    const users = getCI(parseVdf(readText(path.join(root, 'config', 'loginusers.vdf')) || ''), 'users') || {};
+    for (const [id64, u] of Object.entries(users)) { try { accNames['steam:' + String(BigInt(id64) - STEAM64)] = getCI(u, 'PersonaName') || getCI(u, 'AccountName') || ''; } catch {} }
+  } catch {}
   try {
     for (const u of fs.readdirSync(path.join(root, 'userdata'))) {
       if (skip.has('steam:' + u)) continue; // an account you took out (a friend's on your PC): its hours don't count
@@ -3312,7 +3317,9 @@ ipcMain.handle('import:steam', async (_e, opts) => {
       const apps = getCI(getCI(getCI(getCI(getCI(v, 'UserLocalConfigStore'), 'Software'), 'Valve'), 'Steam'), 'apps') || {};
       for (const [id, a] of Object.entries(apps)) {
         const pt = Number(getCI(a, 'Playtime') || 0);
-        if (pt) minutes[id] = Math.max(minutes[id] || 0, pt);
+        if (!pt) continue;
+        (byAcc[id] ||= {})['steam:' + u] = pt;
+        minutes[id] = sumMode ? (minutes[id] || 0) + pt : Math.max(minutes[id] || 0, pt);
       }
     }
   } catch {}
@@ -3334,11 +3341,12 @@ ipcMain.handle('import:steam', async (_e, opts) => {
         image: `${cdn}/library_600x900.jpg`,
         hero: `${cdn}/library_hero.jpg`,
         steamMinutes: minutes[id] || 0,
+        steamByAcc: byAcc[id] || {},
         source: 'steam',
       });
     }
   }
-  return { games };
+  return { games, accNames };
 });
 
 // ---------- The game accounts on this PC (each Steam login, and Epic): you choose which ones count ----------

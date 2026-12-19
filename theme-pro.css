@@ -564,3 +564,68 @@ dialog .actions > .btn:not(.icon) { min-width: 108px; padding-inline: 22px; }
 :is(.recent, .resume)[draggable="true"] { cursor: pointer; }
 :is(.recent, .resume).row-drag { opacity: .45; }
 :is(.recent, .resume).row-over { outline: 2px dashed var(--accent); outline-offset: 4px; }
+
+/* =====================================================================================================
+   19 Dec (v3): the redrawn scenes' moving parts
+   ===================================================================================================== */
+.scene-souls .sl-sign { position: absolute; top: 9vh; left: 13vw; width: 130px; height: 130px; border-radius: 50%; background: radial-gradient(circle, #050403 58%, #2a0d02 64%, transparent 70%);
+  box-shadow: 0 0 0 3px rgba(255, 110, 30, .85), 0 0 26px 8px rgba(255, 90, 20, .45), 0 0 120px 40px rgba(255, 70, 10, .12); animation: slSign 6s ease-in-out infinite alternate; }
+@keyframes slSign { to { box-shadow: 0 0 0 4px rgba(255, 140, 50, .95), 0 0 40px 12px rgba(255, 100, 20, .55), 0 0 160px 60px rgba(255, 70, 10, .16); } }
+.scene-souls .sl-flames path { transform-box: fill-box; transform-origin: 50% 100%; animation: slFlame .9s ease-in-out infinite alternate; }
+.scene-souls .sl-flames .sl-f2 { animation-duration: .7s; animation-delay: -.3s; }
+.scene-souls .sl-flames .sl-f3 { animation-duration: 1.1s; animation-delay: -.5s; }
+@keyframes slFlame { from { transform: scale(.92, .86) skewX(-3deg); opacity: .9; } to { transform: scale(1.06, 1.1) skewX(3deg); opacity: 1; } }
+.scene-souls .sl-glow { animation: slGlow 2.6s ease-in-out infinite alternate; }
+@keyframes slGlow { from { opacity: .75; } to { opacity: 1; } }
+.scene-souls .sl-coil, .scene-souls .sl-embers { animation: slGlow 1.6s ease-in-out infinite alternate; }
+.scene-souls .ember { bottom: 6vh; }
+
+.scene-blocks .mc-torch { animation: slGlow .5s steps(2) infinite alternate; }
+
+.scene-glass .gl-aur { animation: glAur 14s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: 50% 50%; }
+.scene-glass .gl-aur.a2 { animation-duration: 19s; animation-direction: alternate-reverse; }
+@keyframes glAur { from { transform: translateX(-3%) scaleY(.85); opacity: .7; } to { transform: translateX(3%) scaleY(1.15); opacity: 1; } }
+.scene-glass .gl-pane { animation: glPane 16s ease-in-out infinite alternate; }
+.scene-glass .gl-pane.p1 { animation-duration: 21s; animation-delay: -6s; } .scene-glass .gl-pane.p2 { animation-duration: 18s; animation-delay: -11s; }
+.scene-glass .gl-pane.p3 { animation-duration: 24s; animation-delay: -3s; } .scene-glass .gl-pane.p4 { animation-duration: 19s; animation-delay: -9s; }
+@keyframes glPane { to { translate: 0 -26px; } }
+
+.scene-aero .ae-flare { position: absolute; top: 4vh; right: 14vw; width: 420px; height: 420px; border-radius: 50%; pointer-events: none;
+  background: repeating-conic-gradient(from 0deg, rgba(255,255,255,.22) 0 4deg, transparent 4deg 18deg); -webkit-mask: radial-gradient(circle, #000 10%, transparent 68%); animation: aeSpin 80s linear infinite; }
+@keyframes aeSpin { to { transform: rotate(360deg); } }
+.scene-aero .ae-sw { animation: aeSw 12s ease-in-out infinite alternate; }
+.scene-aero .ae-sw.s2 { animation-duration: 16s; }
+@keyframes aeSw { to { transform: translateY(-18px); } }
+.scene-aero .ae-ripple { animation: slGlow 3s ease-in-out infinite alternate; }
+.scene-aero .ae-leaf { top: -30px; width: 22px; height: 12px; border-radius: 0 14px 0 14px; background: linear-gradient(135deg, #c8ff7a, #2f9a1c); box-shadow: inset 0 1px 2px rgba(255,255,255,.7); animation: leafFall linear infinite; }
+
+.scene-wood .wd-bulb { animation: slGlow 4s ease-in-out infinite alternate; }
+.scene-calm .ca-shim { animation: slGlow 4s ease-in-out infinite alternate; }
+.scene-calm .ca-shim:nth-of-type(3n) { animation-duration: 6s; animation-delay: -2s; }
+.scene-calm .ca-lantern { animation: slGlow 2s ease-in-out infinite alternate; }
+.scene-calm .cloud { background: rgba(255, 248, 240, .7); }
+
+.scene-arcade .ar-bulb { animation: slGlow 1.2s steps(1) infinite alternate; }
+.scene-arcade .ar-bulb.b1 { animation-delay: -.4s; } .scene-arcade .ar-bulb.b2 { animation-delay: -.8s; }
+.scene-arcade .ar-scr { animation: slGlow 1.8s ease-in-out infinite alternate; }
+.scene-arcade .ar-coin { animation: slGlow 1s ease-in-out infinite alternate; }
+.scene-arcade .star { background: #c9b8ff; }
+
+.scene-vintage .vt-shade { animation: slGlow 5s ease-in-out infinite alternate; }
+.scene-jazz .jz-flame, .scene-jazz .jz-bulb { animation: slGlow 1.4s ease-in-out infinite alternate; }
+.scene-jazz .jz-bulb:nth-of-type(2n) { animation-delay: -.7s; }
+
+.scene-pirate .pr-ship { animation: prBob 5s ease-in-out infinite alternate; transform-box: view-box; transform-origin: 0 60px; }
+@keyframes prBob { from { transform: rotate(-1.6deg) translateY(0); } to { transform: rotate(1.6deg) translateY(8px); } }
+.scene-pirate .pr-flag { transform-box: fill-box; transform-origin: 0 50%; animation: prFlag 1.4s ease-in-out infinite alternate; }
+@keyframes prFlag { to { transform: skewY(5deg) scaleX(.94); } }
+.scene-pirate .pr-glint { animation: slGlow 2.2s ease-in-out infinite alternate; }
+
+.scene-night .nt-fan { transform-box: view-box; transform-origin: 0 -8px; animation: aeSpin .35s linear infinite; }
+.scene-night .nt-btn { animation: slGlow 1.6s steps(1) infinite alternate; }
+.scene-farm .fm-mill { transform-box: view-box; transform-origin: 0 -124px; animation: aeSpin 14s linear infinite; }
+.scene-farm .fm-chick { animation: fmPeck 2.4s steps(1) infinite; }
+.scene-farm .fm-chick:nth-of-type(2n) { animation-delay: -1.1s; }
+@keyframes fmPeck { 50% { translate: 0 3px; } }
+.scene-cyber .cy-koi { animation: cyKoi 9s ease-in-out infinite alternate; }
+@keyframes cyKoi { from { transform: translate(-30px, 8px); opacity: .7; } to { transform: translate(30px, -8px); opacity: 1; } }
