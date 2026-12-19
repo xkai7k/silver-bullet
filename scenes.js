@@ -3,7 +3,7 @@
   let seed = 7;
   const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
   const R = (a, b) => a + rnd() * (b - a);
-  const svg = (inner, extra = '') => `<svg class="scene-svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax slice" ${extra}>${inner}</svg>`;
+  const svg = (inner, extra = '') => `<svg class="scene-svg" direction="ltr" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax slice" ${extra}>${inner}</svg>`;
   const parts = (cls, n, style) => Array.from({ length: n }, (_, i) => `<i class="${cls}" style="${style(i)}"></i>`).join('');
 
   function skyline(y, color, minH, maxH, windows, wColor) {
@@ -122,7 +122,7 @@
       `<defs><linearGradient id="cf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff003c" stop-opacity=".0"/><stop offset="1" stop-color="#ff003c" stop-opacity=".25"/></linearGradient></defs>` +
       skyline(860, '#0f1020', 180, 520, 0, '') + skyline(900, '#06060c', 120, 360, 0.18, '#fcee0a') +
       `<rect x="0" y="600" width="1600" height="300" fill="url(#cf)"/>` +
-      `<rect x="1180" y="330" width="150" height="46" rx="4" fill="none" stroke="#00f0ff" stroke-width="3" class="flicker"/><rect x="230" y="400" width="110" height="34" rx="4" fill="none" stroke="#ff003c" stroke-width="3" class="flicker f2"/>`) +
+      '') +
       parts('rain', 70, () => `left:${R(0, 100)}%;animation-duration:${R(0.5, 1.1).toFixed(2)}s;animation-delay:-${R(0, 1).toFixed(2)}s;opacity:${R(0.2, 0.6).toFixed(2)}`),
     miami: () => `<div class="sun"></div>` + svg(
       `<rect x="0" y="640" width="1600" height="260" fill="rgba(40,10,70,.85)"/>` +
@@ -259,7 +259,7 @@
     for (let i = 0; i < 8; i++) o += px(x - u * 2 + i * u * 1.5, base - u * 12 - (i + 1) * u, u * 25 - i * u * 3, u, i % 2 ? '#c24f37' : '#b5432f');
     return o;
   }
-  SCENES.farm = () => `<div class="sun farm-sun"></div>` + parts('cloud pixel', 5, () => `top:${R(4, 26)}%;animation-duration:${R(60, 110)}s;animation-delay:-${R(0, 100)}s`) +
+  SCENES.farm = () => `<div class="sun farm-sun"></div>` + parts('cloud pixel', 5, () => `top:${R(12, 28)}%;animation-duration:${R(60, 110)}s;animation-delay:-${R(0, 100)}s`) +
     parts('leaf', 8, () => `left:${R(0, 100)}%;animation-duration:${R(9, 16)}s;animation-delay:-${R(0, 16)}s`) + svg((() => {
       const u = 10; let o = '';
       // far hills in steps
@@ -298,7 +298,7 @@
     for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) if (rnd() < 0.45) o += px(x + i * q, y + j * q, q, q, pick(shades));
     return o;
   }
-  SCENES.blocks = () => `<div class="mc-sun"></div>` + parts('cloud block', 5, () => `top:${R(4, 22)}%;animation-duration:${R(80, 140)}s;animation-delay:-${R(0, 120)}s`) + svg((() => {
+  SCENES.blocks = () => `<div class="mc-sun"></div>` + parts('cloud block', 5, () => `top:${R(12, 24)}%;animation-duration:${R(80, 140)}s;animation-delay:-${R(0, 120)}s`) + svg((() => {
     const b = 52, base = 780; let o = '', h = 4;
     for (let x = 0; x < 1600; x += b) {
       h = Math.max(2, Math.min(9, h + Math.round(R(-1.4, 1.4))));
@@ -354,10 +354,10 @@
 
   // --- cyberpunk: neon shop signs, a giant ad screen, flying cars between the towers ---
   add('cyber', () => svg(`
-      ${[[90, 260, '#ff2a6d', 'ラーメン'], [1460, 220, '#05d9e8', 'ホテル'], [300, 330, '#fcee0a', '24H'], [1240, 300, '#ff2a6d', 'BAR']].map(([x, y, c, t]) => `<g class="flicker"><rect x="${x}" y="${y}" width="${t.length > 3 ? 54 : 64}" height="${t.length > 3 ? 220 : 56}" rx="6" fill="rgba(5,5,12,.85)" stroke="${c}" stroke-width="3"/>
+      ${[[930, 250, '#ff2a6d', 'ラーメン'], [1460, 220, '#05d9e8', 'ホテル'], [1340, 430, '#fcee0a', '24H'], [1080, 380, '#ff2a6d', 'BAR']].map(([x, y, c, t]) => `<g class="flicker"><rect x="${x}" y="${y}" width="${t.length > 3 ? 54 : 64}" height="${t.length > 3 ? 220 : 56}" rx="6" fill="rgba(5,5,12,.85)" stroke="${c}" stroke-width="3"/>
         <text x="${x + (t.length > 3 ? 27 : 32)}" y="${y + (t.length > 3 ? 46 : 38)}" fill="${c}" font-family="monospace" font-size="${t.length > 3 ? 34 : 26}" text-anchor="middle" ${t.length > 3 ? 'writing-mode="tb"' : ''} style="filter:drop-shadow(0 0 6px ${c})">${t}</text></g>`).join('')}
-      <rect x="560" y="170" width="300" height="150" fill="rgba(0,240,255,.08)" stroke="#00f0ff" stroke-width="2"/><rect x="570" y="180" width="280" height="130" fill="url(#cf)" class="cy-ad"/>
-      <text x="710" y="262" fill="#fcee0a" font-family="monospace" font-size="44" text-anchor="middle" class="flicker f2">NEO//2077</text>`) +
+      <rect x="1040" y="150" width="300" height="150" fill="rgba(0,240,255,.08)" stroke="#00f0ff" stroke-width="2"/><rect x="1050" y="160" width="280" height="130" fill="url(#cf)" class="cy-ad"/>
+      <text x="1190" y="242" fill="#fcee0a" font-family="monospace" font-size="44" text-anchor="middle" class="flicker f2">NEO//2077</text>`) +
     parts('car', 5, () => `top:${R(20, 45)}%;animation-duration:${R(9, 18)}s;animation-delay:-${R(0, 18)}s`));
   // --- Windows 95: the teal desktop with a few icons, instead of only stars ---
   add('classic', () => `<div class="w95-icons">${[['🖥️', 'My Computer'], ['🗑️', 'Recycle Bin'], ['📁', 'My Documents'], ['🌐', 'Internet']].map(([i, t]) => `<span><b>${i}</b><small>${t}</small></span>`).join('')}</div>`);
@@ -500,7 +500,7 @@
       mcTex('mcCobble', b, '#7a7a7a', (i, j) => ((i * 7 + j * 3) % 11 === 0 || (j % 5 === 0 && i % 3 !== 1)) ? '#5a5a5a' : rnd() < 0.15 ? '#8e8e8e' : null),
     ].join('');
   }
-  SCENES.blocks = () => `<div class="mc-sun"></div>` + parts('cloud block', 5, () => `top:${R(4, 22)}%;animation-duration:${R(80, 140)}s;animation-delay:-${R(0, 120)}s`) + svg((() => {
+  SCENES.blocks = () => `<div class="mc-sun"></div>` + parts('cloud block', 5, () => `top:${R(12, 24)}%;animation-duration:${R(80, 140)}s;animation-delay:-${R(0, 120)}s`) + svg((() => {
     const b = 48, cols = 34; let o = `<defs>${blocksDefs(b)}${lg('mcSky', [[0, '#79a6ff'], [1, '#bcd6ff']])}</defs><rect width="1600" height="900" fill="url(#mcSky)"/>`;
     const blk = (c, r, fill, w = 1, h = 1) => `<rect x="${c * b}" y="${r * b}" width="${w * b}" height="${h * b}" fill="url(#${fill})"/>`;
     // far mountains (same blocks, hazed by the sky)
@@ -533,19 +533,8 @@
   })(), 'shape-rendering="crispEdges"');
 
   // ---------------------------------------------------------------- glass: a night aurora seen through floating panes of glass
-  SCENES.glass = () => `<div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div>` + svg(`
-      <defs>${lg('glA1', [[0, '#3df5c8', 0], [0.5, '#3df5c8', 0.35], [1, '#7a5cff', 0]], 1, 0)}${lg('glA2', [[0, '#8a7bff', 0], [0.5, '#c46bff', 0.28], [1, '#3dd6f5', 0]], 1, 0)}
-        ${lg('glPane', [[0, '#ffffff', 0.16], [0.5, '#ffffff', 0.04], [1, '#ffffff', 0.1]], 1, 1)}${lg('glEdge', [[0, '#ffffff', 0.7], [1, '#ffffff', 0.08]], 1, 1)}
-        ${lg('glPrism', [[0, '#ff4d6d', 0], [0.2, '#ff9f43', 0.35], [0.4, '#feca57', 0.35], [0.6, '#1dd1a1', 0.35], [0.8, '#54a0ff', 0.35], [1, '#5f27cd', 0]], 1, 0)}</defs>
-      <path d="M-50 330 C300 180 600 420 900 260 S1400 120 1650 240 L1650 330 C1400 220 1150 360 900 370 S300 300 -50 430 Z" fill="url(#glA1)" class="gl-aur"/>
-      <path d="M-50 200 C350 120 700 300 1000 160 S1450 90 1650 150 L1650 200 C1450 150 1200 270 1000 240 S400 200 -50 280 Z" fill="url(#glA2)" class="gl-aur a2"/>
-      <path d="M380 0 L1220 900 L1260 900 L430 0 Z" fill="url(#glPrism)" opacity=".5"/>
-      ${[[1040, 160, 300, 380, -8], [1300, 420, 220, 280, 6], [820, 470, 180, 230, -4], [1420, 110, 140, 170, 10], [560, 620, 150, 190, 7]].map(([x, y, w, h, r], k) => `<g class="gl-pane p${k}" transform="rotate(${r} ${x + w / 2} ${y + h / 2})">
-        <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="22" fill="url(#glPane)" stroke="url(#glEdge)" stroke-width="1.6"/>
-        <path d="M${x + 18} ${y + h * 0.55} L${x + w * 0.55} ${y + 18}" stroke="#fff" stroke-opacity=".35" stroke-width="3" stroke-linecap="round"/>
-        <path d="M${x + 30} ${y + h * 0.72} L${x + w * 0.72} ${y + 30}" stroke="#fff" stroke-opacity=".15" stroke-width="10" stroke-linecap="round"/></g>`).join('')}
-      ${[[700, 260, 38], [1500, 640, 26], [960, 760, 20]].map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="url(#glPane)" stroke="url(#glEdge)" stroke-width="1.4"/><ellipse cx="${x - r * 0.35}" cy="${y - r * 0.4}" rx="${r * 0.35}" ry="${r * 0.18}" fill="#fff" opacity=".5" transform="rotate(-30 ${x - r * 0.35} ${y - r * 0.4})"/>`).join('')}`) +
-    parts('spark', 30, () => `left:${R(0, 100)}%;top:${R(0, 100)}%;animation-duration:${R(6, 14)}s;animation-delay:-${R(0, 14)}s`);
+  SCENES.glass = () => `<div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div>` +
+    parts('spark', 18, () => `left:${R(0, 100)}%;top:${R(0, 100)}%;animation-duration:${R(10, 20)}s;animation-delay:-${R(0, 20)}s`);
 
   // ---------------------------------------------------------------- aero: glossy hills, Vista swooshes, water, leaves and bubbles
   SCENES.aero = () => `<div class="ae-flare"></div>` + svg(`
@@ -579,7 +568,7 @@
         ${lg('wdFloor', [[0, '#4a2c16'], [1, '#2a170a']])}${lg('wdNight', [[0, '#0b1530'], [1, '#27406b']])}${rg('wdFire', [[0, '#ffcf6b', 0.55], [1, '#ff8a2a', 0]])}</defs>
       <rect width="1600" height="900" fill="url(#wdPlank)"/>
       <rect width="1600" height="900" fill="#000" opacity=".12"/>
-      <g transform="translate(1020 170)">
+      <g transform="translate(1150 170)">
         <rect x="-18" y="-18" width="376" height="336" fill="#3b2312"/><rect width="340" height="300" fill="url(#wdNight)"/>
         <circle cx="250" cy="70" r="26" fill="#fff4d0"/><circle cx="262" cy="64" r="24" fill="url(#wdNight)" opacity=".0"/>
         ${Array.from({ length: 18 }, () => `<circle cx="${f1(R(10, 330))}" cy="${f1(R(10, 160))}" r="${f1(R(0.8, 1.8))}" fill="#fff" opacity="${f1(R(0.4, 0.9))}"/>`).join('')}
@@ -592,13 +581,13 @@
         <rect x="-50" y="-40" width="440" height="12" rx="6" fill="#2a170a"/>
         <g transform="translate(150 270)"><path d="M0 30 h40 l-6 -30 h-28Z" fill="#a0522d"/><path d="M20 0 q-30 -40 -10 -70 q10 30 10 70 q4 -50 30 -60 q-10 40 -30 60" fill="#3f7d3a"/></g>
       </g>
-      <g transform="translate(240 300)">
+      <g transform="translate(640 300)">
         <rect x="0" y="0" width="420" height="16" fill="#4a2c16"/><rect x="0" y="16" width="420" height="5" fill="#2a170a"/>
         <path d="M20 21 l14 30 h8 l-14 -30Z M392 21 l-14 30 h-8 l14 -30Z" fill="#3b2312"/>
         ${(() => { let x = 24, s = ''; const cs = ['#7a1f1f', '#1f4a6b', '#c9a227', '#2f5e33', '#5b3a6b', '#8a5a2b', '#a33', '#264653', '#e9c46a']; while (x < 300) { const w = R(14, 26), h = R(70, 110); s += `<rect x="${f1(x)}" y="${f1(-h)}" width="${f1(w)}" height="${f1(h)}" fill="${pick(cs)}"/><rect x="${f1(x + 2)}" y="${f1(-h + 12)}" width="${f1(w - 4)}" height="3" fill="#e9d8a6" opacity=".7"/><rect x="${f1(x + 2)}" y="${f1(-h * 0.3)}" width="${f1(w - 4)}" height="3" fill="#e9d8a6" opacity=".5"/>`; x += w + 2; } return s + `<rect x="${f1(x + 2)}" y="-96" width="22" height="96" fill="#5b3a6b" transform="rotate(14 ${f1(x + 2)} 0)"/>`; })()}
         <g transform="translate(350 0)"><rect x="-4" y="-30" width="34" height="30" rx="3" fill="#b8865b"/><path d="M13 -30 q-26 -30 -6 -50 q8 26 6 50 q10 -40 30 -40 q-14 22 -30 40" fill="#4a8a3a"/></g>
       </g>
-      <g transform="translate(330 470)"><rect x="-10" y="-10" width="240" height="170" fill="#3b2312"/><rect x="-2" y="-2" width="224" height="154" fill="#c79a4a"/>
+      <g transform="translate(760 450)"><rect x="-10" y="-10" width="240" height="170" fill="#3b2312"/><rect x="-2" y="-2" width="224" height="154" fill="#c79a4a"/>
         <rect width="220" height="150" fill="#9cc6d8"/><path d="M0 120 L50 60 L80 90 L130 40 L190 100 L220 80 V150 H0Z" fill="#5d7b88"/><path d="M130 40 L145 58 L128 62 L115 56Z" fill="#eef4f6"/>
         <path d="M0 150 L0 120 Q60 100 110 125 T220 115 V150Z" fill="#3e6b3a"/></g>
       <rect x="0" y="770" width="1600" height="130" fill="url(#wdFloor)"/>
@@ -647,7 +636,7 @@
       <rect width="1600" height="900" fill="#008080"/>
       ${['My Computer', 'Recycle Bin', 'My Documents', 'Network', 'The Internet'].map((t, k) => `<g transform="translate(1470 ${130 + k * 112})" font-family="Tahoma, 'MS Sans Serif', Arial" font-size="15"><g transform="translate(9 0) scale(1.4)">${w95Icon(k)}</g>
         <text x="42" y="86" text-anchor="middle" fill="#fff">${t}</text></g>`).join('')}
-      <g opacity=".95">${(() => { let s = ''; for (let k = 0; k < 2; k++) { const x0 = 1180 - k * 380, vx = -22 - k * 4; let x = x0, y = 110 + k * 60, vy = 0; for (let i = 0; i < 34; i++) { s += card(x, y, k * 9 + i); x += vx; vy += 4; y += vy; if (y > 740) { y = 740; vy = -vy * 0.78; } } } return s; })()}</g>`);
+`);
 
   // ---------------------------------------------------------------- arcade: a dark arcade hall, cabinets glowing, a cosmic carpet
   function cabinet(x, w, c1, c2, k) {
@@ -675,11 +664,11 @@
       <rect x="0" y="0" width="1600" height="300" fill="#05040e" opacity=".5"/>
       ${Array.from({ length: 24 }, (_, i) => `<circle cx="${30 + i * 68}" cy="${46 + Math.sin(i / 23 * Math.PI) * 30}" r="6" fill="${['#ff2bd6', '#ffe14d', '#2bf3ff'][i % 3]}" class="ar-bulb b${i % 3}"/>`).join('')}
       <path d="M0 40 Q800 110 1600 40" stroke="#2c2458" stroke-width="2" fill="none"/>
-      <g class="ar-sign"><text x="800" y="230" text-anchor="middle" font-family="'Press Start 2P', monospace" font-size="64" fill="none" stroke="#ff2bd6" stroke-width="4" style="filter:drop-shadow(0 0 12px #ff2bd6)">ARCADE</text>
-        <text x="800" y="275" text-anchor="middle" font-family="'Press Start 2P', monospace" font-size="18" fill="#2bf3ff" style="filter:drop-shadow(0 0 8px #2bf3ff)">★ HIGH SCORE 999990 ★</text></g>
+      <g class="ar-sign"><text x="1120" y="230" text-anchor="middle" font-family="'Press Start 2P', monospace" font-size="56" fill="none" stroke="#ff2bd6" stroke-width="4" style="filter:drop-shadow(0 0 12px #ff2bd6)">ARCADE</text>
+        <text x="1120" y="275" text-anchor="middle" font-family="'Press Start 2P', monospace" font-size="18" fill="#2bf3ff" style="filter:drop-shadow(0 0 8px #2bf3ff)">★ HIGH SCORE 999990 ★</text></g>
       <rect x="0" y="780" width="1600" height="120" fill="url(#arCarpet)"/><rect x="0" y="780" width="1600" height="120" fill="#000" opacity=".25"/>
       <rect x="0" y="700" width="1600" height="100" fill="url(#arGlow)"/>
-      ${[['#ff2bd6', '#ff7ae0'], ['#2bf3ff', '#4dd2ff'], ['#ffe14d', '#ffd04d'], ['#7a5cff', '#9a85ff'], ['#4dff7a', '#7aff9e']].map(([a, c], k) => cabinet(160 + k * 270 + (k > 1 ? 40 : 0), 190, a, c, k)).join('')}`) +
+      ${[['#ff2bd6', '#ff7ae0'], ['#2bf3ff', '#4dd2ff'], ['#ffe14d', '#ffd04d'], ['#7a5cff', '#9a85ff'], ['#4dff7a', '#7aff9e']].slice(0, 4).map(([a, c], k) => cabinet(720 + k * 220, 190, a, c, k)).join('')}`) +
     `<div class="crt-lines"></div><div class="coin">INSERT COIN</div>`;
 
   // ---------------------------------------------------------------- vintage: a sepia parlour with a gramophone
@@ -692,7 +681,7 @@
       <rect x="0" y="560" width="1600" height="340" fill="url(#vtWood)"/><rect x="0" y="552" width="1600" height="14" fill="#7a5530"/>
       ${Array.from({ length: 8 }, (_, k) => `<rect x="${30 + k * 200}" y="600" width="160" height="150" rx="4" fill="none" stroke="#5e381c" stroke-width="5"/>`).join('')}
       <rect x="0" y="780" width="1600" height="120" fill="#1d0f06"/>
-      ${[[200, 160, 150, 190], [400, 200, 110, 140], [1380, 150, 120, 160]].map(([x, y, w, h]) => `<g><rect x="${x - 12}" y="${y - 12}" width="${w + 24}" height="${h + 24}" fill="#8a6528"/><rect x="${x - 6}" y="${y - 6}" width="${w + 12}" height="${h + 12}" fill="#3b2410"/><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#c9ab7a"/>
+      ${[[650, 150, 130, 170], [1380, 150, 120, 160]].map(([x, y, w, h]) => `<g><rect x="${x - 12}" y="${y - 12}" width="${w + 24}" height="${h + 24}" fill="#8a6528"/><rect x="${x - 6}" y="${y - 6}" width="${w + 12}" height="${h + 12}" fill="#3b2410"/><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#c9ab7a"/>
         <path d="M${x} ${y + h} L${x} ${y + h * 0.6} Q${x + w * 0.3} ${y + h * 0.4} ${x + w * 0.55} ${y + h * 0.62} T${x + w} ${y + h * 0.5} V${y + h} Z" fill="#8a6a44"/><circle cx="${x + w * 0.7}" cy="${y + h * 0.3}" r="${w * 0.1}" fill="#efe0bd"/></g>`).join('')}
       <g transform="translate(1040 560)">
         <rect x="-150" y="0" width="300" height="20" fill="#3b2410"/><rect x="-130" y="20" width="14" height="200" fill="#2a170a"/><rect x="116" y="20" width="14" height="200" fill="#2a170a"/>
@@ -704,7 +693,7 @@
         <path d="M70 -30 h20 v-8 h10" stroke="#b8862f" stroke-width="5" fill="none"/></g>
       <g transform="translate(1330 780)"><path d="M0 0 V-330" stroke="#2a170a" stroke-width="8"/><ellipse cx="0" cy="0" rx="40" ry="8" fill="#2a170a"/>
         <path d="M-70 -320 H70 L50 -400 H-50 Z" fill="url(#vtShade)" class="vt-shade"/>${Array.from({ length: 14 }, (_, i) => `<path d="M${-70 + i * 10.7} -320 v14" stroke="#b8862f" stroke-width="2"/>`).join('')}</g>
-      <g transform="translate(560 780)" fill="#1c0e05"><rect x="-10" y="-60" width="300" height="60" rx="6"/><rect x="0" y="-150" width="280" height="90" rx="8" fill="#5a3319"/>
+      <g transform="translate(600 780)" fill="#1c0e05"><rect x="-10" y="-60" width="300" height="60" rx="6"/><rect x="0" y="-150" width="280" height="90" rx="8" fill="#5a3319"/>
         ${Array.from({ length: 6 }, (_, i) => `<rect x="${18 + i * 44}" y="-140" width="10" height="72" fill="#${['7a1f1f', '1f4a6b', 'c9a227', '2f5e33', '5b3a6b', '8a5a2b'][i]}"/>`).join('')}</g>`) +
     `<div class="grain"></div><div class="vignette"></div>` +
     parts('mote', 30, () => `left:${R(0, 100)}%;top:${R(0, 100)}%;animation-duration:${R(10, 24)}s;animation-delay:-${R(0, 20)}s`);
@@ -716,8 +705,8 @@
         <pattern id="jzBrick" width="80" height="40" patternUnits="userSpaceOnUse"><rect width="80" height="40" fill="#2a0d10"/><rect x="2" y="2" width="76" height="16" fill="#3a1216"/><rect x="-38" y="22" width="76" height="16" fill="#35101a"/><rect x="42" y="22" width="76" height="16" fill="#3d1418"/></pattern></defs>
       <rect width="1600" height="720" fill="url(#jzBrick)"/><rect width="1600" height="720" fill="#000" opacity=".35"/>
       ${Array.from({ length: 14 }, () => `<circle cx="${f1(R(280, 1320))}" cy="${f1(R(160, 520))}" r="${f1(R(18, 46))}" fill="url(#jzBok)"/>`).join('')}
-      <g class="jz-neon"><text x="800" y="250" text-anchor="middle" font-family="'Cinzel', Georgia, serif" font-style="italic" font-weight="700" font-size="110" fill="none" stroke="#ff4fa3" stroke-width="4" style="filter:drop-shadow(0 0 14px #ff4fa3)">Jazz</text>
-        <text x="800" y="300" text-anchor="middle" font-family="'Cinzel', Georgia, serif" font-size="26" fill="#ffd27a" style="filter:drop-shadow(0 0 8px #ffb347)" letter-spacing="10">LIVE TONIGHT</text></g>
+      <g class="jz-neon"><text x="1060" y="250" text-anchor="middle" font-family="'Cinzel', Georgia, serif" font-style="italic" font-weight="700" font-size="110" fill="none" stroke="#ff4fa3" stroke-width="4" style="filter:drop-shadow(0 0 14px #ff4fa3)">Jazz</text>
+        <text x="1060" y="300" text-anchor="middle" font-family="'Cinzel', Georgia, serif" font-size="26" fill="#ffd27a" style="filter:drop-shadow(0 0 8px #ffb347)" letter-spacing="10">LIVE TONIGHT</text></g>
       <rect x="0" y="720" width="1600" height="180" fill="url(#jzStage)"/>
       ${Array.from({ length: 16 }, (_, i) => `<path d="M${i * 100} 720 L${i * 100 - 60} 900" stroke="#2a160a" stroke-width="2"/>`).join('')}
       <rect x="0" y="714" width="1600" height="8" fill="#d4af37" opacity=".6"/>
@@ -787,7 +776,7 @@
   // ---------------------------------------------------------------- night: the security office gets its posters, fan, door buttons and checkered wall
   add('night', () => svg(`
       <g opacity=".9">${Array.from({ length: 40 }, (_, i) => `<rect x="${i * 40}" y="560" width="20" height="20" fill="#e9e6df" opacity=".12"/><rect x="${i * 40 + 20}" y="580" width="20" height="20" fill="#e9e6df" opacity=".12"/>`).join('')}</g>
-      <g transform="translate(470 300) rotate(-3)"><rect width="140" height="190" fill="#d9cfa8" opacity=".55"/><text x="70" y="40" text-anchor="middle" font-family="monospace" font-size="18" fill="#7a1a1a" opacity=".8">SAFETY</text><text x="70" y="62" text-anchor="middle" font-family="monospace" font-size="18" fill="#7a1a1a" opacity=".8">FIRST</text><circle cx="70" cy="120" r="34" fill="none" stroke="#7a1a1a" stroke-width="6" opacity=".7"/><path d="M70 98 V124 M70 134 V138" stroke="#7a1a1a" stroke-width="7" opacity=".7"/></g>
+      <g transform="translate(720 290) rotate(-3)"><rect width="140" height="190" fill="#d9cfa8" opacity=".55"/><text x="70" y="40" text-anchor="middle" font-family="monospace" font-size="18" fill="#7a1a1a" opacity=".8">SAFETY</text><text x="70" y="62" text-anchor="middle" font-family="monospace" font-size="18" fill="#7a1a1a" opacity=".8">FIRST</text><circle cx="70" cy="120" r="34" fill="none" stroke="#7a1a1a" stroke-width="6" opacity=".7"/><path d="M70 98 V124 M70 134 V138" stroke="#7a1a1a" stroke-width="7" opacity=".7"/></g>
       <g transform="translate(990 280) rotate(4)"><rect width="150" height="120" fill="#efe9d8" opacity=".45"/><path d="M20 90 L75 25 L130 90Z" fill="#e0a83a" opacity=".6"/><circle cx="75" cy="60" r="8" fill="#b33" opacity=".6"/><circle cx="60" cy="74" r="7" fill="#b33" opacity=".6"/><circle cx="92" cy="76" r="7" fill="#b33" opacity=".6"/><text x="75" y="112" text-anchor="middle" font-family="cursive" font-size="14" fill="#335" opacity=".7">best pizza!!</text></g>
       ${[[390, 470], [1205, 470]].map(([x, y]) => `<g transform="translate(${x} ${y})"><rect width="26" height="70" rx="3" fill="#2a2430"/><circle cx="13" cy="20" r="8" fill="#c22" class="nt-btn"/><circle cx="13" cy="48" r="8" fill="#ddd" opacity=".7"/></g>`).join('')}
       <g transform="translate(930 650)"><rect x="-4" y="0" width="8" height="70" fill="#2b2420"/><ellipse cx="0" cy="70" rx="26" ry="6" fill="#2b2420"/><circle cx="0" cy="-8" r="42" fill="none" stroke="#4a4240" stroke-width="3"/>
@@ -799,12 +788,12 @@
   add('farm', () => svg((() => {
     const u = 10; let o = '';
     // barn (left of the field)
-    o += px(40, 560, 150, 100, '#b5432f') + px(40, 560, 150, 6, '#8c2f20');
-    for (let i = 0; i < 6; i++) o += px(40 + i * u * 1.5 - 6 + 0, 560 - (i + 1) * u, 162 - i * u * 3, u, i % 2 ? '#6b3a2a' : '#5c3022');
-    o += px(85, 600, 60, 60, '#f2efe6') + px(91, 606, 48, 54, '#8c2f20') + `<path d="M91 606 L139 660 M139 606 L91 660" stroke="#f2efe6" stroke-width="6"/>`;
-    o += px(100, 572, 30, 20, '#f2efe6') + px(104, 576, 22, 12, '#3a2410');
+    const bx = 760; o += px(bx, 560, 150, 100, '#b5432f') + px(bx, 560, 150, 6, '#8c2f20');
+    for (let i = 0; i < 6; i++) o += px(bx + i * u * 1.5 - 6, 560 - (i + 1) * u, 162 - i * u * 3, u, i % 2 ? '#6b3a2a' : '#5c3022');
+    o += px(bx + 45, 600, 60, 60, '#f2efe6') + px(bx + 51, 606, 48, 54, '#8c2f20') + `<path d="M${bx + 51} 606 L${bx + 99} 660 M${bx + 99} 606 L${bx + 51} 660" stroke="#f2efe6" stroke-width="6"/>`;
+    o += px(bx + 60, 572, 30, 20, '#f2efe6') + px(bx + 64, 576, 22, 12, '#3a2410');
     // windmill (far)
-    o += `<g transform="translate(1000 600)"><path d="M-14 0 L-8 -120 L8 -120 L14 0Z" fill="#e8dcc0"/><rect x="-10" y="-130" width="20" height="14" fill="#b5432f"/><g class="fm-mill">${[0, 90, 180, 270].map((a) => `<rect x="-4" y="-200" width="8" height="76" fill="#f4efe2" transform="rotate(${a} 0 -124)"/><rect x="4" y="-196" width="14" height="60" fill="#d9cfb6" transform="rotate(${a} 0 -124)"/>`).join('')}</g></g>`;
+    o += `<g transform="translate(1040 600)"><path d="M-14 0 L-8 -120 L8 -120 L14 0Z" fill="#e8dcc0"/><rect x="-10" y="-130" width="20" height="14" fill="#b5432f"/><g class="fm-mill">${[0, 90, 180, 270].map((a) => `<rect x="-4" y="-200" width="8" height="76" fill="#f4efe2" transform="rotate(${a} 0 -124)"/><rect x="4" y="-196" width="14" height="60" fill="#d9cfb6" transform="rotate(${a} 0 -124)"/>`).join('')}</g></g>`;
     // chickens
     for (const [x, y] of [[1060, 760], [1100, 790], [980, 820]]) o += `<g class="fm-chick" transform="translate(${x} ${y})">${px(0, 0, 20, 14, '#fff')}${px(14, -10, 10, 12, '#fff')}${px(24, -6, 5, 4, '#f0b23a')}${px(16, -14, 5, 4, '#d8323a')}${px(4, 14, 3, 6, '#f0b23a')}${px(12, 14, 3, 6, '#f0b23a')}${px(19, -6, 2, 2, '#111')}</g>`;
     return o;
@@ -815,10 +804,10 @@
       <defs>${lg('cyStreet', [[0, '#0a0a18'], [1, '#02020a']])}${lg('cyHolo', [[0, '#2bf3ff', 0.75], [1, '#ff2bd6', 0.35]], 1, 1)}</defs>
       <rect x="0" y="820" width="1600" height="80" fill="url(#cyStreet)"/>
       ${Array.from({ length: 26 }, () => { const x = R(0, 1600); return `<rect x="${f1(x)}" y="${f1(R(826, 890))}" width="${f1(R(20, 90))}" height="2" fill="${pick(['#ff2a6d', '#05d9e8', '#fcee0a'])}" opacity="${f1(R(0.25, 0.6))}"/>`; }).join('')}
-      <g class="cy-koi" style="filter:drop-shadow(0 0 10px #2bf3ff)"><path d="M1040 470 C1100 420 1200 430 1240 470 C1200 510 1100 520 1040 470Z" fill="url(#cyHolo)"/><path d="M1240 470 L1290 440 L1280 470 L1290 500Z" fill="url(#cyHolo)"/>
+      <g class="cy-koi" style="filter:drop-shadow(0 0 10px #2bf3ff)" transform="translate(0 130)"><path d="M1040 470 C1100 420 1200 430 1240 470 C1200 510 1100 520 1040 470Z" fill="url(#cyHolo)"/><path d="M1240 470 L1290 440 L1280 470 L1290 500Z" fill="url(#cyHolo)"/>
         <path d="M1120 440 q20 -30 50 -20 M1120 500 q20 30 50 20" stroke="#2bf3ff" stroke-width="3" fill="none" opacity=".8"/><circle cx="1070" cy="464" r="4" fill="#fff"/>
         ${Array.from({ length: 5 }, (_, i) => `<path d="M${1090 + i * 26} 452 q10 18 0 36" stroke="#fff" stroke-opacity=".35" stroke-width="1.5" fill="none"/>`).join('')}</g>
-      <path d="M1165 540 L1120 700 L1210 700Z" fill="#2bf3ff" opacity=".06"/>`));
+      `));
 
   // ---------------------------------------------------------------- miami: the palms reflected in a glossy sea, and a pastel car on the road
   add('miami', () => svg(`<g opacity=".18" transform="translate(0 1540) scale(1 -1)">${palm(170, 900, 1.25, '#ff4fa3') + palm(1430, 900, 1.35, '#ff4fa3')}</g>`));

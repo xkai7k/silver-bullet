@@ -6,7 +6,7 @@
     neon: ['orbitron', 'kufam'], calm: ['almarai'], classic: [], cyber: ['orbitron', 'changa'], miami: ['lalezar', 'cairo'],
     farm: ['baloo-bhaijaan-2'], blocks: ['press-start-2p', 'jomhuria', 'cairo'], arcade: ['press-start-2p', 'lemonada', 'cairo'],
     souls: ['cinzel', 'rakkas', 'amiri'], pirate: ['marhey', 'cairo'], najdi: ['amiri', 'reem-kufi'], vintage: ['cinzel', 'mirza', 'amiri'],
-    night: ['vt323', 'changa'], wizard: ['cinzel', 'aref-ruqaa', 'amiri'], plain: [],
+    night: ['vt323', 'changa'], wizard: ['cinzel', 'aref-ruqaa', 'amiri'], plain: [], plaindark: [],
   };
   const have = new Set();
   const load = (f) => {

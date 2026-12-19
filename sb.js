@@ -293,7 +293,7 @@
     if (!f) { own.innerHTML = ''; own.dataset.src = ''; return; }
     if (own.dataset.src === f) return;
     own.dataset.src = f;
-    own.innerHTML = /\.(mp4|webm|mov|mkv)$/i.test(f) ? `<video src="${esc(toImageUrl(f))}" autoplay muted loop playsinline></video>` : `<div class="own-img" style="background-image:url('${esc(toImageUrl(f))}')"></div>`;
+    own.innerHTML = /\.html?$/i.test(f) ? `<iframe src="${esc(toImageUrl(f))}" sandbox="allow-scripts" tabindex="-1" style="position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none"></iframe>` : /\.(mp4|webm|mov|mkv)$/i.test(f) ? `<video src="${esc(toImageUrl(f))}" autoplay muted loop playsinline></video>` : `<div class="own-img" style="background-image:url('${esc(toImageUrl(f))}')"></div>`;
   };
 
   // ---------- Idle: after 15 minutes the menus fade and only the moving background stays ----------

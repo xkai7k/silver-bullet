@@ -3020,6 +3020,53 @@ function steamRoot() {
   });
 }
 
+// ---------- Backgrounds: your Wallpaper Engine wallpapers, and the picture on your Windows desktop ----------
+ipcMain.handle('bg:wallpaperEngine', async () => {
+  const out = [], seen = new Set();
+  try {
+    const root = await steamRoot(); if (!root) return { error: 'ما لقيت ستيم على الجهاز' };
+    const libs = new SteamLibs([root]);
+    const lf = readText(path.join(root, 'steamapps', 'libraryfolders.vdf'));
+    if (lf) for (const v of Object.values(getCI(parseVdf(lf), 'libraryfolders') || {})) { const p = typeof v === 'object' ? getCI(v, 'path') : null; if (p) libs.add(p); }
+    const dirs = [];
+    for (const l of libs) {
+      dirs.push(path.join(l, 'steamapps', 'workshop', 'content', '431960'));
+      dirs.push(path.join(l, 'steamapps', 'common', 'wallpaper_engine', 'projects', 'myprojects'));
+      dirs.push(path.join(l, 'steamapps', 'common', 'wallpaper_engine', 'projects', 'defaultprojects'));
+    }
+    for (const d of dirs) {
+      let subs = []; try { subs = fs.readdirSync(d); } catch { continue; }
+      for (const sd of subs) {
+        const dir = path.join(d, sd);
+        try {
+          const pj = JSON.parse(readText(path.join(dir, 'project.json')) || '{}');
+          const type = String(pj.type || '').toLowerCase(), file = pj.file ? path.join(dir, pj.file) : '';
+          if (!file || seen.has(file)) continue; seen.add(file);
+          const ok = (type === 'video' && /\.(mp4|webm|mov|mkv)$/i.test(file)) || (type === 'web' && /\.html?$/i.test(file));
+          out.push({ title: String(pj.title || sd), type, file, preview: pj.preview ? path.join(dir, pj.preview) : '', ok: ok && fs.existsSync(file) });
+        } catch {}
+      }
+    }
+  } catch (e) { log('wallpaper engine list', e.message); }
+  out.sort((a, b) => (b.ok - a.ok) || a.title.localeCompare(b.title));
+  return { list: out };
+});
+ipcMain.handle('bg:desktop', () => new Promise((resolve) => {
+  execFile('reg', ['query', 'HKCU\\Control Panel\\Desktop', '/v', 'WallPaper'], { windowsHide: true }, (_e, outTxt) => {
+    const m = /WallPaper\s+REG_SZ\s+(.+)/i.exec(outTxt || ''); const p = m ? m[1].trim() : '';
+    // a copy of it: Windows changes or deletes its own copy when the wallpaper changes (slideshow)
+    const src = p && fs.existsSync(p) ? p : path.join(process.env.APPDATA || '', 'Microsoft', 'Windows', 'Themes', 'TranscodedWallpaper');
+    try {
+      if (!fs.existsSync(src)) return resolve({ error: 'ما لقيت خلفية سطح المكتب' });
+      const ext = (/\.(jpe?g|png|webp|bmp|gif)$/i.exec(src) || ['.jpg'])[0];
+      const dest = path.join(app.getPath('userData'), 'desktop-wallpaper-' + Date.now() + ext);
+      for (const f of fs.readdirSync(app.getPath('userData'))) if (/^desktop-wallpaper-/.test(f)) try { fs.unlinkSync(path.join(app.getPath('userData'), f)); } catch {}
+      fs.copyFileSync(src, dest);
+      resolve({ file: dest });
+    } catch (e) { resolve({ error: 'ما قدرت آخذ خلفية سطح المكتب: ' + e.message }); }
+  });
+}));
+
 // ---------- Install a Steam game you own, from the phone ----------
 // Steam's own install link only opens a window that waits for a click on the PC. Instead the game is put on
 // Steam's list as "needs downloading" (an app manifest, the same file Steam writes itself) and Steam is

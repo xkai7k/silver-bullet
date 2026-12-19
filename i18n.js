@@ -159,6 +159,7 @@
     "المناوبة الليلية (رعب خفيف)":"Night shift (light horror)",
     "مدرسة السحر":"Magic school",
     "بدون ثيم (فاتح وبسيط)":"No theme (light and simple)",
+    "بدون ثيم (غامق وبسيط)":"No theme (dark and simple)",
     "سهران":"Up late",
     "هلا":"Hi",
     "آخر ما فتحت":"Last opened",

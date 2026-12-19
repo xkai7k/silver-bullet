@@ -629,3 +629,46 @@ dialog .actions > .btn:not(.icon) { min-width: 108px; padding-inline: 22px; }
 @keyframes fmPeck { 50% { translate: 0 3px; } }
 .scene-cyber .cy-koi { animation: cyKoi 9s ease-in-out infinite alternate; }
 @keyframes cyKoi { from { transform: translate(-30px, 8px); opacity: .7; } to { transform: translate(30px, -8px); opacity: 1; } }
+
+/* ---------- easy on the eyes: nothing in a scene blinks hard or flickers; lights breathe slowly instead ---------- */
+.scene-svg { direction: ltr; }
+#scene .flicker, #scene .f2, .scene-arcade .ar-sign, .scene-jazz .jz-neon { animation: eyeGlow 6s ease-in-out infinite alternate !important; }
+@keyframes eyeGlow { from { opacity: .82; } to { opacity: 1; } }
+.scene-arcade .ar-bulb { animation: eyeGlow 3s ease-in-out infinite alternate !important; }
+.scene-arcade .ar-bulb.b1 { animation-delay: -1s !important; } .scene-arcade .ar-bulb.b2 { animation-delay: -2s !important; }
+.scene-arcade .ar-scr, .scene-arcade .ar-coin { animation: eyeGlow 4s ease-in-out infinite alternate !important; }
+.scene-arcade .coin { animation: eyeGlow 3s ease-in-out infinite alternate !important; }
+.scene-arcade .crt-lines { opacity: .45; }
+.scene-cyber .cy-ad { animation: none !important; }
+.scene-cyber .rain { opacity: .25 !important; }
+.scene-night .nt-btn { animation: eyeGlow 3s ease-in-out infinite alternate !important; }
+.scene-night .nt-static { opacity: .025 !important; animation: none !important; }
+.scene-night .nt-screen, .scene-night .nt-rec { animation: eyeGlow 3s ease-in-out infinite alternate !important; }
+.scene-night .nt-lamp { animation: eyeGlow 7s ease-in-out infinite alternate !important; }
+.scene-vintage .grain { animation: none !important; opacity: .3; }
+.scene-blocks .mc-torch, .scene-jazz .jz-flame, .scene-souls .sl-coil, .scene-souls .sl-embers { animation-duration: 3s !important; }
+.scene-souls .sl-flames path { animation-duration: 1.6s !important; }
+.scene-souls .sl-flames .sl-f2 { animation-duration: 1.3s !important; } .scene-souls .sl-flames .sl-f3 { animation-duration: 1.9s !important; }
+.scene-night .nt-fan { animation-duration: 1.2s !important; }
+.scene-wizard .wz-shoot { animation-duration: 18s !important; }
+.scene-miami::before { display: none; }
+.scene-aero .scene-svg { filter: saturate(.9) brightness(.96); }
+.scene-glass .spark { box-shadow: 0 0 6px rgba(160,190,255,.6); }
+body .topbar h1 { animation: none !important; }
+body[data-theme="night"]::before { animation: eyeGlow 2.5s ease-in-out infinite alternate !important; }
+
+/* =====================================================================================================
+   20. بدون ثيم (غامق) — the plain theme in dark: flat, quiet, soft greys, nothing moving
+   ===================================================================================================== */
+[data-theme="plaindark"] {
+  --font: 'Segoe UI Variable Text', 'Segoe UI', 'Tajawal', sans-serif; --title-font: 'Segoe UI Variable Display', 'Segoe UI', 'Tajawal', sans-serif;
+  --bg: #16181d; --text: #e6e8ec; --muted: rgba(230, 232, 236, .66); --card: #1f2229; --card-hover: #262a32; --border: rgba(255, 255, 255, .08);
+  --accent: #5b8def; --accent-text: #fff; --radius: 14px; --blur: none; --shadow: 0 2px 10px rgba(0, 0, 0, .25);
+  --tint: rgba(22, 24, 29, .92); --gloss: none; --bevel: none; --panel: #1c1f25; --panel-text: #e6e8ec; --halo: none;
+  --ring: #5b8def; --sec-line: #5b8def;
+}
+body[data-theme="plaindark"] .scene, body[data-theme="plaindark"] #scene, body[data-theme="plaindark"] #bg { display: none !important; }
+body[data-theme="plaindark"] :is(.tile .cover, .shelf-card, .mini .cover, .recent .cover) { border: 1px solid rgba(255,255,255,.06); box-shadow: 0 1px 2px rgba(0,0,0,.3), 0 6px 18px rgba(0,0,0,.25); }
+body[data-theme="plaindark"] .tile:hover .cover, body[data-theme="plaindark"] .tile:focus .cover { transform: translateY(-4px); box-shadow: 0 0 0 2px #5b8def, 0 14px 30px rgba(0,0,0,.4); }
+body[data-theme="plaindark"] .topbar h1 { font-weight: 700; }
+body[data-theme="plaindark"] .shelf-card .meta { text-shadow: 0 1px 6px rgba(0,0,0,.6); }

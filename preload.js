@@ -4,6 +4,8 @@ contextBridge.exposeInMainWorld('api', {
   save: (d) => ipcRenderer.invoke('data:save', d),
   launch: (target, itemId, args, isGame) => ipcRenderer.invoke('launch', target, itemId, args, isGame),
   pickFile: (kind) => ipcRenderer.invoke('pick:file', kind),
+  bgWallpaperEngine: () => ipcRenderer.invoke('bg:wallpaperEngine'),
+  bgDesktop: () => ipcRenderer.invoke('bg:desktop'),
   pickDir: () => ipcRenderer.invoke('pick:dir'),
   fileIcon: (p) => ipcRenderer.invoke('file:icon', p),
   fileInfo: (p) => ipcRenderer.invoke('file:info', p),

@@ -312,6 +312,7 @@ const THEMES = [
   { id: 'night', name: 'المناوبة الليلية (رعب خفيف)' },
   { id: 'wizard', name: 'مدرسة السحر' },
   { id: 'plain', name: 'بدون ثيم (فاتح وبسيط)' },
+  { id: 'plaindark', name: 'بدون ثيم (غامق وبسيط)' },
 ];
 
 let data;
@@ -3021,6 +3022,21 @@ $('#setName').onchange = () => { data.user = { ...(data.user || {}), name: $('#s
 $('#setBright').oninput = () => { data.settings.brightness = Number($('#setBright').value) / 100; save(); window.SB?.applyLook(); };
 $('#setAfk').onchange = () => { data.settings.afk = $('#setAfk').checked; save(); };
 $('#setBgPick').onclick = async () => { const f = await pv.pickFile('media'); if (f) { data.settings.customBg = f; save(); window.SB?.applyLook(); toast('صارت خلفيتك'); } };
+$('#setBgDesk').onclick = async () => { const r = await pv.bgDesktop?.().catch(() => null); if (!r?.file) return toast(r?.error || 'ما قدرت'); data.settings.customBg = r.file; save(); window.SB?.applyLook(); toast('🖥 صارت خلفية سطح المكتب'); };
+$('#setBgWE').onclick = async () => {
+  const r = await pv.bgWallpaperEngine?.().catch(() => null);
+  if (!r || r.error) return toast(r?.error || 'ما قدرت أدوّر');
+  if (!r.list.length) return toast('ما لقيت خلفيات Wallpaper Engine على الجهاز');
+  const d = document.createElement('dialog'); d.className = 'we-pick';
+  d.innerHTML = `<h3 style="margin:0 0 4px">🖼 خلفياتك في Wallpaper Engine</h3><p class="hint" style="margin:0 0 12px">الفيديو والويب تشتغل هنا. خلفيات "Scene" تشتغل بس داخل Wallpaper Engine نفسه.</p>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px;max-height:60vh;overflow:auto;padding:2px">${r.list.map((w, n) => `<button type="button" class="we-item" data-n="${n}" ${w.ok ? '' : 'disabled'} style="display:grid;gap:6px;padding:6px;border-radius:10px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.04);text-align:start;cursor:${w.ok ? 'pointer' : 'not-allowed'};opacity:${w.ok ? 1 : .45};color:inherit">
+      <span style="aspect-ratio:16/9;border-radius:6px;background:#111 center/cover no-repeat url('${esc(toImageUrl(w.preview))}')"></span><b dir="auto" style="font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(w.title)}</b><small style="opacity:.6">${w.type === 'video' ? 'فيديو' : w.type === 'web' ? 'ويب' : w.type === 'scene' ? 'Scene (ما يشتغل هنا)' : esc(w.type)}</small></button>`).join('')}</div>
+    <div style="display:flex;justify-content:flex-end;margin-top:12px"><button type="button" class="btn ghost" data-close>إغلاق</button></div>`;
+  document.body.appendChild(d); d.showModal();
+  d.addEventListener('close', () => d.remove());
+  d.querySelector('[data-close]').onclick = () => d.close();
+  d.querySelectorAll('.we-item').forEach((b) => b.onclick = () => { const w = r.list[+b.dataset.n]; if (!w?.ok) return; data.settings.customBg = w.file; save(); window.SB?.applyLook(); d.close(); toast('🖼 صارت خلفيتك: ' + w.title); });
+};
 $('#setBgClear').onclick = () => { delete data.settings.customBg; save(); window.SB?.applyLook(); toast('رجعت خلفية الثيم'); };
 // ---- your look: avatar top-right ----
 function drawAvatar() { const b = $('#avatarBtn'); const a = data.settings?.avatar; b.hidden = !a; if (a) b.querySelector('img').src = toImageUrl(a); }
