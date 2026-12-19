@@ -142,6 +142,11 @@
 
   <dialog id="themePicker">
     <h2>اختر الثيم</h2>
+    <div class="bg-row" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 14px;position:sticky;top:-2px;z-index:3;padding:10px 4px;background:var(--panel, #151b2b);border-bottom:1px solid var(--border, rgba(255,255,255,.12))"><b style="font-size:14px">🖼 الخلفية:</b>
+      <button type="button" class="btn ghost sm" id="setBgClear" title="الرسمة اللي مع الثيم">رسمة الثيم</button>
+      <button type="button" class="btn ghost sm" id="setBgWE" title="الخلفيات اللي عندك في Wallpaper Engine (الفيديو والويب)">من Wallpaper Engine</button>
+      <button type="button" class="btn ghost sm" id="setBgDesk" title="نفس الصورة اللي على سطح المكتب">خلفية سطح المكتب</button>
+      <button type="button" class="btn ghost sm" id="setBgPick" title="أي صورة أو فيديو من جهازك">📁 صورة أو فيديو…</button></div>
     <div class="theme-grid" id="themeGrid"></div>
     <div class="actions"><button type="button" class="btn ghost" id="themeClose">تم</button></div>
   </dialog>
@@ -204,13 +209,14 @@
         <label class="check"><input type="checkbox" id="setAfk"> إذا ما لمست شي ١٥ دقيقة، تختفي القوائم ويبقى المنظر المتحرك (يرجع أول ما تحرك الماوس أو اليد)</label>
       </div>
       <div class="set-sec"><h4>اللعب</h4>
+        <div class="set-row"><span>حسابات ستيم وإيبك على جهازك (شيل حساب خويك من وقتك)</span><button type="button" class="btn ghost sm" id="setAccounts">👤 الحسابات</button></div>
         <label>⏱ حد اللعب اليومي (يجيك تنبيه هنا وعلى الجوال لما توصله)<select id="setPlayLimit"><option value="0">بدون حد</option><option value="60">ساعة</option><option value="120">ساعتين</option><option value="180">٣ ساعات</option><option value="240">٤ ساعات</option><option value="300">٥ ساعات</option><option value="360">٦ ساعات</option></select></label>
       </div>
     </div>
     <div id="setLook" hidden>
       <div class="set-sec"><h4>صورتك والخلفية</h4>
         <div class="set-row"><span>صورتك (تطلع فوق يمين)</span><button type="button" class="btn ghost sm" id="setAvatarPick">اختر صورة…</button><button type="button" class="btn ghost sm" id="setAvatarClear">بدون</button></div>
-        <div class="set-row"><span>خلفية من عندك بدل رسمة الثيم</span><button type="button" class="btn ghost sm" id="setBgWE" title="الخلفيات اللي عندك في Wallpaper Engine (الفيديو والويب)">🖼 من Wallpaper Engine</button><button type="button" class="btn ghost sm" id="setBgDesk" title="نفس الصورة اللي على سطح المكتب">🖥 خلفية سطح المكتب</button><button type="button" class="btn ghost sm" id="setBgPick">📁 صورة أو فيديو…</button><button type="button" class="btn ghost sm" id="setBgClear">بدون (رسمة الثيم)</button></div>
+        
         <label class="range">إضاءة البرنامج <input type="range" id="setBright" min="40" max="130" step="5"></label>
       </div>
       <div class="set-sec"><h4>العرض</h4>

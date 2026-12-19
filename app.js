@@ -267,9 +267,19 @@ const accHours = (i) => {
   const off = new Set(data.skipAccounts || []);
   const e = Object.entries(i.steamByAcc || {}).filter(([k, v]) => v > 0 && !off.has(k));
   if (e.length < 2) return '';
-  return e.sort((a, b) => b[1] - a[1]).map(([k, v]) => `${(data.accNames || {})[k] || k.replace('steam:', '')}: ${fmtTime(v)}`).join(' | ');
+  return e.sort((a, b) => b[1] - a[1]).map(([k, v]) => `${accName(k)}: ${fmtTime(v)}`).join(' | ');
 };
-const playMinutes = (i) => Math.round((i.playtime || 0) / 60) + (i.steamMinutes || 0);
+// The hours of a game. Steam keeps its own count, which already has the time you played from here, so the two are never
+// added together (that doubled the hours): the bigger one counts. With an account taken out, only Steam's count of the
+// accounts that stay is used (this app can't tell whose account was signed in when it timed a game).
+// Games from other stores (Battle.net, EA, Ubisoft, emulators…) only have the time this app timed.
+const playMinutes = (i) => {
+  const mine = Math.round((i.playtime || 0) / 60);
+  if (i.steamMinutes === undefined) return mine;
+  return (data.skipAccounts || []).some((k) => k.startsWith('steam:')) && i.steamByAcc ? (i.steamMinutes || 0) : Math.max(mine, i.steamMinutes || 0);
+};
+// an account's name, never an e-mail address
+const accName = (k) => { const n = String((data.accNames || {})[k] || ''); return !n || n.includes('@') ? 'حساب ' + k.replace('steam:', '').slice(-4) : n; };
 const fmtTime = (m) => m >= 60 ? `${Math.floor(m / 60)} س${m % 60 ? ` ${m % 60} د` : ''}` : `${m} د`;
 // Which season / episode a site is on, read from the page's title and address ("الموسم الاول الحلقة 17", "S02E05",
 // ".../season-1/episode-10", "الحلقة-10"). Shown on the Watch tiles, "كمّل من وين وقفت" and the "watch with me" page.
@@ -636,7 +646,7 @@ function markSeen(ids) { data.seen ||= {}; let n = 0; for (const id of ids) if (
 function newCount() { return allItems().filter(isNewItem).length; }
 function tileHtml(i, p = page()) {
   const game = isGameItem(i, p);
-  const a = game ? avgRating(i) : null, m = playMinutes(i), accT = accHours(i);
+  const a = game ? avgRating(i) : null, m = playMinutes(i);
   return `
     <div class="tile ${selection.has(i.id) ? 'picked' : ''} ${isNewItem(i) ? 'is-new' : ''} ${(data.missing || []).includes(i.id) ? 'missing' : ''}" tabindex="0" data-item="${i.id}" draggable="true">
       ${coverHtml(i)}${i.pinTop ? '<span class="pin-badge" title="مثبّتة أول القائمة">📍</span>' : ''}${isNewItem(i) ? '<span class="new-badge">جديد</span>' : ''}${(data.missing || []).includes(i.id) ? '<span class="miss-badge" title="ملفه انحذف أو انتقل">⚠ مو موجود</span>' : ''}
@@ -644,7 +654,7 @@ function tileHtml(i, p = page()) {
       ${game ? `<button class="rate-btn" data-rate="${i.id}" title="تقييم">★</button>` : ''}
       <div class="label">${esc(i.name)}</div>
       ${!game && i.lastUrl && isWeb(i.lastUrl) && (epOf(i.lastNote, i.lastUrl) || i.lastTime) ? `<div class="sub ep">📺 ${esc([epOf(i.lastNote, i.lastUrl), i.lastTime ? `⏱ ${fmtClock(i.lastTime)}` : ''].filter(Boolean).join(' • '))}</div>` : ''}
-      ${i.desc ? `<div class="sub desc">${esc(i.desc)}</div>` : `<div class="sub">${esc([...(i.categories || []).filter((c) => c !== i.platformLabel), accT || (m ? fmtTime(m) : '')].filter(Boolean).join(' • '))}</div>`}
+      ${i.desc ? `<div class="sub desc">${esc(i.desc)}</div>` : `<div class="sub">${esc([...(i.categories || []).filter((c) => c !== i.platformLabel), m ? fmtTime(m) : ''].filter(Boolean).join(' • '))}</div>`}
     </div>`;
 }
 
@@ -719,9 +729,10 @@ function renderPage() {
         ${p.items.length > 8 ? `<label class="pg-search"><span>🔍</span><input id="pgSearch" type="search" autocomplete="off" placeholder="${p.type === 'games' ? 'دوّر على لعبة…' : 'دوّر…'}  (Ctrl+F)" value="${esc(pageQuery.id === p.id ? pageQuery.q : '')}"><b id="pgCount"></b></label>` : ''}
         ${nNew ? `<button class="btn ghost sm new-clear" id="clearNew">✓ شيل علامة "جديد" عن الكل (${nNew})</button>` : ''}
       </div>` : '';
-    const seg = p.type === 'games' ? `<div class="seg pg-seg"><button data-gt="games" class="${gamesTab === 'games' ? 'on' : ''}">🎮 الألعاب</button><button data-gt="tor" class="${gamesTab === 'tor' ? 'on' : ''}">🧲 التورنت <small>${(data.torLib || []).filter((t) => t.state !== 'done').length || ''}</small></button><button data-gt="space" class="${gamesTab === 'space' ? 'on' : ''}">💾 المساحة</button><button data-gt="stats" class="${gamesTab === 'stats' ? 'on' : ''}">📊 وقتي</button><button data-gt="deals" class="${gamesTab === 'deals' ? 'on' : ''}">🎁 عروض</button></div>` : '';
+    const seg = p.type === 'games' ? `<div class="seg pg-seg"><button data-gt="games" class="${gamesTab === 'games' ? 'on' : ''}">🎮 الألعاب</button><button data-gt="tor" class="${gamesTab === 'tor' ? 'on' : ''}">🧲 التورنت <small>${(data.torLib || []).filter((t) => t.state !== 'done').length || ''}</small></button><button data-gt="space" class="${gamesTab === 'space' ? 'on' : ''}">💾 المساحة</button><button data-gt="stats" class="${gamesTab === 'stats' ? 'on' : ''}">📊 وقتي</button><button data-gt="deals" class="${gamesTab === 'deals' ? 'on' : ''}">🎁 عروض</button>${inElectron ? '<button data-acc-open title="شيل حساب خويك أو رجّعه، واختر الساعات مجموعة أو كل حساب لحاله">👤 الحسابات</button>' : ''}</div>` : '';
     view.innerHTML = seg + chips + tools + body + (p.items.length ? '' : `<div class="empty">${emptyMsg}</div>`) + '<div class="empty small" id="noHits" hidden>ما لقيت شي بهالاسم</div>';
     view.querySelectorAll('[data-gt]').forEach((b) => b.onclick = () => { gamesTab = b.dataset.gt; renderPage(); });
+    view.querySelector('[data-acc-open]')?.addEventListener('click', openAccounts);
     if (p.type === 'games' && gamesTab === 'tor') { renderTorLib(seg); return; }
     if (p.type === 'games' && gamesTab === 'space') { renderSpace(seg, p); return; }
     if (p.type === 'games' && gamesTab === 'stats') { renderStats(seg); return; }
@@ -3022,6 +3033,7 @@ $('#setName').onchange = () => { data.user = { ...(data.user || {}), name: $('#s
 $('#setBright').oninput = () => { data.settings.brightness = Number($('#setBright').value) / 100; save(); window.SB?.applyLook(); };
 $('#setAfk').onchange = () => { data.settings.afk = $('#setAfk').checked; save(); };
 $('#setBgPick').onclick = async () => { const f = await pv.pickFile('media'); if (f) { data.settings.customBg = f; save(); window.SB?.applyLook(); toast('صارت خلفيتك'); } };
+$('#setAccounts') && ($('#setAccounts').onclick = () => openAccounts());
 $('#setBgDesk').onclick = async () => { const r = await pv.bgDesktop?.().catch(() => null); if (!r?.file) return toast(r?.error || 'ما قدرت'); data.settings.customBg = r.file; save(); window.SB?.applyLook(); toast('🖥 صارت خلفية سطح المكتب'); };
 $('#setBgWE').onclick = async () => {
   const r = await pv.bgWallpaperEngine?.().catch(() => null);
@@ -4009,10 +4021,11 @@ function renderStats(seg) {
   if (inElectron) drawAccounts(seg);
 }
 // 👤 which Steam / Epic accounts on this PC count toward your hours and library
-async function drawAccounts(seg) {
-  const box = $('#accList'); if (!box || !pv.accountsList) return;
+async function drawAccounts(seg, box = $('#accList')) {
+  if (!box || !pv.accountsList) return;
   const list = await pv.accountsList().catch(() => []);
-  if (!$('#accList')) return;
+  if (!box.isConnected) return;
+  const redraw = () => { if (box.closest('dialog')) { drawAccounts(seg, box); if (currentPageId === 'games') renderPage(); } else if (currentPageId === 'games' && gamesTab === 'stats') renderStats(seg); else drawAccounts(seg, box); };
   const off = new Set(data.skipAccounts || []);
   for (const a of list) if (a.key.startsWith('steam:') && a.name) (data.accNames ||= {})[a.key] = a.name;
   const mode = data.steamTimeMode || 'split';
@@ -4020,14 +4033,14 @@ async function drawAccounts(seg) {
       <button type="button" class="chip ${mode === 'sum' ? 'on' : ''}" data-mode="sum" title="ساعات الحسابات تنجمع في رقم واحد">➕ مجموع</button>
       <button type="button" class="chip ${mode === 'split' ? 'on' : ''}" data-mode="split" title="كل حساب وساعاته لحاله (الرقم الكبير = أكثر حساب لعبها)">👥 كل حساب لحاله</button></div>` : '';
   box.innerHTML = modeHtml + list.map((a) => `<button type="button" class="acc ${off.has(a.key) ? 'off' : 'on'}" data-k="${esc(a.key)}" title="${off.has(a.key) ? 'اضغط يرجع ينحسب' : 'اضغط يطلع من وقتك'}">
-      <span class="acc-ic">${off.has(a.key) ? '✕' : '✓'}</span><b dir="auto">${esc(a.name)}</b>
+      <span class="acc-ic">${off.has(a.key) ? '✕' : '✓'}</span><b dir="auto">${esc(String(a.name || '').includes('@') ? (a.kind + ' ' + String(a.key).slice(-4)) : a.name)}</b>
       <small>${a.kind}${a.recent ? ' • المسجّل الحين' : ''}${a.games ? ` • ${a.games} لعبة • ${fmtTime(a.minutes)}` : ''}</small></button>`).join('') || '<div class="empty small">ما لقيت حسابات ستيم أو إيبك على الجهاز</div>';
   box.querySelectorAll('[data-mode]').forEach((b) => b.onclick = async () => {
     if (data.steamTimeMode === b.dataset.mode) return;
     data.steamTimeMode = b.dataset.mode; save();
     const g = page('games'); if (g) await runImport('steam', g, true);
     toast(b.dataset.mode === 'sum' ? '➕ صارت ساعات الحسابات مجموعة' : '👥 صار كل حساب وساعاته لحاله');
-    if (currentPageId === 'games' && gamesTab === 'stats') renderStats(seg); else drawAccounts(seg);
+    redraw();
   });
   box.querySelectorAll('.acc').forEach((b) => b.onclick = async () => {
     const k = b.dataset.k, a = list.find((x) => x.key === k);
@@ -4053,9 +4066,23 @@ async function drawAccounts(seg) {
     }
     pv.log(`accounts: ${k} ${out ? 'out' : 'back in'}`);
     toast(out ? `✕ شلت ${a?.name || k} من حسابك` : `✓ رجّعت ${a?.name || k}`);
-    if (currentPageId === 'games' && gamesTab === 'stats') renderStats(seg);
+    redraw();
   });
 }
+// 👤 the accounts window: from the games page (next to the tabs) or the settings
+function openAccounts() {
+  const d = document.createElement('dialog'); d.className = 'acc-dlg';
+  d.innerHTML = `<h2 style="margin:0 0 6px">👤 حسابات الألعاب على جهازك</h2>
+    <p class="hint" style="margin:0 0 12px">اضغط على أي حساب (مثل حساب خويك) وتختفي ألعابه وساعاته. اضغطه مرة ثانية وترجع.</p>
+    <div class="acc-list" id="accListDlg"><div class="empty small">أدوّر على الحسابات…</div></div>
+    <div class="actions"><button type="button" class="btn ghost" data-close>تم</button></div>`;
+  document.body.appendChild(d); d.showModal();
+  d.addEventListener('close', () => d.remove());
+  d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
+  d.querySelector('[data-close]').onclick = () => d.close();
+  drawAccounts(null, d.querySelector('#accListDlg'));
+}
+window.openAccounts = openAccounts;
 // 📤 the year summary as a picture: saved in Pictures ← Silver Bullet Cards and copied, ready to paste in Discord or WhatsApp
 async function shareYearCard() {
   const card = $('#yearCard'); if (!card || !pv.shotRegion) return;

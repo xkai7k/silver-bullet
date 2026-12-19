@@ -159,7 +159,7 @@
     `<div class="wave w1"></div><div class="wave w2"></div><div class="wave w3"></div>`;
   SCENES.najdi = () => `<div class="najdi-sky"></div><div class="moon najdi-moon"></div>` +
     parts('star', 50, () => `left:${R(0, 100)}%;top:${R(0, 40)}%;animation-duration:${R(2, 6)}s;animation-delay:-${R(0, 6)}s`) +
-    svg(hills(720, 22, '#7a4a26', 4) + najdiTown(760, '#a8683a', '#ffcf7a') +
+    svg(hills(720, 22, '#7a4a26', 4) + najdiTown(814, '#a8683a', '#ffcf7a') +
       palm(120, 820, 0.9, '#2d1a0c') + palm(260, 840, 0.7, '#2d1a0c') + palm(1470, 830, 1, '#2d1a0c') + palm(1330, 850, 0.75, '#2d1a0c') +
       `<path d="M0 820 Q400 780 800 815 T1600 805 L1600 900 L0 900 Z" fill="#c8925a"/>`) +
     `<div class="sadu"></div>` + parts('sand', 30, () => `left:${R(0, 100)}%;top:${R(50, 95)}%;animation-duration:${R(8, 18)}s;animation-delay:-${R(0, 18)}s`);
@@ -236,7 +236,9 @@
       <rect x="0" y="770" width="1600" height="130" fill="url(#wzFloor)"/>
       ${[0, 1, 2, 3].map((i) => { const x = 140 + i * 360; return `<path d="M${x} 900 L${x + 70} 790 L${x + 160} 790 L${x + 150} 900 Z" fill="#3a2414"/><path d="M${x + 70} 790 L${x + 160} 790" stroke="#5a3a20" stroke-width="4"/>` +
         Array.from({ length: 4 }, (_, k) => `<rect x="${x + 82 + k * 18}" y="${812 + k * 22}" width="5" height="10" fill="#f4ecd6"/><circle cx="${x + 84.5 + k * 18}" cy="${806 + k * 22}" r="16" fill="url(#wzGlow)"/>`).join(''); }).join('')}`) +
-    parts('candle', 30, () => `left:${R(2, 98)}%;top:${R(6, 52)}%;animation-duration:${R(5, 11)}s;animation-delay:-${R(0, 10)}s;transform:scale(${R(0.6, 1.1).toFixed(2)})`);
+    [[12, 0.75, 9], [22, 0.9, 8], [33, 1.05, 7]].map(([top, sc, n], r) => Array.from({ length: n }, (_, k) => {
+      const left = 44 + (k + (r % 2) * 0.5) * (54 / n);
+      return `<i class="candle" style="left:${left.toFixed(1)}%;top:${top}%;scale:${sc};animation-duration:${(6 + ((k * 7 + r * 3) % 5)).toFixed(1)}s;animation-delay:-${((k * 1.7 + r) % 6).toFixed(1)}s"></i>`; }).join('')).join('');
 
   // --- the farm: a pixel-art farm in the morning — farmhouse, tilled rows with crops, fence, trees ---
   function pixTree(x, base, u) {
@@ -818,7 +820,7 @@
 
   // ---------------------------------------------------------------- blocks: a small floating block island at sunset (a nod, not a whole world)
   SCENES.blocks = () => parts('cloud block', 4, () => `top:${R(14, 30)}%;animation-duration:${R(90, 150)}s;animation-delay:-${R(0, 120)}s`) + svg((() => {
-    const a = 38, ox = 1150, oy = 330;
+    const a = 40, ox = 1120, oy = 520;
     const P = (x, y, z) => [ox + (x - y) * a, oy + (x + y) * a / 2 - z * a];
     const lerp = (p, q, t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
     // a face split into 4×4 "pixels": c(u, v) gives each one's colour (u across, v down)
@@ -849,8 +851,6 @@
       if ((i === 0 || i === 5) && (j === 0 || j === 5)) continue;
       put(i, j, 0, (i === 3 || i === 4) && j === 4 ? 'water' : 'grass');
       put(i, j, -1, 'dirt');
-      if (i > 0 && i < 5 && j > 0 && j < 5) put(i, j, -2, 'stone');
-      if (i > 1 && i < 4 && j > 1 && j < 4) put(i, j, -3, 'stone');
     }
     put(1, 1, 1, 'grass'); put(1, 2, 1, 'grass');
     // the tree
@@ -874,15 +874,19 @@
     }
     const [lx, ly] = P(4.5, 1.5, 2); island += `<circle cx="${f1(lx)}" cy="${f1(ly - 10)}" r="46" fill="url(#mcLamp)"/>`;
     // a few small blocks floating near it
-    const floaters = [[-5, 3, 2, 'gold', 'f1'], [8, 0, 3, 'grass', 'f2'], [7, 6, -1, 'stone', 'f3']].map(([i, j, k, kind, cl]) => `<g class="mc-float ${cl}">${cube({ i, j, k, kind })}</g>`).join('');
+    const floaters = '';
     const bands = ['#2b2a5e', '#3d3270', '#5a3a7a', '#83457e', '#b2557a', '#d9706e', '#ee9466', '#f6b56a', '#f9cf7c'];
     return `<defs>${rg('mcLamp', [[0, '#ffe28a', 0.45], [1, '#ffe28a', 0]])}</defs>
       ${bands.map((c, n) => `<rect x="0" y="${n * 100 - 10}" width="1600" height="110" fill="${c}"/>`).join('')}
       ${Array.from({ length: 30 }, () => `<rect x="${f1(R(0, 1600))}" y="${f1(R(0, 260))}" width="4" height="4" fill="#fff" opacity="${f1(R(0.3, 0.8))}"/>`).join('')}
-      <rect x="1400" y="560" width="110" height="110" fill="#ffe08a"/><rect x="1384" y="544" width="142" height="142" fill="#ffd27a" opacity=".25"/>
+      <rect x="1400" y="470" width="110" height="110" fill="#ffe08a"/><rect x="1384" y="454" width="142" height="142" fill="#ffd27a" opacity=".25"/>
       <rect x="0" y="780" width="1600" height="120" fill="#3a5a8a"/><rect x="0" y="780" width="1600" height="6" fill="#f9cf7c" opacity=".6"/>
       ${Array.from({ length: 14 }, () => `<rect x="${f1(R(600, 1600))}" y="${f1(R(800, 880))}" width="${f1(R(30, 90))}" height="4" fill="#f6b56a" opacity=".35"/>`).join('')}
-      <g class="mc-island">${island}</g>${floaters}`;
+      <g>${island}</g>
+      <path d="${(() => { const pts = [P(-0.6, -0.6, -0.5), P(6.6, -0.6, -0.5), P(6.6, 6.6, -0.5), P(-0.6, 6.6, -0.5)]; return 'M' + pts.map((p) => p.map(f1).join(' ')).join(' L') + ' Z'; })()}" fill="#3a5a8a" opacity=".0"/>
+      <rect x="0" y="${f1(P(6, 6, -1)[1] - 18)}" width="1600" height="400" fill="#3a5a8a" opacity=".92"/>
+      <rect x="0" y="${f1(P(6, 6, -1)[1] - 18)}" width="1600" height="4" fill="#f9cf7c" opacity=".5"/>
+      ${Array.from({ length: 8 }, (_, n) => `<rect x="${f1(ox - 260 + n * 70)}" y="${f1(P(6, 6, -1)[1] - 10 + (n % 3) * 8)}" width="${36 + (n % 2) * 20}" height="4" fill="#cfe3ff" opacity=".45"/>`).join('')}`;
   })(), 'shape-rendering="crispEdges"');
 
   // ---------------------------------------------------------------- jazz: real-looking instruments on the club stage
@@ -1012,12 +1016,12 @@
 
   // ---------------------------------------------------------------- najdi: a minaret, carved doors, lanterns and a coffee fire in front
   add('najdi', () => svg(`
-      <defs>${lg('njMin', [[0, '#b77a46'], [1, '#8a552c']], 1, 0)}${rg('njFire', [[0, '#ffcf6b', 0.65], [1, '#ff8a2a', 0]])}${rg('njLamp', [[0, '#ffd98a', 0.6], [1, '#ffb347', 0]])}</defs>
-      <g transform="translate(1180 760)"><path d="M-34 0 L-22 -330 H22 L34 0 Z" fill="url(#njMin)"/>
+      <defs>${lg('njMin', [[0, '#b77a46'], [1, '#8a552c']], 1, 0)}${lg('njBrass', [[0, '#f4d58a'], [0.5, '#c9a24a'], [1, '#7a5418']], 1, 1)}${rg('njFire', [[0, '#ffcf6b', 0.65], [1, '#ff8a2a', 0]])}${rg('njLamp', [[0, '#ffd98a', 0.6], [1, '#ffb347', 0]])}</defs>
+      <g transform="translate(1180 826)"><path d="M-34 0 L-22 -330 H22 L34 0 Z" fill="url(#njMin)"/>
         <path d="M-28 -330 H28 V-350 H-28 Z" fill="#9a6236"/>${Array.from({ length: 5 }, (_, i) => `<polygon points="${-28 + i * 12},-350 ${-22 + i * 12},-364 ${-16 + i * 12},-350" fill="#9a6236"/>`).join('')}
         ${[-280, -220, -160].map((y) => `<polygon points="-8,${y} 0,${y - 14} 8,${y}" fill="#ffcf7a" opacity=".9"/>`).join('')}
         <rect x="-2" y="-392" width="4" height="30" fill="#6b3e1c"/><circle cx="0" cy="-396" r="5" fill="#d4a640"/></g>
-      ${[[860, 760], [1360, 760]].map(([x, y]) => `<g transform="translate(${x} ${y})"><rect x="-26" y="-74" width="52" height="74" rx="3" fill="#5a2e12"/>
+      ${[[860, 818], [1360, 808]].map(([x, y]) => `<g transform="translate(${x} ${y})"><rect x="-26" y="-74" width="52" height="74" rx="3" fill="#5a2e12"/>
         <rect x="-22" y="-70" width="21" height="66" fill="#7a3e18"/><rect x="1" y="-70" width="21" height="66" fill="#7a3e18"/>
         ${[-60, -44, -28].map((yy) => `<polygon points="-18,${yy} -12,${yy - 8} -6,${yy}" fill="#e8c27a"/><polygon points="6,${yy} 12,${yy - 8} 18,${yy}" fill="#e8c27a"/>`).join('')}
         <path d="M-30 -74 H30" stroke="#e8d2a8" stroke-width="4"/><circle cx="-4" cy="-36" r="2" fill="#e8c27a"/><circle cx="4" cy="-36" r="2" fill="#e8c27a"/>
@@ -1025,7 +1029,10 @@
       <g transform="translate(1000 850)"><ellipse cx="0" cy="0" rx="140" ry="40" fill="url(#njFire)"/>
         <path d="M-30 4 L30 -4 M-30 -4 L30 4" stroke="#3a1c0c" stroke-width="7" stroke-linecap="round"/>
         <path d="M0 -2 C-14 -20 -6 -40 2 -50 C6 -36 16 -30 12 -14 C10 -6 6 -2 0 -2Z" fill="#ffb347" class="nj-flame"/>
-        <g transform="translate(56 -6)"><path d="M-14 0 Q-18 -24 -6 -34 L-4 -46 Q0 -52 4 -46 L6 -34 Q18 -24 14 0 Z" fill="url(#vtBrass)"/><path d="M12 -26 Q30 -36 34 -46" stroke="#c9a24a" stroke-width="4" fill="none"/><path d="M-8 -40 q-14 6 -10 20" stroke="#c9a24a" stroke-width="3" fill="none"/></g>
+        <g transform="translate(60 -4) scale(1.3)"><path d="M-16 0 Q-22 -10 -14 -22 Q-8 -30 -8 -38 L-6 -46 L6 -46 L8 -38 Q8 -30 14 -22 Q22 -10 16 0 Z" fill="url(#njBrass)"/>
+          <path d="M-6 -46 L0 -60 L6 -46 Z" fill="#c9a24a"/><circle cx="0" cy="-62" r="2.6" fill="#e8c86a"/><path d="M-8 -38 H8" stroke="#8a6a24" stroke-width="1.5"/>
+          <path d="M12 -20 Q24 -28 28 -44 L37 -54 L31 -41 Q27 -22 15 -13 Z" fill="url(#njBrass)"/><path d="M-12 -38 Q-28 -28 -16 -8" stroke="#b58a32" stroke-width="3" fill="none"/>
+          <path d="M-10 -18 Q-12 -10 -8 -4" stroke="#fff3c4" stroke-width="1.5" fill="none" opacity=".6"/></g>
         ${[-70, -54].map((x) => `<path d="M${x} 0 h12 l-2 -12 h-8 Z" fill="#f4ecd6"/>`).join('')}</g>`));
 
   // ---------------------------------------------------------------- pirate: the sea drawn behind and around the hull, the flag on top of the mainmast

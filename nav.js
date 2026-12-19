@@ -12,7 +12,8 @@
     const f = findItem(item.id);
     const a = avgRating(item), m = playMinutes(item);
     const art = item.hero || item.image;
-    const meta = [item.platformLabel, m ? `⏱ ${fmtTime(m)}` : 'ما لعبتها للحين', a !== null ? `★ ${a.toFixed(1)}` : ''].filter(Boolean);
+    const accT = typeof accHours === 'function' ? accHours(item) : '';
+    const meta = [item.platformLabel, m ? `⏱ ${fmtTime(m)}${accT ? ` (${accT})` : ''}` : 'ما لعبتها للحين', a !== null ? `★ ${a.toFixed(1)}` : ''].filter(Boolean);
     det.innerHTML = `
       <div class="d-bg"${art ? ` style="background-image:url('${esc(toImageUrl(art))}')"` : ''}></div>
       <div class="d-shade"></div>
