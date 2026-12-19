@@ -967,18 +967,21 @@
     parts('note', 10, () => `left:${R(45, 85)}%;animation-duration:${R(14, 24)}s;animation-delay:-${R(0, 24)}s;font-size:${R(18, 30)}px`).replace(/<\/i>/g, () => (rnd() < 0.5 ? '♪' : '♫') + '</i>');
 
   // ---------------------------------------------------------------- vintage: a warm 1920s parlour — panelled wall, window, armchair, gramophone
-  function gramophone(x, y) { // y = table top
+  function gramophone(x, y) { // y = table top: a wooden case, the record, the tone arm, and a brass horn on its bracket
     return `<g transform="translate(${x} ${y})">
-      <path d="M-80 0 H80 V-62 H-80 Z" fill="url(#vtBox)"/><path d="M-80 -62 H80 L74 -70 H-74 Z" fill="#7a4a24"/>
-      <rect x="-66" y="-52" width="132" height="40" rx="3" fill="none" stroke="#b8862f" stroke-width="2" opacity=".7"/><circle cx="72" cy="-30" r="4" fill="#d4a640"/>
-      <path d="M78 -30 h14 v10 h8" stroke="#b8862f" stroke-width="4" fill="none" stroke-linecap="round"/>
-      <ellipse cx="0" cy="-72" rx="66" ry="10" fill="#111"/>${[56, 46, 36].map((r) => `<ellipse cx="0" cy="-72" rx="${r}" ry="${r * 0.15}" fill="none" stroke="#2a2a2a" stroke-width="1"/>`).join('')}<ellipse cx="0" cy="-72" rx="16" ry="2.6" fill="#8b1e1e"/>
-      <path d="M52 -74 V-96 Q52 -104 44 -108 L18 -118" stroke="url(#vtBrass)" stroke-width="8" fill="none" stroke-linecap="round"/>
-      <path d="M18 -118 Q6 -136 -10 -150" stroke="url(#vtBrass)" stroke-width="12" fill="none" stroke-linecap="round"/>
-      <path d="M-10 -150 Q-40 -178 -80 -230 L-150 -300 Q-200 -270 -190 -210 Q-140 -200 -100 -186 Q-40 -166 -10 -150 Z" fill="url(#vtBrass)"/>
-      <ellipse cx="-170" cy="-255" rx="28" ry="50" transform="rotate(-38 -170 -255)" fill="#5a3a10"/><ellipse cx="-166" cy="-250" rx="20" ry="38" transform="rotate(-38 -166 -250)" fill="#2a1a06"/>
-      ${[0.25, 0.5, 0.75].map((t) => `<path d="M-10 -150 Q${f1(-70 - t * 40)} ${f1(-180 - t * 40)} ${f1(-150 - t * 30)} ${f1(-300 + t * 70)}" stroke="#7a5418" stroke-width="2" fill="none" opacity=".6"/>`).join('')}
-      <path d="M-40 -170 Q-90 -210 -130 -270" stroke="#fff6d8" stroke-width="3" fill="none" opacity=".45"/>
+      <ellipse cx="0" cy="2" rx="96" ry="6" fill="#000" opacity=".35"/>
+      <path d="M-84 0 H84 V-60 H-84 Z" fill="url(#vtBox)"/><path d="M-88 -60 H88 V-68 H-88 Z" fill="#7a4a24"/><path d="M-84 -8 H84" stroke="#2a160a" stroke-width="2" opacity=".6"/>
+      <rect x="-70" y="-50" width="140" height="34" rx="3" fill="none" stroke="#b8862f" stroke-width="2" opacity=".7"/>
+      ${[-70, 70].map((fx) => `<rect x="${fx - 6}" y="0" width="12" height="6" fill="#2a160a"/>`).join('')}
+      <path d="M84 -34 h12 v10 h8" stroke="#b8862f" stroke-width="4" fill="none" stroke-linecap="round"/>
+      <ellipse cx="-10" cy="-72" rx="62" ry="9" fill="#111"/>${[52, 42, 32].map((r) => `<ellipse cx="-10" cy="-72" rx="${r}" ry="${(r * 0.145).toFixed(1)}" fill="none" stroke="#2c2c2c" stroke-width="1"/>`).join('')}<ellipse cx="-10" cy="-72" rx="14" ry="2.4" fill="#8b1e1e"/><circle cx="-10" cy="-72" r="1.6" fill="#d4a640"/>
+      <rect x="58" y="-120" width="12" height="52" rx="3" fill="url(#vtBrass)"/><ellipse cx="64" cy="-68" rx="12" ry="4" fill="#8a6528"/>
+      <path d="M64 -84 Q40 -84 18 -78" stroke="url(#vtBrass)" stroke-width="6" fill="none" stroke-linecap="round"/><circle cx="16" cy="-78" r="6" fill="#c9a24a"/><path d="M16 -74 v4" stroke="#333" stroke-width="2"/>
+      <path d="M64 -120 Q64 -140 58 -150" stroke="url(#vtBrass)" stroke-width="12" fill="none" stroke-linecap="round"/>
+      <path d="M63.0 -154.9 L-27.3 -341.9 L-132.7 -238.1 L53.0 -145.1 Z" fill="url(#vtBrass)"/><path d="M55.0 -147.1 L-111.6 -258.8" stroke="#7a5418" stroke-width="1.6" opacity=".55"/><path d="M57.0 -149.0 L-90.5 -279.6" stroke="#7a5418" stroke-width="1.6" opacity=".55"/><path d="M59.0 -151.0 L-69.5 -300.4" stroke="#7a5418" stroke-width="1.6" opacity=".55"/><path d="M61.0 -152.9 L-48.4 -321.2" stroke="#7a5418" stroke-width="1.6" opacity=".55"/><path d="M60.5 -152.5 L-51.0 -318.6" stroke="#fff6d8" stroke-width="4" opacity=".4"/>
+      <ellipse cx="-80" cy="-290" rx="74" ry="24" transform="rotate(-44.6 -80 -290)" fill="#c99a3c"/>
+      <ellipse cx="-80" cy="-290" rx="66" ry="18" transform="rotate(-44.6 -80 -290)" fill="#4a300c"/>
+      <ellipse cx="-77.2" cy="-287.2" rx="44" ry="9" transform="rotate(-44.6 -80 -290)" fill="#24160a"/>
     </g>`;
   }
   SCENES.vintage = () => svg(`
@@ -999,10 +1002,12 @@
       ${Array.from({ length: 8 }, (_, k) => `<rect x="${20 + k * 200}" y="592" width="160" height="160" rx="3" fill="#4a2a14" stroke="#2a160a" stroke-width="3"/><rect x="${26 + k * 200}" y="598" width="148" height="148" rx="2" fill="none" stroke="#7a5228" stroke-width="2" opacity=".6"/>`).join('')}
       <rect x="0" y="780" width="1600" height="120" fill="#24130a"/>
       <ellipse cx="1040" cy="850" rx="360" ry="34" fill="#6a2a1e"/><ellipse cx="1040" cy="850" rx="330" ry="26" fill="none" stroke="#c8963a" stroke-width="3" opacity=".7"/>
-      <g transform="translate(1460 170)"><ellipse cx="0" cy="0" rx="62" ry="80" fill="#8a6528"/><ellipse cx="0" cy="0" rx="52" ry="70" fill="#d8c29a"/>
-        <path d="M-10 70 Q-12 30 -2 18 Q-24 6 -18 -20 Q-14 -46 10 -44 Q30 -40 26 -14 Q24 2 12 16 Q30 30 34 64 Z" fill="#5a4028" opacity=".75"/></g>
-      <g transform="translate(1150 560)"><rect x="-130" y="0" width="260" height="16" rx="3" fill="#3e2210"/><path d="M-110 16 l-10 204 M110 16 l10 204 M-96 16 l-4 200 M96 16 l4 200" stroke="#2a160a" stroke-width="9"/></g>
-      ${gramophone(1150, 560)}
+      <g transform="translate(1460 190)"><defs><clipPath id="vtOval"><ellipse cx="0" cy="0" rx="50" ry="68"/></clipPath></defs>
+        <ellipse cx="0" cy="4" rx="64" ry="82" fill="#000" opacity=".3"/><ellipse cx="0" cy="0" rx="62" ry="80" fill="#8a6528"/><ellipse cx="0" cy="0" rx="56" ry="74" fill="#5e4218"/><ellipse cx="0" cy="0" rx="50" ry="68" fill="#d8c29a"/>
+        <g clip-path="url(#vtOval)" fill="#5a4028" opacity=".8"><circle cx="2" cy="-14" r="20"/><path d="M-6 4 Q2 12 10 4 L12 14 Q40 22 46 70 H-42 Q-36 22 -8 14 Z"/></g>
+        <path d="M0 -82 V-110" stroke="#2a170a" stroke-width="2"/><circle cx="0" cy="-112" r="3" fill="#8a6528"/></g>
+      <g transform="translate(1190 560)"><rect x="-130" y="0" width="260" height="16" rx="3" fill="#3e2210"/><path d="M-110 16 l-10 204 M110 16 l10 204 M-96 16 l-4 200 M96 16 l4 200" stroke="#2a160a" stroke-width="9"/></g>
+      ${gramophone(1190, 560)}
       <g transform="translate(1440 780)"><path d="M0 0 V-370" stroke="#2a170a" stroke-width="7"/><ellipse cx="0" cy="0" rx="38" ry="7" fill="#2a170a"/>
         <path d="M-74 -360 H74 L54 -440 H-54 Z" fill="url(#vtShade)" class="vt-shade"/>${Array.from({ length: 15 }, (_, i) => `<path d="M${f1(-74 + i * 10.5)} -360 v12" stroke="#b8862f" stroke-width="2"/>`).join('')}
         <ellipse cx="0" cy="-300" rx="160" ry="120" fill="url(#vtPool)"/></g>
