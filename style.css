@@ -2314,8 +2314,6 @@ body.own-moving :is(.tile .cover, .shelf-card, .mini .cover, .recent .cover, .re
    sides on every page). Decorative lettering stays for big titles only. Quiet things (categories, tabs, dates) lose their frames. */
 html[dir="rtl"] body.home :is(.shelf, #shelfInfo, #view .section-title, #view .recent-row, #view .resume-row, .home-low) { direction: rtl; }
 html[dir="rtl"] .shelf-track > .shelf-card { left: auto; right: 0; transform-origin: bottom right; }
-html[dir="rtl"] #scene { scale: -1 1; } /* the drawing keeps the empty side */
-html[dir="rtl"] #scene text { transform: scaleX(-1); transform-box: fill-box; transform-origin: center; }
 .home-low { justify-content: flex-start; } .hl-recent { flex: 0 1 auto; min-width: 0; } body.home #view .hl-recent .recent-row { overflow: hidden; }
 
 body:is([data-theme="souls"], [data-theme="vintage"], [data-theme="wizard"], [data-theme="najdi"], [data-theme="jazz"], [data-theme="night"], [data-theme="farm"], [data-theme="blocks"], [data-theme="arcade"], [data-theme="cyber"]) { --font: 'Tajawal', 'Segoe UI', sans-serif; font-family: var(--font); }
@@ -2334,11 +2332,47 @@ main { padding-inline: clamp(34px, 3vw, 64px); } .topbar { padding-inline: clamp
 #zoomTag { position: fixed; top: 96px; left: 50%; translate: -50% -8px; z-index: 90; display: flex; align-items: center; gap: 12px; padding: 10px 18px; border-radius: 14px; background: var(--panel, #15171f); color: var(--panel-text, #fff); border: 1px solid var(--border); box-shadow: 0 10px 30px rgba(0,0,0,.35); opacity: 0; pointer-events: none; transition: opacity .16s ease, translate .16s ease; }
 #zoomTag.show { opacity: 1; translate: -50% 0; pointer-events: auto; } #zoomTag b { font-size: 18px; font-variant-numeric: tabular-nums; }
 .shelf-track { width: 100%; }
-/* a row shows whole cards only: what doesn't fit goes to a hidden second line instead of being cut in half */
-body.home #view .hl-recent .recent-row { flex-wrap: wrap; overflow: hidden; height: 240px; align-content: flex-start; }
-body.home:not(.own-bg):not([data-theme^="plain"]) .home-low { max-width: 78%; }
-.hl-resume { flex: 0 0 min(640px, 46vw); } .hl-recent { flex: 1 1 0; }
 /* inside a page the drawing is a mood, not a picture to read through */
 body:not(.home):not(.afk) #scene { opacity: .3; filter: blur(3px); }
 
 .mini.more { direction: ltr; unicode-bidi: isolate; }
+
+/* ---------- home, balanced ----------
+   Three bands, each running from edge to edge under the top bar: your pages / what's in the chosen one / two equal halves below.
+   Same height for all pages (only the width of the chosen one changes), so nothing is lopsided and nothing jumps. */
+
+.shelf-track { height: clamp(150px, 19.5vh, 250px); }
+.shelf-track > .shelf-card, .shelf-track > .shelf-card.focus { height: 100%; }
+.shelf-track > .shelf-card.add { width: 72px; height: 100%; }
+.shelf { padding: 10px 0 22px; margin: 0; }
+.shelf-card:not(.focus) .name { font-size: 17px; }
+#shelfInfo { min-height: 0 !important; height: auto !important; margin: 0 0 6px; }
+#shelfInfo .mini-row { gap: 14px; padding: 6px 0 8px; overflow: visible !important; }
+#shelfInfo .mini { flex: 1 1 0; width: auto; min-width: 0; max-width: 190px; } #shelfInfo .mini.more { aspect-ratio: auto; }
+#shelfInfo .cal-mini { flex: 1 1 0; width: auto; min-width: 0; max-width: 380px; }
+.home-low { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 40px; }
+.home-low > :only-child { grid-column: 1 / -1; }
+.hl-resume, .hl-recent { flex: none; }
+body.home #view .hl-recent .recent-row { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; overflow: visible; padding: 0; }
+body.home #view .hl-recent:only-child .recent-row { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+body.home #view .hl-resume .resume-row { padding: 0; gap: 14px; }
+.hl-recent .recent { width: auto; } .hl-recent .recent .icon-cover { aspect-ratio: 3 / 4; }
+@media (max-width: 1150px) { .home-low { grid-template-columns: minmax(0, 1fr); } }
+/* pages: tabs on one side, search on the other, the same line */
+.pg-head { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin: 4px 0 12px; }
+.pg-head .pg-seg, .pg-head .pg-tools, .pg-head .chips { margin: 0; } .pg-head .chips { flex: 1 1 auto; min-width: 0; }
+.pg-head .pg-search { flex: none; width: 340px; }
+.pg-head .pg-tools { flex: none; flex-direction: row-reverse; flex-wrap: nowrap; margin-inline-start: auto; }
+#shelfInfo .mini-row:has(.mini.app) .cover, #shelfInfo .mini-row:has(.mini.app) .mini.more { aspect-ratio: 1; }
+html[dir="rtl"] .rs-tx :is(b, small) { text-align: right; } /* Latin names too: one edge to read down */
+body.home main#view { padding-bottom: 14px; } .home-low .section-title { margin: 8px 2px 10px; }
+body.home #view .resume-row .resume { max-width: none; min-width: 0; }
+body.home #view .resume-row .resume:first-child:nth-last-child(odd) { grid-column: 1 / -1; } /* an odd one out: the latest takes the whole line */
+/* a tall window: the bands take the height instead of leaving the bottom empty */
+@media (min-height: 1000px) {
+  body.home .shelf-track { height: 25vh; } body.home .shelf { padding: 16px 0 30px; } .home-low .section-title { margin: 22px 2px 14px; }
+  .home-low .resume { padding: 18px; } #shelfInfo .mini-row { gap: 18px; }
+}
+/* small print is still print */
+.rs-tx b { font-size: 18px; } .resume .rs-tx small { font-size: 15px; } .hl-recent .recent .label { font-size: 15px; } .topbar #subtitle { font-size: 15px; } .tile .sub { font-size: 14px; } .shelf-card .meta { font-size: 14px; }
+.mini .cover .initial.nm b { font-size: 12px; }

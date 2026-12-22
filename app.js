@@ -474,7 +474,7 @@ function renderHome() {
   const resumable = arrange('resume', items.filter((i) => isWeb(i.target) && i.lastUrl && (i.lastUrl !== i.target || i.lastTime) && !hidden('resume', i.id, i.lastOpened))
     .sort((a, b) => (b.lastOpened || 0) - (a.lastOpened || 0)).slice(0, 6), (i) => i.id);
   const recent = arrange('recent', items.filter((i) => !isWeb(i.target) && i.lastOpened && findItem(i.id)?.page.type !== 'mods' && !(data.missing || []).includes(i.id) && !hidden('recent', i.id, i.lastOpened)) // gone from the disk: not offered again
-    .sort((a, b) => b.lastOpened - a.lastOpened).slice(0, 6), (i) => i.id);
+    .sort((a, b) => b.lastOpened - a.lastOpened).slice(0, 5), (i) => i.id);
   const sres = arrange('resume', (window.Series?.resumeList() || []).filter((r) => !hidden('resume', 's:' + r.dir, r.p?.at)), (r) => 's:' + r.dir);
   homeFocus = Math.max(0, Math.min(data.homeFocus ?? 0, data.pages.length - 1));
 
@@ -499,8 +499,8 @@ function renderHome() {
     ${(resumable.length || sres.length) ? `<section class="hl-resume">
       <div class="section-title">كمّل من وين وقفت</div>
       <div class="resume-row">
-        ${sres.map((r) => resumeCard({ attrs: `data-key="${esc('s:' + r.dir)}" data-sres="${esc(r.dir)}"`, name: r.dir.split(/[\\/]/).pop(), ep: r.file.split(/[\\/]/).pop().replace(/\.[^.]+$/, ''), t: r.p.t, d: r.p.d })).join('')}
-        ${resumable.map((i) => resumeCard({ attrs: `data-key="${i.id}" data-item="${i.id}"`, name: i.name, img: i.image, ep: epOf(i.lastNote, i.lastUrl) || (NOT_TITLE.test(i.lastNote || '') ? '' : i.lastNote) || 'آخر مكان فتحته', t: i.lastTime, d: i.lastDuration })).join('')}
+        ${sres.slice(0, 2).map((r) => resumeCard({ attrs: `data-key="${esc('s:' + r.dir)}" data-sres="${esc(r.dir)}"`, name: r.dir.split(/[\\/]/).pop(), ep: r.file.split(/[\\/]/).pop().replace(/\.[^.]+$/, ''), t: r.p.t, d: r.p.d })).join('')}
+        ${resumable.slice(0, 4 - Math.min(2, sres.length)).map((i) => resumeCard({ attrs: `data-key="${i.id}" data-item="${i.id}"`, name: i.name, img: i.image, ep: epOf(i.lastNote, i.lastUrl) || (NOT_TITLE.test(i.lastNote || '') ? '' : i.lastNote) || 'آخر مكان فتحته', t: i.lastTime, d: i.lastDuration })).join('')}
       </div></section>` : ''}
     ${recent.length ? `<section class="hl-recent">
       <div class="section-title">آخر ما فتحت</div>
@@ -641,22 +641,20 @@ function setHomeFocus(n, instant = false) {
   // curve, so neighbours stay glued together for the whole slide and nothing jumps or wobbles.
   const track = $('#shelfTrack');
   if (track && cards[0]) {
-    // every page fits on the screen at once and the chosen one grows where it stands; only with too many pages does the row slide.
-    // The theme's drawing sits on the far side, so the row leaves it room (your own background has no such place: the row takes the width)
-    const W = $('#shelf').clientWidth, room = W * (document.body.classList.contains('own-bg') || /^plain/.test(data.theme) ? 1 : .74);
-    const all = [...track.children], k = cards.length, gap = 14, big = Math.min(320, room * .3), add = 76, dir = rtl() ? -1 : 1;
-    const small = Math.max(112, Math.min(156, (room - big - add - gap * k) / Math.max(1, k - 1)));
+    // the row runs from edge to edge: the pages share the width, the chosen one takes about double. Only with too many pages does it slide.
+    const W = track.clientWidth, all = [...track.children], k = cards.length, gap = 16, add = 72, dir = rtl() ? -1 : 1;
+    const free = W - add - gap * k, small = Math.max(118, k > 1 ? free / (k + 1.1) : 0), big = Math.max(280, free - small * (k - 1));
     const full = big + (k - 1) * small + gap * k + add;
     track.style.setProperty('--sm', small + 'px'); track.style.setProperty('--bg-w', big + 'px');
     if (instant) all.forEach((c) => { c.style.transition = 'none'; });
-    let x = full <= W ? 4 : Math.max(W - full, Math.min(4, W * .3 - n * (small + gap)));
+    let x = full <= W + 1 ? 0 : Math.max(W - full, Math.min(0, W * .3 - n * (small + gap)));
     all.forEach((c, i) => { c.style.transform = `translate3d(${x * dir}px,0,0)`; x += (i === n ? big : small) + gap; });
     if (instant) { void track.offsetWidth; all.forEach((c) => { c.style.transition = ''; }); }
   }
   const p = data.pages[n];
   const a = p.noAutoArt ? null : pageArt(p);
   setBackground(p.cover ? toImageUrl(p.cover) : a ? toImageUrl(a.hero || a.image) : '');
-  const preview = (['games', 'apps', 'emu', 'mods'].includes(p.type) ? [...p.items].filter((i) => !i.owned && !i.store).sort((x, y) => String(x.name).localeCompare(String(y.name), 'ar', { numeric: true, sensitivity: 'base' })) : p.items).slice(0, 10);
+  const preview = (['games', 'apps', 'emu', 'mods'].includes(p.type) ? [...p.items].filter((i) => !i.owned && !i.store).sort((x, y) => String(x.name).localeCompare(String(y.name), 'ar', { numeric: true, sensitivity: 'base' })) : p.items).slice(0, Math.max(7, Math.round($('#shelfTrack').clientWidth / (innerHeight > 1000 ? 150 : 128)) - 1)); // as many as fill the row
   const info = $('#shelfInfo');
   info.classList.remove('swap'); void info.offsetWidth; info.classList.add('swap');
   info.innerHTML = `
@@ -773,7 +771,7 @@ function drawPage() {
         ${nNew ? `<button class="btn ghost sm new-clear" id="clearNew">✓ شيل علامة "جديد" عن الكل (${nNew})</button>` : ''}
       </div>` : '';
     const seg = p.type === 'games' ? `<div class="seg pg-seg"><button data-gt="games" class="${gamesTab === 'games' ? 'on' : ''}">🎮 الألعاب</button><button data-gt="tor" class="${gamesTab === 'tor' ? 'on' : ''}">🧲 التورنت <small>${(data.torLib || []).filter((t) => t.state !== 'done').length || ''}</small></button><button data-gt="space" class="${gamesTab === 'space' ? 'on' : ''}">💾 المساحة</button><button data-gt="stats" class="${gamesTab === 'stats' ? 'on' : ''}">📊 وقتي</button><button data-gt="deals" class="${gamesTab === 'deals' ? 'on' : ''}">🎁 عروض</button>${inElectron ? '<button data-acc-open title="شيل حساب خويك أو رجّعه، واختر الساعات مجموعة أو كل حساب لحاله">👤 الحسابات</button>' : ''}</div>` : '';
-    view.innerHTML = seg + tools + chips + body + (p.items.length ? '' : `<div class="empty">${emptyMsg}</div>`) + '<div class="empty small" id="noHits" hidden>ما لقيت شي بهالاسم</div>';
+    view.innerHTML = `<div class="pg-head">${seg || chips}${tools}</div>` + (seg ? chips : '') + body + (p.items.length ? '' : `<div class="empty">${emptyMsg}</div>`) + '<div class="empty small" id="noHits" hidden>ما لقيت شي بهالاسم</div>';
     view.querySelectorAll('[data-gt]').forEach((b) => b.onclick = () => { gamesTab = b.dataset.gt; renderPage(); });
     view.querySelector('[data-acc-open]')?.addEventListener('click', openAccounts);
     if (p.type === 'games' && gamesTab === 'tor') { renderTorLib(seg); return; }
