@@ -643,7 +643,7 @@ function setHomeFocus(n, instant = false) {
   if (track && cards[0]) {
     // the row runs from edge to edge: the pages share the width, the chosen one takes about double. Only with too many pages does it slide.
     const W = track.clientWidth, all = [...track.children], k = cards.length, gap = 16, add = 72, dir = rtl() ? -1 : 1;
-    const free = W - add - gap * k, small = Math.max(118, k > 1 ? free / (k + 1.1) : 0), big = Math.max(280, free - small * (k - 1));
+    const free = W - add - gap * k, small = Math.max(118, k > 1 ? free / (k + .5) : 0), big = Math.max(220, free - small * (k - 1));
     const full = big + (k - 1) * small + gap * k + add;
     track.style.setProperty('--sm', small + 'px'); track.style.setProperty('--bg-w', big + 'px');
     if (instant) all.forEach((c) => { c.style.transition = 'none'; });
