@@ -592,6 +592,7 @@ function findExe(dir, re, depth = 3) {
   return null;
 }
 function run(cmd, args, opts = {}) {
+  if (cmd === 'tar' && process.platform === 'win32') { const t = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe'); if (fs.existsSync(t)) cmd = t; } // Windows' own (it opens zip and rar); another tar, like Git's, doesn't
   return new Promise((resolve) => {
     const p = spawn(cmd, args, { windowsHide: true, ...opts });
     let err = '', out = '';
@@ -793,7 +794,9 @@ ipcMain.handle('torlib:save', (_e, file) => {
     const buf = fs.readFileSync(file); const sdata = buf.toString('latin1'); const m = /4:name(\d+):/.exec(sdata);
     const name = m ? Buffer.from(sdata.substr(m.index + m[0].length, Number(m[1])), 'latin1').toString('utf8') : path.basename(file, '.torrent');
     let size = 0; for (const x of sdata.matchAll(/6:lengthi(\d+)e/g)) size += Number(x[1]);
-    const to = path.join(TOR_LIB(), path.basename(file)); if (to !== file) fs.copyFileSync(file, to);
+    let to = path.join(TOR_LIB(), path.basename(file)); // two different torrents can carry the same file name: the second gets its own
+    for (let i = 2; to !== file && fs.existsSync(to) && !fs.readFileSync(to).equals(buf); i++) to = path.join(TOR_LIB(), path.basename(file, '.torrent') + ` (${i}).torrent`);
+    if (to !== file) fs.copyFileSync(file, to);
     return { name, file: to, size };
   } catch (e) { log('torlib save', e.message); return null; }
 });
@@ -1984,6 +1987,7 @@ ipcMain.handle('emu:discover', () => {
 });
 
 // ---------- Window: full screen, start with Windows ----------
+ipcMain.handle('win:isfull', () => !!mainWin?.isFullScreen());
 ipcMain.handle('win:fullscreen', (_e, on) => { if (mainWin) mainWin.setFullScreen(on === undefined ? !mainWin.isFullScreen() : !!on); return mainWin?.isFullScreen(); });
 ipcMain.handle('app:autostart', (_e, on) => {
   const vbs = path.join(SRC_DIR, 'launch.vbs');
@@ -2853,14 +2857,17 @@ function retroUnhide(p) {
 ipcMain.handle('paths:check', async (_e, items) => {
   const local = (p) => typeof p === 'string' && /^[a-z]:[\\/]|^\\\\/i.test(p);
   const out = [];
+  // a drive that isn't plugged in (or a network folder that's off): its files aren't gone, they're just away. Nothing on it is touched.
+  const roots = new Map(); const away = (p) => { const r = /^[a-z]:/i.test(p) ? p.slice(0, 2).toLowerCase() + '\\' : (/^\\\\[^\\]+\\[^\\]+/.exec(p) || [''])[0]; if (!r) return false; if (!roots.has(r)) roots.set(r, fs.existsSync(r)); return !roots.get(r); };
   for (const it of items || []) {
     const bad = [];
+    const dec = (v) => { try { return decodeURIComponent(v); } catch { return v; } };
     const target = String(it.target || '').replace(/^"|"$/g, '');
     const hidden = (p) => fs.existsSync(String(p).replace(/\.([a-z0-9]{2,5})$/i, '.rpsa$1')); // renamed by Retro Project: still there
-    if (local(target) && !fs.existsSync(target) && !hidden(target)) bad.push('target');
-    else if (local(target) && /\.lnk$/i.test(target) && process.platform === 'win32') { try { const l = shell.readShortcutLink(target); if (l.target && local(l.target) && !fs.existsSync(l.target) && !hidden(l.target)) bad.push('target'); } catch {} } // a shortcut to something that's gone
-    for (const k of ['image', 'hero', 'icon', 'rom']) { const v = String(it[k] || '').replace(/^file:\/\/\/?/, ''); if (local(v) && !fs.existsSync(decodeURIComponent(v)) && !hidden(decodeURIComponent(v))) bad.push(k); }
-    for (const a of [].concat(it.args || [])) if (local(a) && /\.\w{2,4}$/.test(a) && !fs.existsSync(a)) bad.push('arg');
+    if (local(target) && !fs.existsSync(target) && !hidden(target) && !away(target)) bad.push('target');
+    else if (local(target) && /\.lnk$/i.test(target) && process.platform === 'win32') { try { const l = shell.readShortcutLink(target); if (l.target && local(l.target) && !fs.existsSync(l.target) && !hidden(l.target) && !away(l.target)) bad.push('target'); } catch {} } // a shortcut to something that's gone
+    for (const k of ['image', 'hero', 'icon', 'rom']) { const v = String(it[k] || '').replace(/^file:\/\/\/?/, ''); if (local(v) && !fs.existsSync(v) && !fs.existsSync(dec(v)) && !hidden(dec(v)) && !away(v)) bad.push(k); }
+    for (const a of [].concat(it.args || [])) if (local(a) && /\.\w{2,4}$/.test(a) && !fs.existsSync(a) && !away(a)) bad.push('arg');
     if (bad.length) out.push({ id: it.id, bad });
   }
   return out;
@@ -2909,7 +2916,7 @@ const VIDEO_JS = `(() => {
   const vids = [...document.querySelectorAll('video')].filter(v => v.duration && isFinite(v.duration) && v.duration > 30);
   if (!vids.length) return null;
   const v = vids.sort((a, b) => b.duration - a.duration)[0];
-  return { t: v.currentTime, d: v.duration, playing: !v.paused, ended: v.ended };
+  return { t: v.currentTime, d: v.duration, playing: !v.paused, ended: v.ended, k: location.host + location.pathname };
 })()`;
 // The frame that holds the video is remembered: asked first next time, so a site full of ad frames isn't searched every
 // second or two (that searching is what made pages stutter). When it isn't found, a full look happens at most every 6 s.
@@ -2923,15 +2930,17 @@ async function eachFrame(wcId, fn) {
   if (memo?.key) {
     const f = frames.find((x) => frameKey(x) === memo.key);
     if (f) { try { const r = await fn(f); if (r) return r; } catch {} }
+    memo.key = ''; memo.lastFull = 0; // the player is gone (another server, another page): look for the new one right away
   }
-  if (memo && Date.now() - (memo.lastFull || 0) < 6000) return null;
-  const m = { key: '', lastFull: Date.now() }; videoFrame_.set(wcId, m);
+  // not found: looked for again soon at first (a page still loading its player), then less and less often, up to every 6 s
+  if (memo && Date.now() - (memo.lastFull || 0) < Math.min(6000, 700 * (memo.miss || 1))) return null;
+  const m = { key: '', lastFull: Date.now(), miss: (memo?.miss || 0) + 1 }; videoFrame_.set(wcId, m);
   for (const f of frames) {
-    try { const r = await fn(f); if (r) { m.key = frameKey(f); return r; } } catch {}
+    try { const r = await fn(f); if (r) { m.key = frameKey(f); m.miss = 0; return r; } } catch {}
   }
   return null;
 }
-app.on('web-contents-created', (_e, c) => { const id = c.id; c.once('destroyed', () => videoFrame_.delete(id)); });
+app.on('web-contents-created', (_e, c) => { const id = c.id; c.once('destroyed', () => videoFrame_.delete(id)); if (c.getType() === 'webview') c.on('did-navigate', () => videoFrame_.delete(id)); });
 ipcMain.handle('video:state', (_e, wcId) => eachFrame(wcId, (f) => f.executeJavaScript(VIDEO_JS)));
 ipcMain.handle('video:seek', (_e, wcId, t) => eachFrame(wcId, (f) => f.executeJavaScript(`(() => {
   const vids = [...document.querySelectorAll('video')].filter(v => v.duration && isFinite(v.duration) && v.duration > 30);
@@ -3056,11 +3065,13 @@ const PEEK_JS = `(async () => {
       if (src && isPlayer(src)) { add(b.textContent, src); break; }
     }
   }
-  // 2) server buttons that load the player when pressed: press each and note what loads
-  if (!out.servers.length) {
+  // 2) server buttons that load the player when pressed: press each and note what loads (also when only some of the
+  //    buttons carried an address: the others are servers too)
+  const btnCount = [...document.querySelectorAll('[class*="erver"] li, li[data-server], [class*="erver-item"], [class*="erver--item"]')].filter(vis).length;
+  if (out.servers.length < Math.min(2, btnCount) || !out.servers.length) {
     const list = [...document.querySelectorAll('[class*="erver"] li, [class*="erver"] button, [class*="erver-item"], li[data-server], [class*="watch"] ul li, [class*="Watch"] ul li')].filter(vis).filter((b) => !b.querySelector('a[href^="http"]:not([href*="#"])') || /\\b(server|سيرفر)\\b/i.test(b.textContent)).slice(0, 10);
     const first = mainFrame(); if (first) add(list[0] ? list[0].textContent : '', first);
-    for (const b of list) { const before = mainFrame(); try { b.click(); } catch {} for (let i = 0; i < 10; i++) { await sleep(350); const now = mainFrame(); if (now && now !== before) break; } add(b.textContent, mainFrame()); }
+    for (const b of list) { const before = mainFrame(); try { b.click(); } catch {} for (let i = 0; i < 14; i++) { await sleep(300); const now = mainFrame(); if (now && now !== before) break; } add(b.textContent, mainFrame()); }
   }
   if (!out.servers.length) { const m = mainFrame(); if (m) add('', m); }
   if (!out.servers.length) { const v = document.querySelector('video[src^="http"]') || document.querySelector('video source[src^="http"]'); if (v) out.servers.push({ name: '', src: v.src || v.getAttribute('src'), video: true }); }
@@ -3091,7 +3102,7 @@ const peekCache = new Map(); // address → { at, r }
 let peekWin = null, peekQ = Promise.resolve(), peekIdle = 0;
 async function webResolve(url, home) {
   if (!/^https?:\/\//i.test(url || '')) return { ok: false };
-  const hit = peekCache.get(url); if (hit && Date.now() - hit.at < 20 * 60000) return hit.r;
+  const hit = peekCache.get(url); if (hit && Date.now() - hit.at < (hit.r.servers.length > 1 ? 20 : 2) * 60000) return hit.r;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const run = async () => {
     if (!peekWin || peekWin.isDestroyed()) {
@@ -3446,6 +3457,14 @@ setInterval(() => {
   try { steamDlScan(); } catch (e) { log('steam scan', e.message); }
 }, 10000);
 
+// where an Epic game is installed (from the launcher's own list), by the address it starts with
+function epicGameDir(target) {
+  let t = ''; try { t = decodeURIComponent(String(target)); } catch { t = String(target); }
+  const app_ = (/apps\/([^?]+)/i.exec(t)?.[1] || '').split(':').pop(); if (!app_) return null;
+  const dir = path.join(process.env.ProgramData || 'C:\\ProgramData', 'Epic', 'EpicGamesLauncher', 'Data', 'Manifests');
+  try { for (const f of fs.readdirSync(dir)) { if (!/\.item$/i.test(f)) continue; try { const j = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); if (j.AppName === app_ && j.InstallLocation) return j.InstallLocation; } catch {} } } catch {}
+  return null;
+}
 // where a Steam game is installed (for mods / translations)
 async function steamGameDir(appid) {
   const root = await steamRoot(); if (!root) return null;
@@ -3743,14 +3762,20 @@ ipcMain.handle('import:owned', async (_e, opts) => {
 // small fixes for the sites themselves (cut-off episode numbers, seasons without a number, server buttons): webfix.js
 let webFixCode = null;
 const webFix = () => { if (webFixCode === null) { try { webFixCode = fs.readFileSync(path.join(__dirname, 'webfix.js'), 'utf8'); } catch { webFixCode = ''; } } return webFixCode; };
+// an address that looks like a video player ("site.com/e/abc", "/embed-abc.html"): a server you pick, not an ad
+const PLAYER_URL = /\/(e|v|d|f|embed|player|play|iframe|watch|stream|video)\/[\w%=.-]{3,}|\/embed-[\w-]+|\/(embed|player|iframe)[\w-]*\.(html?|php)|[?&](vid|video|file|embed)=/i;
+const SHOP_HOST = /(aliexpress|shein|temu|amazon|noon|onelink|affiliate|click|promo|offer|casino|1xbet|melbet|(^|\.)ads?\d*\.)/i; // shops and ad links use the same short addresses ("s.click.aliexpress.com/e/…")
+const looksPlayer = (u) => { try { const x = new URL(u); return /^https?:$/.test(x.protocol) && !SHOP_HOST.test(x.hostname) && PLAYER_URL.test(x.pathname + x.search); } catch { return false; } };
+const lastTap = new Map(); // web tab id → when you last clicked or typed in it
 app.on('web-contents-created', (_e, contents) => {
   if (contents.getType() !== 'webview') return;
+  const tabId = contents.id; contents.once('destroyed', () => lastTap.delete(tabId));
   contents.on('dom-ready', () => { const code = webFix(); if (code) contents.executeJavaScript(code).catch(() => {}); });
   // The page itself sent somewhere else (a full-page ad: "Use VPN to fix…", a betting site…) without you touching
   // anything: stopped, you stay on the episode. A link or button you pressed still works, and so does a site
   // moving to its own new address (topcinema.guru → topcinema.cam).
   let lastInput = 0;
-  contents.on('input-event', (_ev, ie) => { if (/^(mouseDown|mouseUp|keyDown|rawKeyDown|char|touchStart|gestureTap)$/.test(ie.type)) lastInput = Date.now(); });
+  contents.on('input-event', (_ev, ie) => { if (/^(mouseDown|mouseUp|keyDown|rawKeyDown|char|touchStart|gestureTap)$/.test(ie.type)) { lastInput = Date.now(); lastTap.set(tabId, lastInput); } });
   const AD_HOST = /(doubleclick|googlesyndication|popads|popcash|propellerads|exoclick|exosrv|juicyads|adsterra|a-ads|hilltopads|adcash|onclickads|clickadu|trafficjunky|mgid|revcontent|taboola|outbrain|adnxs|monetag|highperformanceformat|bidgear|yllix|vpnapp|toggle-?vpn|bet|casino|1xbet|melbet|linebet|dating|clk|trk|track|redirect|go2|offer|promo|landing)/i;
   const brand = (h) => h.replace(/^www\./, '').split('.').slice(-2, -1)[0] || h;
   const near = (a, b) => { // two spellings of one site's name ("topcinema" / "topcineema"): at most one letter added or removed
@@ -3802,7 +3827,7 @@ app.on('web-contents-created', (_e, contents) => {
   // size as the video (black when the ad doesn't load: the episode "vanishes") and an invisible one that catches your
   // click. Every frame that covers most of the video is hidden, checked again every second (they come later too).
   try { contents.setBackgroundThrottling(false); } catch {}
-  const PLAYER_FIX = `(() => { if (window.__sbPlayerFix) return; window.__sbPlayerFix = { hid: 0, runs: 0, err: '' };
+  const PLAYER_FIX = `(() => { const has = () => [...document.querySelectorAll('video')].some((v) => v.getBoundingClientRect().width > 200); if (window.__sbPlayerFix) return has(); window.__sbPlayerFix = { hid: 0, runs: 0, err: '' };
     const S = window.__sbPlayerFix;
     // a rule in the page itself: a layer stays hidden even if the site rewrites its style
     const css = document.createElement('style'); css.textContent = '[data-sb-hid]{display:none!important;visibility:hidden!important;pointer-events:none!important;width:0!important;height:0!important}';
@@ -3811,17 +3836,27 @@ app.on('web-contents-created', (_e, contents) => {
     // what could sit over the video: frames anywhere, and boxes/links next to the video (siblings of it and of its
     // parents, a few levels up) — never a walk over the whole page, so playing stays smooth
     const near = (v) => { const out = new Set(document.querySelectorAll('iframe')); let p = v; for (let i = 0; i < 5 && p && p.parentElement; i++) { for (const c of p.parentElement.children) if (c !== p && (c.tagName === 'DIV' || c.tagName === 'A')) out.add(c); p = p.parentElement; } return out; };
+    const AD = /(doubleclick|googlesyndication|popads|popcash|propellerads|exoclick|exosrv|juicyads|adsterra|a-ads|hilltopads|adcash|onclick|clickadu|trafficjunky|mgid|revcontent|taboola|outbrain|adnxs|monetag|bidgear|yllix|aliexpress|shein|temu|affiliate|banner|\\bads?\\b)/i;
+    // another video server opened over this one (a page with its own list of servers): a real address that looks like a
+    // player, or a frame that came right after you pressed something. Never hidden.
+    let tapped = 0; addEventListener('pointerdown', (e) => { if (e.isTrusted && !(e.target && e.target.closest && e.target.closest('video'))) tapped = Date.now(); }, true);
+    const isServer = (f) => { if (f.tagName !== 'IFRAME') return false; const src = f.src || ''; if (!/^https?:/.test(src) || AD.test(src)) return false;
+      if (Date.now() - tapped < 4000) f.__sbMine = 1;
+      return !!f.__sbMine || ${PLAYER_URL}.test(src.replace(/^https?:\\/\\/[^/]+/, '')); };
+    const PROPS = ['display', 'pointer-events', 'visibility', 'width', 'height'];
+    const show = (f) => { f.removeAttribute('data-sb-hid'); if (f.__sbSt) { for (const k of PROPS) { f.style.removeProperty(k); if (f.__sbSt[k]) f.style.setProperty(k, f.__sbSt[k]); } f.__sbSt = null; } };
     const clean = () => {
       try {
         S.runs++;
+        for (const f of document.querySelectorAll('iframe[data-sb-hid]')) if (isServer(f)) { show(f); S.back = (S.back || 0) + 1; }
         if (!css.isConnected) (document.head || document.documentElement).appendChild(css);
         // the site wrote "show" straight into a hidden layer's own style (that beats the rule above): hide it the same way
-        for (const f of document.querySelectorAll('[data-sb-hid]')) { const b = f.getBoundingClientRect(); if (b.width || b.height) { for (const [k, v] of [['display', 'none'], ['pointer-events', 'none'], ['visibility', 'hidden'], ['width', '0'], ['height', '0']]) f.style.setProperty(k, v, 'important'); } }
+        for (const f of document.querySelectorAll('[data-sb-hid]')) { const b = f.getBoundingClientRect(); if (b.width || b.height) { if (!f.__sbSt) { f.__sbSt = {}; for (const k of PROPS) f.__sbSt[k] = f.style.getPropertyValue(k); } for (const [k, v] of [['display', 'none'], ['pointer-events', 'none'], ['visibility', 'hidden'], ['width', '0'], ['height', '0']]) f.style.setProperty(k, v, 'important'); } }
         const vids = [...document.querySelectorAll('video')].filter((v) => { const b = v.getBoundingClientRect(); return b.width > 200 && b.height > 120; });
         for (const v of vids) {
           const vb = v.getBoundingClientRect();
           for (const f of near(v)) {
-            if (f.contains(v) || f.hasAttribute('data-sb-hid')) continue;
+            if (f.contains(v) || f.hasAttribute('data-sb-hid') || isServer(f)) continue;
             const b = f.getBoundingClientRect(); if (b.width < 50 || b.height < 50) continue;
             const w = Math.max(0, Math.min(b.right, vb.right) - Math.max(b.left, vb.left)), h = Math.max(0, Math.min(b.bottom, vb.bottom) - Math.max(b.top, vb.top));
             if (w * h < (f.tagName === 'IFRAME' ? 0.08 : 0.4) * vb.width * vb.height) continue; // a frame over even part of the picture is an ad
@@ -3839,10 +3874,11 @@ app.on('web-contents-created', (_e, contents) => {
     const loop = () => { clean(); tick(loop, 1000); }; loop();
     let soon = 0;
     try { new MutationObserver(() => { if (!soon) soon = tick(() => { soon = 0; clean(); }, 300); }).observe(document.documentElement, { childList: true, subtree: true }); } catch {}
+    return has();
   })()`;
   // also every 2 s into every frame (a player can load in ways that skip the event above); it runs once per page
   const playerFrames = new Set(); const fkey = (f) => { try { return f.processId + ':' + f.routingId; } catch { return ''; } };
-  const runFix = (f) => f.executeJavaScript(PLAYER_FIX).then((v) => { if (v) playerFrames.add(fkey(f)); }).catch(() => {});
+  const runFix = (f, key = fkey(f)) => f.executeJavaScript(PLAYER_FIX).then((v) => { if (v) playerFrames.add(key); else playerFrames.delete(key); }).catch(() => {});
   // Sites loop decoration animations forever (a pulsing button over a full-screen background): in the app that made the
   // whole page redraw, and the episode dropped half its frames (the page drew 20 times a second instead of 160). Endless
   // loops are paused, every 2 s; nothing near the video is touched, and one-time animations (menus opening) still run.
@@ -3861,10 +3897,13 @@ app.on('web-contents-created', (_e, contents) => {
   contents.on('will-frame-navigate', (e) => {
     try {
       if (e.isMainFrame) return;
+      // the page around the player gave the frame a new address: that's you picking another server
+      if (e.initiator && e.frame && fkey(e.initiator) !== fkey(e.frame)) return;
       const cur = new URL(e.frame?.url || 'about:blank'), next = new URL(e.url);
       if (!/^https?:$/.test(cur.protocol) || !/^https?:$/.test(next.protocol)) return;
       if (near(brand(cur.hostname), brand(next.hostname))) return;
       // the frame playing your episode never leaves for another site: a tap on the video is play/pause, not an ad
+      if (looksPlayer(e.url)) return; // from one player to another: a server picked inside the player
       if (e.frame && playerFrames.has(fkey(e.frame))) { e.preventDefault(); log(`web: kept the player (${cur.hostname} tried to go to ${next.hostname})`); return; }
       const touched = Date.now() - lastInput < 2500;
       if (!touched && (next.pathname === '/' || next.pathname === '') && !next.search) { e.preventDefault(); log(`web: kept the player (${cur.hostname} tried to leave for ${next.hostname})`); }
@@ -3882,6 +3921,8 @@ app.on('web-contents-created', (_e, contents) => {
       const next = new URL(url).hostname.replace(/^www\./, '');
       if (cur && (next === cur || next.endsWith('.' + cur))) { contents.loadURL(url); return { action: 'deny' }; }
     } catch {}
+    // a server that opens in its own window (you pressed it): offered inside the app instead of being lost with the ads
+    if (looksPlayer(url) && Date.now() - lastInput < 1500 && !AD_HOST.test((() => { try { return new URL(url).hostname; } catch { return ''; } })())) { try { contents.hostWebContents?.send('web:popup', url); } catch {} }
     // An ad window from a player: players wait for their ad to "open" before they play, and a refused window kept the
     // episode locked (every tap swallowed). So the window opens hidden, muted, and is closed straight away.
     return { action: 'allow', overrideBrowserWindowOptions: { show: false, width: 200, height: 200, skipTaskbar: true, focusable: false, webPreferences: { contextIsolation: true, nodeIntegration: false, backgroundThrottling: true } } };
@@ -3911,7 +3952,7 @@ ipcMain.handle('web:openExternal', (_e, url) => { try { if (/^https?:\/\//i.test
 // Only one Preview window: opening it again just brings the existing one to the front.
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) app.quit();
-const MAIN_FILES = ['main.js', 'preload.js', 'roms.js', 'boot.js', 'remote.js', 'torrent.js'];
+const MAIN_FILES = ['main.js', 'preload.js', 'roms.js', 'modkit.js', 'boot.js', 'remote.js', 'torrent.js'];
 const codeStamp = () => MAIN_FILES.map((f) => { try { return fs.statSync(path.join(SRC_DIR, f)).size + ':' + Math.round(fs.statSync(path.join(SRC_DIR, f)).mtimeMs / 1000); } catch { return 0; } }).join();
 function copyPageFiles() { // html / css / js / ps from the project folder into the running app
   if (path.resolve(SRC_DIR) === path.resolve(__dirname)) return;
@@ -4013,7 +4054,7 @@ app.whenReady().then(() => {
   roms = null;
   let tor = null;
   try {
-    roms = require('./roms').setupRoms({ ipcMain, app, net, log, isPaused: () => isPaused(), EMU_ROOT, installedEmus, foundExe, run, sevenZip, download, trackSpawn, getWin: () => mainWin, repairTorrent: (f) => tor?.repair?.(f), steamGameDir, readLnk, extraBios: [path.join(SRC_DIR, 'bios'), path.join(SRC_DIR, 'BIOS')] });
+    roms = require('./roms').setupRoms({ ipcMain, app, net, log, isPaused: () => isPaused(), EMU_ROOT, installedEmus, foundExe, run, sevenZip, download, trackSpawn, getWin: () => mainWin, repairTorrent: (f) => tor?.repair?.(f), steamGameDir, epicGameDir, readLnk, extraBios: [path.join(SRC_DIR, 'bios'), path.join(SRC_DIR, 'BIOS')] });
   } catch (e) { log('roms setup failed', e.message); }
   setTimeout(() => scanForEmus().catch((e) => log('emu scan', e.message)), 15000);
   setTimeout(() => backupSaves().catch((e) => log('saves', e.message)), 45000);
@@ -4048,7 +4089,7 @@ app.whenReady().then(() => {
     // names), downloaded once a week and kept on disk. Only scripts, frames, pictures and pings are checked (that's how
     // ads arrive); the video itself never stops here, so nothing stutters.
     const blockFile = path.join(app.getPath('userData'), 'adblock-hosts.json');
-    let blockSet = new Set(AD_HOSTS), allowSet = new Set(), blockedN = 0, seenTypes = {};
+    let blockSet = new Set(AD_HOSTS), allowSet = new Set(), blockedN = 0, seenTypes = {}; const frameSaid = new Set();
     const loadLists = (j) => { if (j?.block?.length > 1000) { blockSet = new Set([...AD_HOSTS, ...j.block]); allowSet = new Set(j.allow || []); log('ad blocker:', blockSet.size, 'ad servers,', allowSet.size, 'exceptions'); } };
     try { loadLists(JSON.parse(fs.readFileSync(blockFile, 'utf8'))); } catch {}
     const refreshLists = async () => {
@@ -4078,7 +4119,14 @@ app.whenReady().then(() => {
     wses.webRequest.onBeforeRequest({ urls: ['*://*/*'], types: ['script', 'subFrame', 'image', 'ping', 'stylesheet', 'webSocket'] }, (d, cb) => {
       seenTypes[d.resourceType] = (seenTypes[d.resourceType] || 0) + 1;
       let host = ''; try { host = new URL(d.url).hostname; } catch {}
-      if (isAd(host)) { blockedN++; return cb({ cancel: true }); }
+      if (isAd(host)) {
+        if (d.resourceType === 'subFrame') {
+          const mine = looksPlayer(d.url) && Date.now() - (lastTap.get(d.webContentsId) || 0) < 3000;
+          if (!frameSaid.has(host)) { frameSaid.add(host); log('ad blocker:', mine ? 'let through (you picked it)' : 'stopped a frame', host); }
+          if (mine) return cb({});
+        }
+        blockedN++; return cb({ cancel: true });
+      }
       cb({});
     });
     setInterval(() => { if (blockedN) { log('ad blocker: stopped', blockedN, 'ad requests in the last 10 min', JSON.stringify(seenTypes)); blockedN = 0; seenTypes = {}; } }, 600000);
@@ -4103,7 +4151,7 @@ app.whenReady().then(() => {
         const ses = wc?.session || session.defaultSession;
         const cookies = (await ses.cookies.get({ url })).map((c) => `${c.name}=${c.value}`).join('; ');
         const header = [`User-Agent: ${ses.getUserAgent()}`, ...(cookies ? [`Cookie: ${cookies}`] : []), ...(wc?.getURL?.() ? [`Referer: ${wc.getURL()}`] : [])];
-        await tor.fastGet(url, { dir: app.getPath('downloads'), out: name, header });
+        await tor.fastGet(url, { dir: app.getPath('downloads'), out: name, header, slow: () => { passThrough.add(url); try { (wc && !wc.isDestroyed() ? wc : mainWin.webContents).downloadURL(url); } catch {} } });
         log('fast download', name);
         mainWin?.webContents.send('dl:progress', { name, state: 'fast' });
         return;

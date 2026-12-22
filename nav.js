@@ -63,10 +63,9 @@
     if (dm) {
       const install = async (src) => {
         dm.classList.add('busy'); dm.querySelector('span').textContent = 'أحطه في مكانه…';
-        const r = await pv.modsInstall({ rom: item.rom || '', console: item.console || item.platform || '', target: item.target || '', name: item.name }, src);
+        const r = (await safeFile(src)) ? await installMods(item, [src]) : { ok: false, msg: 'ما ركّبته' };
         dm.classList.remove('busy'); dm.classList.toggle('ok', !!r.ok); dm.classList.toggle('bad', !r.ok);
         dm.querySelector('span').textContent = (r.ok ? '✓ ' : '✗ ') + r.msg;
-        toast((r.ok ? '🧩 ' : '') + r.msg);
       };
       dm.ondragover = (e) => { e.preventDefault(); e.stopPropagation(); dm.classList.add('over'); };
       dm.ondragleave = () => dm.classList.remove('over');

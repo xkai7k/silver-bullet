@@ -106,20 +106,25 @@
   // starts on its own instead of making you scroll down and press play. Retries a few times while the
   // page/player finishes loading. Only plays what's already on the page; never changes servers.
   window.__sbAutoplay = () => {
-    let tries = 0;
+    let tries = 0, moved = false, pressed = false, stop = false;
+    const off = (e) => { if (e.isTrusted) stop = true; };
+    for (const ev of ['pointerdown', 'wheel', 'keydown']) document.addEventListener(ev, off, { capture: true, passive: true, once: true }); // you took over: leave the page alone
     const go = () => {
+      if (stop) return;
       tries++;
       try {
-        const v = document.querySelector('video');
-        const frame = document.querySelector('iframe[allowfullscreen],iframe[src*="embed"],iframe[src*="player"]');
-        const target = v || frame || document.querySelector('#player,.player,[class*="player"],[class*="watch"]');
-        if (target && target.scrollIntoView) target.scrollIntoView({ block: 'center' });
+        const v = [...document.querySelectorAll('video')].find((x) => x.getBoundingClientRect().width > 200);
+        const frame = [...document.querySelectorAll('iframe[allowfullscreen],iframe[src*="embed"],iframe[src*="player"]')].find((x) => x.getBoundingClientRect().width > 200);
+        const target = v || frame || document.querySelector('#player,.player,[class*="player"]');
+        if (target && !moved && (v || frame || tries > 2)) { moved = true; target.scrollIntoView({ block: 'center' }); } // once: scrolling again and again made the page jump
+        if (v && !v.paused) return;
         if (v) { try { v.play(); } catch (e) {} }
-        if (!v || v.paused) {
+        // the site's own play button, pressed once, and only when the player is on this page (a player in a frame is started by the app)
+        if (!frame && !pressed && tries > 1) {
           const mid = window.innerWidth / 2;
-          const btn = [].slice.call(document.querySelectorAll('.vjs-big-play-button,.jw-icon-display,.plyr__control--overlaid,.play,[class*="play"],[id*="play"]'))
-            .filter((b) => { const r = b.getBoundingClientRect(); return r.width >= 24 && r.height >= 24 && b.offsetParent && r.left <= mid && r.right >= mid && r.top < window.innerHeight && r.bottom > 0; })[0];
-          if (btn) btn.click();
+          const btn = [...document.querySelectorAll('.vjs-big-play-button,.jw-icon-display,.plyr__control--overlaid,button[class*="play" i],[class~="play" i]')]
+            .find((b) => { const r = b.getBoundingClientRect(); return r.width >= 24 && r.height >= 24 && b.offsetParent && r.left <= mid && r.right >= mid && r.top < window.innerHeight && r.bottom > 0; });
+          if (btn) { pressed = true; btn.click(); }
         }
       } catch (e) {}
       if (tries < 6) setTimeout(go, 1200);
@@ -179,18 +184,28 @@
       if (h !== steadyHost) { steadyHost = h; steadySince = Date.now(); return; }
       if (Date.now() - steadySince > 25000) { try { if (localStorage.getItem(KEY) !== h) localStorage.setItem(KEY, h); } catch {} }
     }, 4000);
-    // reopen: once per page, if a server is saved and isn't the one playing, click the button that loads it
-    let done = false;
-    const reopen = () => {
-      if (done) return;
-      let want = ''; try { want = localStorage.getItem(KEY) || ''; } catch {}
-      if (!want || playerHost() === want) { if (want) done = true; return; }
+    // reopen: as soon as the server buttons are on the page (not seconds later, over an episode that already started),
+    // and never after you touched the page yourself: the server you pick is the one that stays.
+    let mine = false, tries = 0, waits = 0;
+    const touched = (e) => { if (e.isTrusted) mine = true; };
+    for (const ev of ['pointerdown', 'mousedown', 'touchstart', 'keydown']) document.addEventListener(ev, touched, { capture: true, passive: true });
+    const findBtn = (want) => {
       const base = want.split('.').slice(-2).join('.');
-      for (const el of document.querySelectorAll('[data-src],[data-watch],[data-embed],[data-link],[data-url],[onclick]')) {
-        const hay = ['data-src', 'data-watch', 'data-embed', 'data-link', 'data-url', 'onclick'].map((k) => el.getAttribute(k) || '').join(' ');
-        if (hay.includes(base)) { const r = el.getBoundingClientRect(); if (r.width >= 8 && r.height >= 8 && el.offsetParent) { done = true; try { el.click(); } catch (e) {} return; } }
+      const KS = ['data-src', 'data-watch', 'data-embed', 'data-link', 'data-url', 'data-frame', 'onclick'];
+      for (const el of document.querySelectorAll(KS.map((k) => '[' + k + ']').join())) {
+        if (/^(IFRAME|IMG|SCRIPT|VIDEO|SOURCE)$/.test(el.tagName)) continue;
+        if (!KS.some((k) => (el.getAttribute(k) || '').includes(base))) continue;
+        const r = el.getBoundingClientRect(); if (r.width >= 8 && r.height >= 8 && el.offsetParent) return el;
       }
+      return null;
     };
-    setTimeout(reopen, 3000); setTimeout(reopen, 6000);
+    const reopen = () => {
+      let want = ''; try { want = localStorage.getItem(KEY) || ''; } catch {}
+      if (!want || mine || playerHost() === want || ++waits > 30) return;
+      const el = document.readyState === 'loading' ? null : findBtn(want);
+      if (el && tries < 2) { tries++; try { el.click(); } catch (e) {} setTimeout(reopen, 1500); return; } // (the site's own script may not be listening yet: looked at once more)
+      if (!el) setTimeout(reopen, 250);
+    };
+    reopen();
   })();
 })();

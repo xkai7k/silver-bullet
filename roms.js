@@ -3,6 +3,7 @@
 const fs = require('fs');
 const crypto = require('crypto');
 const path = require('path');
+const kit = require('./modkit');
 
 const ROM_EXT = /\.(sg|ngp|ngc|ws|wsc|a78|lnx|j64|jag|sgx|nes|fds|unf|sfc|smc|gb|gbc|gba|n64|z64|v64|nds|3ds|cci|cxi|md|gen|smd|sms|gg|32x|pce|a26|cso|pbp|rvz|wbfs|gcz|wia|gcm|ciso|wua|wud|wux|gdi|cdi|xex|iso|cue|chd|m3u|nsp|xci|nsz|xcz)$/i;
 const ARCHIVE = /\.(zip|7z|rar)$/i;
@@ -509,23 +510,70 @@ function setupRoms(ctx) {
     if (!/\.(zip|7z|rar)$/i.test(src)) return { dir: null, file: src, tmp: null };
     const tmp = path.join(app.getPath('temp'), 'sb-mod-' + Date.now());
     fs.mkdirSync(tmp, { recursive: true });
+    if (/\.zip$/i.test(src)) { try { await kit.unzip(src, tmp); return { dir: tmp, tmp }; } catch (e) { if (/كلمة سر/.test(e.message)) throw e; log('mod unzip here failed, trying tar', e.message); } }
     const r = /\.7z$/i.test(src) ? await run(await sevenZip(), ['x', src, '-o' + tmp, '-y']) : await run('tar', ['-xf', src, '-C', tmp]);
-    if (r.code !== 0) throw new Error('ما قدرت أفك الملف: ' + r.err);
+    if (r.code !== 0) { log('mod unpack failed', path.basename(src), r.err); throw new Error('ما قدرت أفك الملف (خربان، أو مقفول بكلمة سر). فكّه أنت وأفلت المجلد'); }
     return { dir: tmp, tmp };
   }
   // Is this dropped thing a mod / translation / texture pack (and not a game or a program to add)?
   const MOD_WORDS = /(^|[\s._\-\[(])(mods?|patch(es)?|translation|translat|arabic|arab|تعريب|عربي|مود|texture(s)?|retexture|hd[\s._-]?pack|graphic[\s._-]?pack|reshade|enb|fix|trainer|cheats?|dlc[\s._-]?unlock)([\s._\-\])]|$)/i;
   const MOD_DIRS = /^(romfs|exefs|graphicpacks?|textures|replacements|~mods|mods|bepinex|plugins|scripts|reshade-shaders|load)$/i;
+  const MODS = path.join(app.getPath('userData'), 'mods'); // what each mod changed (for taking it out)
+  // every file and folder name inside a mod (a folder, an archive, or just the file itself)
+  async function modNames(p) {
+    const name = path.basename(p), names = [];
+    if (fs.statSync(p).isDirectory()) (function w(d, n) { let ents = []; try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch { return; } for (const x of ents.slice(0, 400)) { names.push(x.name); if (x.isDirectory() && n > 0) w(path.join(d, x.name), n - 1); } })(p, 4);
+    else if (ARCHIVE.test(name)) for (const l of await listArchive(p)) names.push(...l.split(/[\\/]/).filter(Boolean));
+    return [...new Set(names)].slice(0, 6000);
+  }
+  const romTid = (rom) => (/\[(0100[0-9a-f]{12})\]/i.exec(path.basename(rom)) || [])[1] || switchTitleId(rom);
+  function threeDsTid(rom) { // .3ds / .cci: the first partition's program id
+    let fd; try { fd = fs.openSync(rom, 'r'); const at = readAt(fd, 0x100, 4).toString('latin1') === 'NCSD' ? readAt(fd, 0x120, 4).readUInt32LE(0) * 0x200 : 0; if (readAt(fd, at + 0x100, 4).toString('latin1') !== 'NCCH') return null; return readAt(fd, at + 0x118, 8).readBigUInt64LE(0).toString(16).padStart(16, '0').toUpperCase(); } catch { return null; } finally { if (fd !== undefined) try { fs.closeSync(fd); } catch {} }
+  }
+  async function pcGameDir(info) { // → { dir, args }
+    const t = info.target || '';
+    let m = /^steam:\/\/(?:rungameid|run)\/(\d+)/.exec(t); if (m) return { dir: await ctx.steamGameDir(m[1]), args: '' };
+    if (/^com\.epicgames\.launcher:/i.test(t)) return { dir: ctx.epicGameDir?.(t) || null, args: '' };
+    if (/\.lnk$/i.test(t)) { const l = await ctx.readLnk(t); return l?.target ? { dir: path.dirname(l.target), args: l.args || '' } : { dir: null, args: '' }; }
+    if (/^([a-z]:[\\/]|\/)/i.test(t) && fs.existsSync(t)) return { dir: fs.statSync(t).isDirectory() ? t : path.dirname(t), args: '' };
+    return { dir: null, args: '' };
+  }
+  // which of your games a mod belongs to: { sure, best: [{ id, name, score, why }] }
+  ipcMain.handle('mods:match', async (_e, src, games) => {
+    try {
+      const mod = { base: path.basename(src), names: await modNames(src) };
+      if (/\.(bps|ups)$/i.test(src)) try { mod.source = kit.patchSource(fs.readFileSync(src)); } catch {}
+      const tidMemo = new Map();
+      const r = await kit.match(mod, games || [], {
+        tid: (g) => { if (!tidMemo.has(g.rom)) tidMemo.set(g.rom, romTid(g.rom)); return tidMemo.get(g.rom); },
+        serial: (g) => discSerial(g.rom),
+        crc: (g, size) => { try { if (fs.statSync(g.rom).size !== size) return null; return { crc: kit.crc32(fs.readFileSync(g.rom)) }; } catch { return null; } },
+        dir: async (g) => (await pcGameDir(g)).dir,
+      });
+      log('mod match', mod.base, r.sure ? 'sure' : 'not sure', r.best.map((x) => `${x.name} ${x.score} ${x.why}`).join(' | ') || 'nothing');
+      return r;
+    } catch (e) { log('mod match failed', e.message); return { sure: false, best: [] }; }
+  });
+  // an anti-cheat next to the game (a mod there can get an online account banned)
+  ipcMain.handle('mods:guard', async (_e, info) => {
+    if (info.rom) return '';
+    try { const { dir } = await pcGameDir(info); if (!dir) return ''; let found = '';
+      (function w(d, n) { let ents = []; try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch { return; } for (const x of ents.slice(0, 300)) { if (found) return; if (/^easyanticheat/i.test(x.name)) found = 'Easy Anti-Cheat'; else if (/^(battleye|beservice|beclient)/i.test(x.name)) found = 'BattlEye'; else if (x.isDirectory() && n > 0) w(path.join(d, x.name), n - 1); } })(dir, 2);
+      return found; } catch { return ''; }
+  });
+  ipcMain.handle('mods:remove', (_e, id) => {
+    try { const r = kit.uninstall(MODS, id); if (!r) return { ok: false, gone: true, msg: 'ما لقيت سجل ملفات هالمود' }; log('mod removed', r.mod, r.game, r.back, 'files back,', r.kept, 'left alone'); return { ok: true, msg: r.kept ? `شلت المود. ${r.kept} ملف تغيّر بعده (تحديث أو مود ثاني) فخليته مثل ما هو` : 'شلت المود ورجّعت الملفات الأصلية' }; }
+    catch (e) { log('mod remove failed', e.message); return { ok: false, msg: kit.errAr(e) }; }
+  });
   ipcMain.handle('mods:sniff', async (_e, p) => {
     try {
       const st = fs.statSync(p); const name = path.basename(p);
       if (/\.(pnach|ips|bps|ups|xdelta|asi|pak|utoc|ucas)$/i.test(name)) return { mod: true, why: 'file' };
       if (/\.(nsp|xci|iso|cso|chd|rvz|wbfs|wua|rpx|cia|3ds|nds|gba|gbc|gb|sfc|smc|nes|n64|z64|v64|gcm|pbp|cue|bin|torrent|lnk|url)$/i.test(name)) return { mod: false };
       if (/\.exe$/i.test(name)) return { mod: MOD_WORDS.test(name.replace(/\.exe$/i, '')) && !/setup|install/i.test(name) ? true : MOD_WORDS.test(name), why: 'installer' };
-      let names = [];
-      if (st.isDirectory()) { (function w(d, n) { for (const x of fs.readdirSync(d, { withFileTypes: true }).slice(0, 400)) { names.push(x.name); if (x.isDirectory() && n > 0) w(path.join(d, x.name), n - 1); } })(p, 2); }
-      else if (/\.(zip|7z|rar)$/i.test(name)) { const r = /\.7z$/i.test(name) ? await run(await sevenZip(), ['l', '-ba', p], { full: true }) : await run('tar', ['-tf', p], { full: true }); names = String(r.out || '').split(/\r?\n/).flatMap((l) => l.trim().split(/[\\/]/)).filter(Boolean).slice(0, 2000); }
-      else return { mod: false };
+      if (!st.isDirectory() && !ARCHIVE.test(name)) return { mod: false };
+      const names = await modNames(p);
+      if (names.some((n) => ROM_EXT.test(n) && !/\.md$/i.test(n)) && !MOD_WORDS.test(name)) return { mod: false }; // a zipped game, whatever folders are next to it
       if (names.some((n) => MOD_DIRS.test(n) || /^rules\.txt$|\.pnach$|\.pak$|\.asi$|\.ips$/i.test(n))) return { mod: true, why: 'inside' };
       if (MOD_WORDS.test(name)) return { mod: true, why: 'name' };
       // an archive of a game / program (has an .exe and lots of files) is not a mod
@@ -563,27 +611,61 @@ function setupRoms(ctx) {
     return moved;
   });
   ipcMain.handle('mods:install', async (_e, info, src) => {
+    const tr = kit.tracker(MODS, { mod: path.basename(src), game: info.name || '' });
+    const res = await installMod(info, src, tr);
+    if (res.ok) { const id = tr.save(); if (id) res.id = id; }
+    else if (tr.files.length) { try { tr.undo(); } catch (e) { log('mod roll-back failed', e.message); } }
+    return res;
+  });
+  async function installMod(info, src, tr) {
     let tmp = null;
+    const copyDir = (from, to) => tr.copyDir(from, to);
     try {
       const modName = path.basename(src).replace(/\.(zip|7z|rar)$/i, '').replace(/[<>:"/\\|?*]/g, '').trim() || 'mod';
       const con = info.rom ? (info.console || classify(info.rom)) : null;
       // a Switch update / DLC dropped on the game
       if (con === 'switch' && /\.(nsp|nsz|xci|xcz)$/i.test(src)) { await importFile(src, false); return { ok: true, msg: 'انحط كتحديث / DLC للعبة، ويشتغل لحاله' }; }
       const u = await unpackMod(src); tmp = u.tmp;
+      const inMod = u.dir ? listFiles(u.dir) : [src];
+      const pats = inMod.filter((f) => /\.(ips|bps|ups)$/i.test(f));
+      if (pats.length && (info.rom || !u.dir)) {
+        if (pats.length > 1) return { ok: false, msg: 'المود فيه أكثر من ملف ترقيع. فكّه وأفلت الملف اللي يناسب نسختك' };
+        if (!info.rom) return { ok: false, msg: 'هذا ترقيع لألعاب الأجهزة القديمة (مثل سوبر نينتندو)، مو للعبة كمبيوتر' };
+        if (ARCHIVE.test(info.rom) || /\.(chd|rvz|cso|nsz|xcz)$/i.test(info.rom)) return { ok: false, msg: 'اللعبة مضغوطة. فكّها أول عشان أقدر أرقّعها' };
+        if (fs.statSync(info.rom).size > 512 << 20) return { ok: false, msg: 'اللعبة كبيرة على هالنوع من الترقيع' };
+        tr.write(info.rom, kit.patch(fs.readFileSync(info.rom), fs.readFileSync(pats[0])));
+        log('mod installed', 'rom patch', path.basename(pats[0])); return { ok: true, msg: 'رقّعت اللعبة. النسخة الأصلية محفوظة' };
+      }
+      const pn = inMod.filter((f) => /\.pnach$/i.test(f));
+      if (pn.length && con === 'ps2') {
+        for (const f of pn) tr.copy(f, path.join(HOME, 'Documents', 'PCSX2', 'patches', path.basename(f)));
+        log('mod installed', 'pnach', modName); return { ok: true, msg: 'انحط في باتشات PCSX2. فعّله من خصائص اللعبة ← Patches' };
+      }
       if (!u.dir) { // one loose file
-        if (/\.pnach$/i.test(src) && con && /^ps2$/.test(con)) { const d = path.join(HOME, 'Documents', 'PCSX2', 'patches'); fs.mkdirSync(d, { recursive: true }); fs.copyFileSync(src, path.join(d, path.basename(src))); log('mod installed', 'pnach', path.basename(src)); return { ok: true, msg: 'انحط في باتشات PCSX2. فعّله من خصائص اللعبة ← Patches.' }; }
+        if (/\.xdelta3?$/i.test(src)) return { ok: false, msg: 'ترقيع xdelta ما أدعمه للحين. دوّر على نسخة BPS أو IPS منه' };
         if (!info.rom && /\.exe$/i.test(src)) { require('electron').shell.openPath(src); log('mod installed', 'installer', path.basename(src)); return { ok: true, msg: 'هذا مثبّت: فتحته لك، كمّل خطواته واختر مجلد اللعبة.' }; }
       }
       const dir = u.dir || path.dirname(src);
       if (con === 'switch') {
-        const tid = (/\[(0100[0-9a-f]{12})\]/i.exec(path.basename(info.rom)) || [])[1];
-        if (!tid) return { ok: false, msg: 'ما عرفت رقم اللعبة من اسم ملفها' };
+        const inside = findDirs(dir, (n) => /^0100[0-9a-f]{12}$/i.test(n)).map((d) => path.basename(d)); // the mod's own folder often carries the game's id
+        const tid = romTid(info.rom) || (/0100[0-9a-f]{12}/i.exec(path.basename(src)) || [])[0] || (inside.length === 1 ? inside[0] : '');
+        if (!tid) return { ok: false, msg: 'ما عرفت رقم اللعبة. تأكد إن مفاتيح السويتش (prod.keys) محطوطة، أو إن اسم الملف فيه الرقم بين قوسين [0100…]' };
         const parts = findDirs(dir, (n) => /^(romfs|exefs)$/i.test(n));
         if (!parts.length) return { ok: false, msg: 'ما لقيت داخل المود مجلد romfs أو exefs (هذا شكل مودات السويتش)' };
         const targets = [path.join(RYU, 'mods', 'contents', tid.toLowerCase(), modName), ...yuzuHomes().map((h) => path.join(h, 'load', tid.toUpperCase(), modName))];
         for (const t of targets) for (const p of parts) copyDir(p, path.join(t, path.basename(p).toLowerCase()));
         log('mod installed', 'switch', modName, tid);
         return { ok: true, msg: `انحط المود "${modName}" للعبة، ويشتغل تلقائي أول ما تفتحها` };
+      }
+      if (con === '3ds') {
+        const tid = threeDsTid(info.rom) || path.basename(findDirs(dir, (n) => /^000400[0-9a-f]{10}$/i.test(n))[0] || '');
+        const parts = findDirs(dir, (n) => /^(romfs|exefs)$/i.test(n));
+        if (!tid) return { ok: false, msg: 'ما عرفت رقم اللعبة من ملفها' };
+        if (!parts.length) return { ok: false, msg: 'ما لقيت داخل المود مجلد romfs أو exefs (هذا شكل مودات 3DS)' };
+        const az = emuExe('azahar'), user = az && fs.existsSync(path.join(path.dirname(az), 'user')) ? path.join(path.dirname(az), 'user') : path.join(process.env.APPDATA || '', 'Azahar');
+        for (const p of parts) copyDir(p, path.join(user, 'load', 'mods', tid.toUpperCase(), path.basename(p).toLowerCase()));
+        log('mod installed', '3ds', modName, tid);
+        return { ok: true, msg: `انحط المود "${modName}"، ويشتغل أول ما تفتح اللعبة` };
       }
       if (con === 'wiiu') {
         const packs = findDirs(dir, (_n, f) => fs.existsSync(path.join(f, 'rules.txt')));
@@ -615,13 +697,8 @@ function setupRoms(ctx) {
       }
       if (info.rom) return { ok: false, msg: 'ما أعرف وين تنحط مودات هالجهاز للحين' };
       // PC game: into its own folder (what gets overwritten is backed up first)
-      let gameDir = null;
-      const m = /^steam:\/\/rungameid\/(\d+)/.exec(info.target || '');
-      if (m) gameDir = await ctx.steamGameDir(m[1]);
-      let lnkArgs = '';
       if (/^[a-z]:\\/i.test(info.target || '') && !fs.existsSync(info.target)) return { ok: false, msg: `ما ركبته: اللعبة مو موجودة بمكانها (${path.basename(info.target)} انحذف أو انتقل). عدّل مسار اللعبة من بطاقتها وجرب مرة ثانية.` };
-      if (/\.lnk$/i.test(info.target || '')) { const l = await ctx.readLnk(info.target); if (l?.target) { gameDir = path.dirname(l.target); lnkArgs = l.args || ''; } }
-      if (!gameDir && /^[a-z]:\\/i.test(info.target || '')) gameDir = fs.statSync(info.target).isDirectory() ? info.target : path.dirname(info.target);
+      const { dir: gameDir, args: lnkArgs } = await pcGameDir(info);
       if (!gameDir || !fs.existsSync(gameDir)) return { ok: false, msg: 'ما ركبته: ما لقيت مجلد اللعبة (هل هي لعبة كمبيوتر مثبتة؟)' };
       // A Switch-style mod (romfs / exefs) on a PC port of a Switch game (Longshot, Hookshot, NX2navi…): it goes in the port's mods folder
       const swParts = u.dir ? findDirs(u.dir, (n) => /^(romfs|exefs)$/i.test(n)) : [];
@@ -637,26 +714,28 @@ function setupRoms(ctx) {
         const lang = path.join(port, 'language.txt');
         if (/language\.txt/i.test(notes) && /en-US/.test(notes) && fs.existsSync(lang)) {
           const t = fs.readFileSync(lang, 'utf8'); const lines = t.split(/\r?\n/); const i = lines.findIndex((l) => l.trim() && !l.trim().startsWith('#'));
-          if (i >= 0 && lines[i].trim() !== 'en-US') { lines[i] = 'en-US'; fs.writeFileSync(lang, lines.join(t.includes('\r\n') ? '\r\n' : '\n')); }
+          if (i >= 0 && lines[i].trim() !== 'en-US') { lines[i] = 'en-US'; tr.write(lang, lines.join(t.includes('\r\n') ? '\r\n' : '\n')); }
         }
         log('mod installed', 'switch port', names.join(', '), '→', modsDir);
-        return { ok: true, msg: `انحط "${names.join('، ')}" في مجلد mods حق اللعبة، ويشتغل أول ما تفتحها. للإزالة: احذف مجلده من mods.` };
+        return { ok: true, msg: `انحط "${names.join('، ')}" في مجلد mods حق اللعبة، ويشتغل أول ما تفتحها` };
       }
       // where things go in a PC game: Unreal .pak → Content/Paks/~mods, .asi → next to the game (or scripts), BepInEx plugins → BepInEx/plugins
       const findUnder = (root, test, depth = 4) => { let hit = null; (function w(d, n) { if (hit) return; let ents = []; try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch { return; } for (const x of ents) { if (!x.isDirectory()) continue; const f = path.join(d, x.name); if (test(x.name, f)) { hit = f; return; } if (n > 0) w(f, n - 1); } })(root, depth); return hit; };
       const files0 = u.dir ? listFiles(u.dir) : [src];
-      const backupCopy = (from, to) => { if (fs.existsSync(to)) { const b = path.join(gameDir, '_sb_backup', String(Date.now()), path.relative(gameDir, to)); fs.mkdirSync(path.dirname(b), { recursive: true }); fs.copyFileSync(to, b); } fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(from, to); };
+      const backupCopy = (from, to) => tr.copy(from, to);
       const paks = files0.filter((f) => /\.(pak|utoc|ucas|sig)$/i.test(f));
       if (paks.length && paks.length === files0.filter((f) => !/\.(txt|md|png|jpe?g|url|nfo)$/i.test(f)).length) {
         const pd = findUnder(gameDir, (n, f) => /^paks$/i.test(n) && /content/i.test(path.dirname(f)), 5);
         if (!pd) return { ok: false, msg: 'ما ركبته: المود ملفات .pak (لعبة Unreal) وما لقيت مجلد Content/Paks داخل مجلد اللعبة' };
         for (const f of paks) backupCopy(f, path.join(pd, '~mods', path.basename(f)));
-        log('mod installed', 'pc paks', modName, paks.length); return { ok: true, msg: `انحط ${paks.length} ملف pak في Content/Paks/~mods. للإزالة احذفها من هناك.` };
+        log('mod installed', 'pc paks', modName, paks.length); return { ok: true, msg: `انحط ${paks.length} ملف pak في مجلد مودات اللعبة (~mods)` };
       }
       const asis = files0.filter((f) => /\.asi$/i.test(f));
       if (asis.length) {
-        const sd = fs.existsSync(path.join(gameDir, 'scripts')) ? path.join(gameDir, 'scripts') : gameDir;
-        for (const f of files0.filter((x) => !/\.(txt|md|url|nfo)$/i.test(x))) backupCopy(f, path.join(sd, path.basename(f)));
+        const loader = files0.find((f) => /[\\/](dinput8|winmm|version|dsound|xlive|vorbisfile)\.dll$/i.test(f)); // it brings its own loader: that one has to sit next to the game
+        const sd = !loader && fs.existsSync(path.join(gameDir, 'scripts')) ? path.join(gameDir, 'scripts') : gameDir;
+        const from = path.dirname(loader || asis[0]); // folders inside the mod keep their shape
+        for (const f of files0.filter((x) => !/\.(txt|md|url|nfo)$/i.test(x))) { const rel = path.relative(from, f); backupCopy(f, path.join(sd, rel.startsWith('..') ? path.basename(f) : rel)); }
         const hasLoader = fs.readdirSync(gameDir).some((x) => /^(dinput8|winmm|version|dsound|xlive|vorbisfile)\.dll$/i.test(x));
         log('mod installed', 'pc asi', modName);
         return { ok: true, msg: hasLoader ? 'انحط مود .asi جنب اللعبة.' : 'انحط مود .asi، بس هالنوع يحتاج "ASI Loader" (ملف dinput8.dll) جنب اللعبة، وما لقيته. نزّله وحطه وبيشتغل.' };
@@ -664,7 +743,22 @@ function setupRoms(ctx) {
       if (!u.dir) { // a single file goes in only when the game already has one with that name (that's what a fix / translation file replaces)
         const same = (function find(d, n) { let ents = []; try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch { return null; } for (const x of ents) { const f = path.join(d, x.name); if (!x.isDirectory() && x.name.toLowerCase() === path.basename(src).toLowerCase()) return f; } if (n > 0) for (const x of ents) if (x.isDirectory()) { const r = find(path.join(d, x.name), n - 1); if (r) return r; } return null; })(gameDir, 3);
         if (!same) return { ok: false, msg: `ما ركبته: ما لقيت داخل مجلد اللعبة ملف اسمه ${path.basename(src)} يتبدّل، فما أعرف وين مكانه. شوف تعليمات المود.` };
-        backupCopy(src, same); log('mod installed', 'pc file', path.basename(src)); return { ok: true, msg: `تبدّل ${path.basename(src)} داخل اللعبة (القديم محفوظ في _sb_backup).` };
+        backupCopy(src, same); log('mod installed', 'pc file', path.basename(src)); return { ok: true, msg: `تبدّل ${path.basename(src)} داخل اللعبة. القديم محفوظ` };
+      }
+      // mod loaders and what goes in them: BepInEx / MelonLoader themselves go next to the game; a plugin goes in the loader's folder
+      const LOADER = /^(bepinex|melonloader|winhttp\.dll|doorstop_config\.ini|dinput8\.dll|dxgi\.dll|d3d11\.dll|reshade-shaders|reframework)$/i;
+      const loaderRoot = (function w(d, n) { let ents = []; try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch { return null; } if (ents.some((x) => LOADER.test(x.name))) return d; if (n > 0) for (const x of ents) if (x.isDirectory()) { const r = w(path.join(d, x.name), n - 1); if (r) return r; } return null; })(dir, 2);
+      const docs = (f) => /^(readme|license|licence|credits|changelog|manifest\.json|icon\.png)/i.test(path.basename(f));
+      if (loaderRoot) {
+        let k = 0; for (const f of listFiles(loaderRoot)) { if (docs(f) && path.dirname(f) === loaderRoot) continue; backupCopy(f, path.join(gameDir, path.relative(loaderRoot, f))); k++; }
+        log('mod installed', 'pc loader', modName, k); return { ok: true, msg: `انحط (${k} ملف) جنب اللعبة، ويشتغل معها` };
+      }
+      const dlls = files0.filter((f) => /\.dll$/i.test(f));
+      const plug = fs.existsSync(path.join(gameDir, 'BepInEx')) ? path.join(gameDir, 'BepInEx', 'plugins', modName) : fs.existsSync(path.join(gameDir, 'MelonLoader')) ? path.join(gameDir, 'Mods') : '';
+      if (dlls.length && plug && !fs.readdirSync(gameDir).some((x) => files0.some((f) => path.basename(f).toLowerCase() === x.toLowerCase() && !docs(f)))) {
+        const from = path.dirname(dlls.sort((a, b) => a.split(path.sep).length - b.split(path.sep).length)[0]);
+        for (const f of listFiles(from)) if (!docs(f)) backupCopy(f, path.join(plug, path.relative(from, f)));
+        log('mod installed', 'pc plugin', modName); return { ok: true, msg: `انحط المود "${modName}" مع إضافات اللعبة` };
       }
       const installer = listFiles(dir).find((f) => /(setup|install|patch|arabic|تعريب).*\.exe$/i.test(path.basename(f)));
       // archives often wrap everything in one extra folder: line the mod up with the game folder by the names they share
@@ -678,10 +772,10 @@ function setupRoms(ctx) {
       let n = 0;
       for (const f of listFiles(root)) { if (/^(readme|license|licence|credits)/i.test(path.basename(f)) && path.dirname(f) === root) continue; backupCopy(f, path.join(gameDir, path.relative(root, f))); n++; }
       log('mod installed', 'pc', modName, n, 'files (lined up by', best, 'names)');
-      return { ok: true, msg: `انحط (${n} ملف) في مكانها داخل مجلد اللعبة. القديم محفوظ في _sb_backup لو بغيت ترجعه.` };
-    } catch (err) { log('mod install failed', err.message); return { ok: false, msg: String(err.message || err) }; }
+      return { ok: true, msg: `انحط (${n} ملف) في مكانها داخل مجلد اللعبة. القديم محفوظ` };
+    } catch (err) { log('mod install failed', err.message); return { ok: false, msg: kit.errAr(err) }; }
     finally { if (tmp) try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} }
-  });
+  }
   // ---------- RetroArch cores (small, fetched the first time a console needs one) ----------
   async function core(name) {
     const ra = emuExe('retroarch'); if (!ra) return null;
@@ -905,6 +999,7 @@ function setupRoms(ctx) {
   }
   function uniq(p) { let q = p, i = 2; while (fs.existsSync(q)) { q = p.replace(/(\.[^.\\/]+)?$/, ` (${i++})$1`); } return q; }
   async function listArchive(file) {
+    if (/\.zip$/i.test(file)) { try { return kit.zipList(file).map((x) => x.name); } catch {} }
     const r = /\.7z$/i.test(file)
       ? await runOut(await sevenZip(), ['l', '-ba', '-slt', file])
       : await runOut('tar', ['-tf', file]);
@@ -940,7 +1035,8 @@ function setupRoms(ctx) {
         const base = path.basename(file).replace(ARCHIVE, '');
         const tmp = path.join(GAMES, '_incoming', base);
         fs.mkdirSync(tmp, { recursive: true });
-        const r = /\.7z$/i.test(file) ? await run(await sevenZip(), ['x', file, '-o' + tmp, '-y']) : await run('tar', ['-xf', file, '-C', tmp]);
+        let r = null; if (/\.zip$/i.test(file)) { try { await kit.unzip(file, tmp); r = { code: 0 }; } catch (e) { log('unzip here failed, trying tar', e.message); } }
+        r ||= /\.7z$/i.test(file) ? await run(await sevenZip(), ['x', file, '-o' + tmp, '-y']) : await run('tar', ['-xf', file, '-C', tmp]);
         if (r.code !== 0) { log('rom extract failed', file, r.err); send('rom:status', { step: 'fail', name: base }); return; }
         const all = [];
         (function walk(d) { for (const x of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, x.name); if (x.isDirectory()) walk(f); else all.push(f); } })(tmp);

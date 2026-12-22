@@ -196,7 +196,7 @@
     const list = games();
     $('#backBtn').hidden = false;
     $('#title').innerHTML = '<span>⭐ التقييم</span>';
-    $('#subtitle').textContent = `${list.length} لعبة في مكتبتك (المثبتة واللي عندك)`;
+    $('#subtitle').textContent = `${cnt(list.length, 'لعبة')} في مكتبتك (المثبتة واللي عندك)`;
     for (const t of Object.keys(data.tiers)) data.tiers[t] = data.tiers[t].filter((id) => { const it = findItem(id)?.item; return it && window.isRateable(it) && !(data.tierHidden || []).includes(id); });
     const placed = new Set(Object.values(data.tiers).flat());
     const cov = (i) => `<div class="tl-item" draggable="true" data-tl="${i.id}" title="${esc(i.name)}">${coverHtml(i)}</div>`;

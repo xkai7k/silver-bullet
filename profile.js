@@ -63,7 +63,7 @@
     document.body.appendChild(d); d.addEventListener('close', () => d.remove()); d.showModal();
     const draw = () => {
       const q = searchKey(d.querySelector('#pfQ').value);
-      d.querySelector('.mp-list').innerHTML = list.filter((g) => !q || searchKey(g.name).includes(q) || soundsLike(g.name, d.querySelector('#pfQ').value)).slice(0, 60).map((g) => `<button class="mp-g" data-id="${g.id}">${g.image ? `<img src="${esc(toImageUrl(g.image))}" alt="" onerror="this.remove()">` : '<span>🎮</span>'}<b dir="auto">${esc(g.name)}</b></button>`).join('');
+      d.querySelector('.mp-list').innerHTML = list.filter((g) => !q || searchKey(g.name).includes(q) || soundsLike(g.name, d.querySelector('#pfQ').value)).slice(0, 60).map((g) => `<button class="mp-g" data-id="${g.id}">${g.image ? `<img src="${esc(toImageUrl(g.image))}" alt="">` : '<span>🎮</span>'}<b dir="auto">${esc(g.name)}</b></button>`).join('');
       d.querySelectorAll('.mp-g').forEach((b) => b.onclick = () => { (user().favs ||= []).push(b.dataset.id); save(); d.close(); done(); });
     };
     d.querySelector('#pfQ').oninput = draw; d.querySelector('[data-x]').onclick = () => d.close(); draw();

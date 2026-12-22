@@ -69,7 +69,7 @@
       s.reminded = key; save();
       const lu = lastUsed(s), idle = lu ? Math.floor((Date.now() - lu) / DAY) : null;
       const when = d <= 0 ? 'يتجدد اليوم' : d === 1 ? 'يتجدد بكرا' : `يتجدد بعد ${d} أيام`;
-      const use = idle === null ? '' : idle >= 14 ? ` — ما استخدمته من ${idle} يوم` : '';
+      const use = idle === null ? '' : idle >= 14 ? ` — ما استخدمته من ${cnt(idle, 'يوم')}` : '';
       const body = `${when} (${money(Number(s.price) || 0, s.cur)})${use}`;
       toast(`💳 ${s.name}: ${body}`, 9000);
       pv.overlayNote?.('💳', `اشتراك ${s.name}`, body);
@@ -97,11 +97,11 @@
     const rows = subs.map((s) => {
       const v = svcOf(s), d = daysTo(s), lu = lastUsed(s), idle = lu ? Math.floor((Date.now() - lu) / DAY) : null;
       const unused = !s.cancelled && (idle === null ? false : idle >= 21);
-      const due = s.cancelled ? `ملغي — ينتهي ${s.next}` : !s.next ? 'حط تاريخ التجديد' : d <= 0 ? 'يتجدد اليوم' : d === 1 ? 'يتجدد بكرا' : `يتجدد بعد ${d} يوم • ${s.next}`;
+      const due = s.cancelled ? `ملغي — ينتهي ${s.next}` : !s.next ? 'حط تاريخ التجديد' : d <= 0 ? 'يتجدد اليوم' : d === 1 ? 'يتجدد بكرا' : `يتجدد بعد ${cnt(d, 'يوم')} • ${s.next}`;
       return `<div class="sb-row${s.cancelled ? ' off' : ''}${unused ? ' idle' : ''}${!s.cancelled && d <= (s.remind ?? 3) ? ' soon' : ''}" data-id="${esc(s.id)}">
         <span class="sb-ico">${v?.ico || '💳'}</span>
         <div class="sb-main"><b>${esc(s.name)}</b><small>${esc(due)}</small>
-          <small class="sb-use">${idle === null ? (v?.hosts || v?.apps || v?.games ? 'ما شفتك تستخدمه من البرنامج' : '') : idle === 0 ? '✓ استخدمته اليوم' : `آخر استخدام قبل ${idle} يوم`}${unused ? ' — تلغيه؟' : ''}</small></div>
+          <small class="sb-use">${idle === null ? (v?.hosts || v?.apps || v?.games ? 'ما شفتك تستخدمه من البرنامج' : '') : idle === 0 ? '✓ استخدمته اليوم' : `آخر استخدام قبل ${cnt(idle, 'يوم')}`}${unused ? ' — تلغيه؟' : ''}</small></div>
         <div class="sb-price"><b>${money(Number(s.price) || 0, s.cur)}</b><small>${CYCLE[s.cycle]?.[0] || ''}</small></div>
         <div class="sb-acts">
           ${s.cancelled ? '<button class="btn ghost sm" data-a="undo" title="رجعت اشتركت">↩︎</button>' : `<button class="btn ${unused ? 'primary' : 'ghost'} sm" data-a="cancel" title="${esc(v?.hint || 'يفتح صفحة الإلغاء في المتصفح')}">🚫 إلغاء</button>`}

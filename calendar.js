@@ -280,7 +280,7 @@
     if (!up) return '';
     const days = Math.ceil((new Date(up.at.getFullYear(), up.at.getMonth(), up.at.getDate()) - new Date(new Date().setHours(0, 0, 0, 0))) / 86400000);
     if (window.I18n?.en?.()) return `📅 ${up.e.title}: ${days <= 0 ? 'today' : days === 1 ? 'tomorrow' : `in ${days} days`}`;
-    return `📅 ${up.e.title} ${days <= 0 ? 'اليوم' : days === 1 ? 'بكرا' : `بعد ${days} يوم`}`;
+    return `📅 ${up.e.title} ${days <= 0 ? 'اليوم' : days === 1 ? 'بكرا' : `بعد ${cnt(days, 'يوم')}`}`;
   };
   window.Calendar = { render: draw, add: (day) => openEvent(null, day),
     // the next few events with their time left (for the little countdown under the calendar card on the home screen)

@@ -103,13 +103,16 @@ async function pickInstallDrive(quiet) {
 }
 if (window.api?.torAdd) { const raw = pv.torAdd; pv.torAdd = async (w, opts = {}) => { const dir = await pickInstallDrive(opts.quiet); if (dir === null) return { ok: false, error: 'ألغيت' }; return raw(w, dir || undefined); }; }
 
+// counting the way it's said: لعبة وحدة، لعبتين، 3 ألعاب، 11 لعبة
+const COUNT = { لعبة: ['لعبة وحدة', 'لعبتين', 'ألعاب'], لقطة: ['لقطة وحدة', 'لقطتين', 'لقطات'], موعد: ['موعد واحد', 'موعدين', 'مواعيد'], مود: ['مود واحد', 'مودين', 'مودات'], عنصر: ['عنصر واحد', 'عنصرين', 'عناصر'], يوم: ['يوم', 'يومين', 'أيام'], دقيقة: ['دقيقة', 'دقيقتين', 'دقايق'], مصدر: ['مصدر واحد', 'مصدرين', 'مصادر'], ملف: ['ملف واحد', 'ملفين', 'ملفات'], حلقة: ['حلقة وحدة', 'حلقتين', 'حلقات'], شي: ['شي واحد', 'شيين', 'أشياء'] };
+const cnt = (n, w) => { const f = COUNT[w], k = Math.abs(Number(n)) % 100; if (!f || !Number.isFinite(Number(n)) || window.I18n?.en?.()) return `${n} ${w}`; return Number(n) === 1 ? f[0] : Number(n) === 2 ? f[1] : k >= 3 && k <= 10 ? `${n} ${f[2]}` : `${n} ${w}`; };
 const uid = () => Math.random().toString(36).slice(2, 10);
 // what a page's card says under its name
 function pageCount(p, long) {
-  if (p.type === 'gallery') { const n = window.Shots?.total?.(); return n ? `${n} لقطة` : 'صورك ومقاطعك'; }
-  if (p.type === 'calendar') { const n = (data.events || []).length; return n ? `${n} موعد` : (long ? 'هجري وميلادي، مع تذكير وعد تنازلي' : 'ما فيه مواعيد'); }
-  if (p.type === 'mods') { const n = (data.modsLog || []).length; return n ? `${n} مود ركّبته` : 'اسحب المود هنا'; }
-  return p.items.length ? `${p.items.length} عنصر` : 'فاضية';
+  if (p.type === 'gallery') { const n = window.Shots?.total?.(); return n ? `${cnt(n, 'لقطة')}` : 'صورك ومقاطعك'; }
+  if (p.type === 'calendar') { const n = (data.events || []).length; return n ? `${cnt(n, 'موعد')}` : (long ? 'هجري وميلادي، مع تذكير وعد تنازلي' : 'ما فيه مواعيد'); }
+  if (p.type === 'mods') { const n = (data.modsLog || []).length; const on = (data.modsLog || []).filter((m) => m.ok && !m.off).length; return n ? `${cnt(on, 'مود')}` : 'اسحب المود هنا'; }
+  return p.items.length ? `${cnt(p.items.length, 'عنصر')}` : 'فاضية';
 }
 const isWeb = (t) => /^https?:\/\//i.test(t || '');
 const isDrivePath = (t) => /^[a-zA-Z]:[\\/]/.test(t || '') || (t || '').startsWith('\\\\');
@@ -194,10 +197,10 @@ function wireImages(root) {
       if (!it) return;
       if (it.rom) { // a console game whose box art isn't in the archive under that name: look it up by name and console
         if (it.artTried2) return; it.artTried2 = Date.now(); save();
-        pv.findCover(`${it.name} ${it.platformLabel || ''}`.trim()).then((a) => { pv.log(`art (console): ${it.name} -> ${a?.image || 'none'}`); if (a?.image) { it.image = a.image; save(); if (currentPageId) renderPage(); else renderHome(); } });
+        pv.findCover(`${it.name} ${it.platformLabel || ''}`.trim()).then((a) => { pv.log(`art (console): ${it.name} -> ${a?.image || 'none'}`); if (a?.image) { it.image = a.image; save(); renderSoon(); } });
         return;
       }
-      const use = (a) => { if (!a?.image || a.image === it.image) return false; it.image = a.image; if (a.hero) it.hero = a.hero; save(); if (currentPageId) renderPage(); else renderHome(); return true; };
+      const use = (a) => { if (!a?.image || a.image === it.image) return false; it.image = a.image; if (a.hero) it.hero = a.hero; save(); renderSoon(); return true; };
       if (m && !it.artTried) {
         it.artTried = true; save();
         pv.steamApp(m[1]).then(async (a) => { if (!use(a) && !use(await pv.findCover(it.name))) { it.artTried2 = true; use(await pv.findCover(it.name, true)); } });
@@ -296,10 +299,11 @@ function epOf(title, url) {
   return [s ? `الموسم ${s}` : '', e ? `الحلقة ${e}` : ''].filter(Boolean).join(' • ');
 }
 window.epOf = epOf;
+const niceName = (n) => String(n || '').replace(/\s*[™®©]\s*/g, ' ').replace(/\s+([:,])/g, '$1').trim(); // "Rocket League®": the mark jumped to the wrong side in Arabic
 const coverHtml = (i, cls = '') => {
-  if (i.noArt) return `<div class="cover ${cls}"><span class="initial nm"><b>${esc(i.name || '?')}</b></span></div>`; // you took the picture off: just the name
+  if (i.noArt) return `<div class="cover ${cls}"><span class="initial nm"><b dir="auto">${esc(niceName(i.name) || '?')}</b></span></div>`; // you took the picture off: just the name
   if (!i.image && i.icon) return `<div class="cover icon-cover ${cls}"><div class="icon-glow" style="background-image:url('${esc(i.icon)}')"></div><img class="app-icon" src="${esc(i.icon)}" alt=""></div>`;
-  return `<div class="cover ${cls}">${i.image ? `<img class="cov" src="${esc(toImageUrl(i.image))}" alt="" loading="lazy">` : ''}<span class="initial nm"><b>${esc(i.name || '?')}</b></span></div>`;
+  return `<div class="cover ${cls}">${i.image ? `<img class="cov" src="${esc(toImageUrl(i.image))}" alt="" loading="lazy">` : ''}<span class="initial nm"><b dir="auto">${esc(niceName(i.name) || '?')}</b></span></div>`;
 };
 
 const THEMES = [
@@ -395,7 +399,29 @@ function goHome() { currentPageId = null; clearSpecialViews(); closeWebIfOpen();
 function goPage(id, filter = 'all') { if (!page(id)) return; clearSpecialViews(); currentPageId = id; currentFilter = filter; closeWebIfOpen(); if (!document.getElementById('detail')?.hidden) window.closeDetail?.(); render(); }
 
 // ---------- Rendering ----------
+// Things that finish in the background (a cover found, a game added, a sync…) draw the page again. That used to throw you back
+// to the top and drop the artwork you were looking at. Now the same page drawn again keeps its scroll, its background and
+// what you had selected; and while a site is open nothing behind it is drawn at all (it's drawn when you come back).
+let viewKey = '', renderWaits = false;
+const viewNow = () => [currentPageId || 'home', currentFilter, currentPageId === 'games' ? gamesTab : '', window.SB?.moodView || '', window.SB?.ratingsView || ''].join('|');
+function keepPlace(draw) {
+  const key = viewNow(), same = key === viewKey && view.children.length > 0;
+  const at = same ? view.scrollTop : 0, f = same && view.contains(document.activeElement) ? document.activeElement : null;
+  const mark = f && (f.dataset?.item ? `[data-item="${f.dataset.item}"]` : f.id ? '#' + CSS.escape(f.id) : ''), sel = f && f.id === 'pgSearch' ? f.selectionStart : null;
+  viewKey = key;
+  draw(same);
+  if (!same) { view.scrollTop = 0; return; }
+  if (view.scrollTop !== at) view.scrollTop = at;
+  if (mark) { const el = view.querySelector(mark); if (el && document.activeElement !== el) { el.focus({ preventScroll: true }); if (sel !== null) try { el.setSelectionRange(sel, sel); } catch {} } }
+}
+let soonT = 0;
+const renderSoon = () => { clearTimeout(soonT); soonT = setTimeout(render, 400); }; // covers arrive one after another: drawn together, not once each
 function render() {
+  if (!$('#webWrap').hidden) { renderWaits = true; document.body.dataset.theme = data.theme; return; }
+  renderWaits = false;
+  keepPlace(renderNow);
+}
+function renderNow(same) {
   document.body.dataset.theme = data.theme;
   window.applyScene?.(data.theme);
   document.body.classList.toggle('art-strong', !!data.settings?.artStrong);
@@ -406,15 +432,18 @@ function render() {
   $('#emuBtn').hidden = !(p && p.type === 'emu');
   $('#addBtn').hidden = true; // adding happens from the + tile / card
   if (p) $('#title').innerHTML = `${pageIcon(p, 'title-ico')}<span>${esc(p.name)}</span>`; else $('#title').textContent = greeting();
-  $('#subtitle').textContent = p ? pageCount(p, true) : [new Date().toLocaleDateString(LOC('ar-SA-u-ca-gregory'), { weekday: 'long', day: 'numeric', month: 'long' }), new Date().toLocaleDateString(LOC('ar-SA-u-ca-islamic-umalqura'), { day: 'numeric', month: 'long' }), window.nextEventLine?.() || ''].filter(Boolean).join(window.I18n?.en?.() ? ' • ' : '، ');
-  setBackground('');
+  $('#subtitle').textContent = p ? pageCount(p, true) : [new Date().toLocaleDateString(LOC('ar-SA-u-ca-gregory-nu-latn'), { weekday: 'long', day: 'numeric', month: 'long' }), new Date().toLocaleDateString(LOC('ar-SA-u-ca-islamic-umalqura-nu-latn'), { day: 'numeric', month: 'long' }), window.nextEventLine?.() || ''].filter(Boolean).join(window.I18n?.en?.() ? ' • ' : '، ');
+  if (!same) setBackground('');
   renderDrawer();
   window.SB?.drawTop();
   document.body.classList.toggle('special-view', !!(window.SB && (SB.moodView || SB.ratingsView)));
   if (!p && window.SB?.ratingsView && SB.renderRatings()) return;
   if (!p && window.SB?.moodView && SB.renderMood()) return;
-  p ? renderPage() : renderHome();
+  p ? drawPage() : renderHome();
+  readTone();
 }
+// light or dark writing in this theme: the soft layer between the drawing and the page follows it
+function readTone() { try { const m = getComputedStyle(view).color.match(/[\d.]+/g).map(Number); document.body.classList.toggle('dark-ink', (m[0] * 299 + m[1] * 587 + m[2] * 114) / 1000 < 128); } catch {} }
 
 function greeting() {
   const h = new Date().getHours(), n = data?.user?.name ? ` يا ${data.user.name}` : '';
@@ -460,7 +489,7 @@ function renderHome() {
         ${recent.map((i) => `
           <div class="recent" tabindex="0" draggable="true" data-row="recent" data-key="${i.id}" data-item="${i.id}" title="${esc(i.name)}">
             ${coverHtml(i)}
-            <div class="label">${esc(i.name)}</div>
+            <div class="label" dir="auto">${esc(niceName(i.name))}</div>
           </div>`).join('')}
       </div>` : ''}
     ${(resumable.length || sres.length) ? `
@@ -593,7 +622,7 @@ function calLeftShort(at) {
   if (d <= 0) return h <= 1 ? (en ? 'within the hour' : 'خلال ساعة') : (en ? `today, in ${h} hours` : `اليوم، بعد ${h} ساعات`);
   if (d === 1) return en ? 'tomorrow' : 'بكرا';
   if (d === 2) return en ? 'in 2 days' : 'بعد يومين';
-  return en ? `in ${d} days` : d <= 10 ? `بعد ${d} أيام` : `بعد ${d} يوم`;
+  return en ? `in ${d} days` : d <= 10 ? `بعد ${d} أيام` : `بعد ${cnt(d, 'يوم')}`;
 }
 function setHomeFocus(n, instant = false) {
   if (currentPageId || !data.pages.length) return;
@@ -655,13 +684,14 @@ function tileHtml(i, p = page()) {
       ${coverHtml(i)}${i.pinTop ? '<span class="pin-badge" title="مثبّتة أول القائمة">📍</span>' : ''}${isNewItem(i) ? '<span class="new-badge">جديد</span>' : ''}${(data.missing || []).includes(i.id) ? '<span class="miss-badge" title="ملفه انحذف أو انتقل">⚠ مو موجود</span>' : ''}
       ${a !== null ? `<div class="badge">★ ${a.toFixed(1)}</div>` : ''}
       ${game ? `<button class="rate-btn" data-rate="${i.id}" title="تقييم">★</button>` : ''}
-      <div class="label">${esc(i.name)}</div>
+      <div class="label" dir="auto">${esc(niceName(i.name))}</div>
       ${!game && i.lastUrl && isWeb(i.lastUrl) && (epOf(i.lastNote, i.lastUrl) || i.lastTime) ? `<div class="sub ep">📺 ${esc([epOf(i.lastNote, i.lastUrl), i.lastTime ? `⏱ ${fmtClock(i.lastTime)}` : ''].filter(Boolean).join(' • '))}</div>` : ''}
       ${i.desc ? `<div class="sub desc">${esc(i.desc)}</div>` : `<div class="sub">${esc([...(i.categories || []).filter((c) => c !== i.platformLabel), m ? fmtTime(m) : ''].filter(Boolean).join(' • '))}</div>`}
     </div>`;
 }
 
-function renderPage() {
+function renderPage() { if (!$('#webWrap').hidden) { renderWaits = true; return; } keepPlace(() => drawPage()); }
+function drawPage() {
   const p = page();
   if (p.type === 'gallery') { window.Shots ? Shots.renderGallery(view) : (view.innerHTML = ''); return; }
   if (p.type === 'mods') { renderMods(p); return; }
@@ -807,7 +837,7 @@ function renderPage() {
       } },
       ...(p.type === 'games' && !item.owned && !item.store ? [{ label: selection.size > 1 && selection.has(item.id) ? `حذف نهائي (${selection.size})` : 'حذف نهائي (ما ترجع)', danger: true, run: () => {
         const list = selection.size > 1 && selection.has(item.id) ? p.items.filter((i) => selection.has(i.id)) : [item];
-        if (!confirm(list.length > 1 ? `حذف ${list.length} ألعاب نهائياً؟ ما ترجع لا بالمثبتة ولا بـ "مكتبتي".` : `حذف "${item.name}" نهائياً؟ ما ترجع لا بالمثبتة ولا بـ "مكتبتي".`)) return;
+        if (!confirm(list.length > 1 ? `حذف ${cnt(list.length, 'لعبة')} نهائياً؟ ما ترجع لا بالمثبتة ولا بـ "مكتبتي".` : `حذف "${item.name}" نهائياً؟ ما ترجع لا بالمثبتة ولا بـ "مكتبتي".`)) return;
         for (const i of list) if (i.rom) { (data.removed ||= {})['rom:' + i.rom.toLowerCase()] = Date.now(); }
         deleteItems(list); selection.clear(); renderPage(); pushRemote();
         pv.log('deleted for good: ' + list.map((i) => i.name).join(', '));
@@ -850,7 +880,7 @@ function renderTorLib(seg) {
       <div class="tile tor-tile ${t.state}" data-tor="${t.id}" title="${esc(t.name)}">
         ${coverHtml({ name: t.title, image: t.image })}
         <div class="label">${esc(t.title)}</div>
-        <div class="sub">${t.state === 'done' ? '✓ نزلت وانضافت' : t.state === 'downloading' ? `<i class="tor-bar" style="--p:${t.pct || 0}%"></i>${t.pct || 0}%` : torHuman(t.size)}</div>
+        <div class="sub">${t.state === 'done' ? '✓ نزلت وانضافت' : t.state === 'downloading' ? `<i class="tor-bar" style="--p:${t.pct || 0}%"></i><span class="tor-pct">${t.pct || 0}%</span>` : torHuman(t.size)}</div>
         <div class="tor-acts">${t.state === 'saved' ? '<button class="btn primary sm" data-dl>⬇ تنزيل</button>' : ''}<button class="btn ghost sm" data-rm title="شيله من القائمة">🗑</button></div>
       </div>`).join('')}
       <div class="tile add" id="torAddFile"><div class="cover"><span class="initial">+</span></div><div class="label">أضف ملف تورنت</div></div>
@@ -880,7 +910,7 @@ async function renderSpace(seg, p) {
   const by = new Map(res.map((r) => [r.id, r]));
   const rows = games.map((i) => ({ i, r: by.get(i.id) || { size: 0 } })).filter((x) => x.r.size > 0).sort((a, b) => b.r.size - a.r.size);
   const total = rows.reduce((t, x) => t + x.r.size, 0), max = rows[0]?.r.size || 1;
-  $('#spTotal').innerHTML = `ألعابك المثبتة تاخذ <bdi dir="ltr">${torHuman(total) || '0'}</bdi> (${rows.length} لعبة)`;
+  $('#spTotal').innerHTML = `ألعابك المثبتة تاخذ <bdi dir="ltr">${torHuman(total) || '0'}</bdi> (${cnt(rows.length, 'لعبة')})`;
   $('#spList').innerHTML = rows.map(({ i, r }) => `
     <div class="sp-row" data-sp="${i.id}">
       ${coverHtml(i, 'sp-cov')}
@@ -908,17 +938,25 @@ async function renderSpace(seg, p) {
 const torLive = new Map(); // id → { done, total, speed } for the phone (not saved)
 function torLibProgress(items) {
   if (!data) return; // a message that came in before the library loaded
-  let changed = false;
+  let changed = false, redraw = false;
   for (const t of data.torLib || []) {
+    const x = items.find((i) => (t.gid && i.gid === t.gid) || i.name === t.name); if (!x) continue;
+    if (t.state === 'saved' && x.status === 'active') { t.state = 'downloading'; redraw = changed = true; }
     if (t.state !== 'downloading') continue;
-    const x = items.find((i) => i.name === t.name); if (!x) continue;
+    if (x.status === 'error') { t.state = 'saved'; redraw = changed = true; continue; } // stopped with an error: ready to press again, instead of "downloading" forever
     t.seenAt = Date.now(); if (t.gid !== x.gid) { t.gid = x.gid; changed = true; } t.paused = x.status === 'paused';
     const pct = x.total ? Math.floor((x.done / x.total) * 100) : 0;
     torLive.set(t.id, { done: x.done || 0, total: x.total || 0, speed: x.speed || 0 });
-    if (x.status === 'complete') { t.state = 'done'; t.pct = 100; t.doneAt = Date.now(); changed = true; }
-    else if (pct !== t.pct) { t.pct = pct; changed = true; }
+    if (x.status === 'complete') { t.state = 'done'; t.pct = 100; t.doneAt = Date.now(); changed = redraw = true; }
+    else if (pct !== t.pct) { t.pct = pct; if (pct % 10 === 0) changed = true; }
   }
-  if (changed) { save(); if (currentPageId === 'games' && gamesTab === 'tor') renderPage(); }
+  if (changed) save();
+  if (currentPageId !== 'games' || gamesTab !== 'tor') return;
+  if (redraw) return renderPage();
+  for (const t of data.torLib || []) { // only the bar and the number move; the page itself stays still
+    if (t.state !== 'downloading') continue; const el = view.querySelector(`[data-tor="${t.id}"]`); if (!el) continue;
+    el.querySelector('.tor-bar')?.style.setProperty('--p', (t.pct || 0) + '%'); const n = el.querySelector('.tor-pct'); if (n) n.textContent = (t.pct || 0) + '%';
+  }
 }
 // ---------- search inside a page ----------
 let pageQuery = { id: '', q: '' };
@@ -985,7 +1023,7 @@ async function importOwned(announce) {
   }
   save(); if (currentPageId === 'games') renderPage();
   pv.log(`owned import: ${r?.games?.length || 0} found, ${n} new`);
-  if (announce || n) toast(n ? `📚 انضاف ${n} لعبة لمكتبتك (عندك بس مو مثبتة)` : 'ما لقيت ألعاب جديدة. روكستار ما يحفظ قائمة على الجهاز، فألعابه تضيفها بزر "لعبة عندي".');
+  if (announce || n) toast(n ? `📚 انضاف ${cnt(n, 'لعبة')} لمكتبتك (عندك بس مو مثبتة)` : 'ما لقيت ألعاب جديدة. روكستار ما يحفظ قائمة على الجهاز، فألعابه تضيفها بزر "لعبة عندي".');
 }
 async function addOwnedGame() {
   const d = document.createElement('dialog');
@@ -1016,7 +1054,7 @@ function leaderboardHtml(p) {
           <div class="pod rank${n + 1}" data-item="${i.id}">
             <div class="rank">${n + 1}</div>
             ${coverHtml(i)}
-            <div class="label">${esc(i.name)}</div>
+            <div class="label" dir="auto">${esc(niceName(i.name))}</div>
             <div class="val">${value(i)}</div>
           </div>`).join('')}
       </div>
@@ -1191,7 +1229,7 @@ function openBacklog() {
   const DAY = 86400000, now = Date.now();
   const games = allItems().filter((i) => { const p = findItem(i.id)?.page; return isGameItem(i, p) && !i.finished && !(data.missing || []).includes(i.id) && ((i.playtime || 0) >= 1200 || i.lastPlayed) && (!i.lastPlayed || now - i.lastPlayed > 14 * DAY); })
     .sort((a, b) => (b.lastPlayed || 0) - (a.lastPlayed || 0));
-  const since = (t) => { if (!t) return 'ما لمستها'; const d = Math.floor((now - t) / DAY); return d < 1 ? 'اليوم' : d === 1 ? 'أمس' : d < 30 ? `من ${d} يوم` : `من ${Math.floor(d / 30)} شهر`; };
+  const since = (t) => { if (!t) return 'ما لمستها'; const d = Math.floor((now - t) / DAY); return d < 1 ? 'اليوم' : d === 1 ? 'أمس' : d < 30 ? `من ${cnt(d, 'يوم')}` : `من ${Math.floor(d / 30)} شهر`; };
   const ov = document.createElement('div'); ov.id = 'backlogOv';
   ov.style.cssText = 'position:fixed;inset:0;z-index:300;background:#000a;backdrop-filter:blur(6px);display:flex;flex-direction:column;align-items:center;padding:8vh 16px';
   const rows = games.map((i) => '<div class="bk-row" style="display:flex;gap:10px;align-items:center;padding:10px 12px;border-radius:10px;background:#1b1f28"><b dir="auto" style="flex:1">' + esc(i.name) + '</b><small style="opacity:.55;white-space:nowrap">' + esc((i.playtime ? fmtTime(Math.round(i.playtime / 60)) + ' • ' : '') + since(i.lastPlayed)) + '</small><button class="bk-play btn ghost sm" data-id="' + esc(i.id) + '">▶</button><button class="bk-done btn ghost sm" data-id="' + esc(i.id) + '" title="علّمها إني خلّصتها">✓</button></div>').join('');
@@ -1337,7 +1375,7 @@ async function runImport(kind, target = null, quiet = false) {
     }
   }
   save(); render();
-  if (!quiet) toast(added ? `انضافت ${added} لعبة${updated ? `، وتحدثت ${updated}` : ''}` : `ما فيه ألعاب جديدة${updated ? ` (تحدث وقت اللعب لـ ${updated})` : ''}`);
+  if (!quiet) toast(added ? `انضافت ${cnt(added, 'لعبة')}${updated ? `، وتحدثت ${updated}` : ''}` : `ما فيه ألعاب جديدة${updated ? ` (تحدث وقت اللعب لـ ${updated})` : ''}`);
   for (const it of needCovers) await autoCoverFor(it, false); // Epic games: look their art up
   if (kind === 'steam' && inElectron) fixSteamArt();
   return added;
@@ -1400,7 +1438,7 @@ async function importAllGames() {
   toast('أدور على ألعابك بكل المتاجر…');
   let n = 0;
   for (const k of ['steam', 'epic', 'rockstar', 'ubisoft', 'ea', 'battlenet', 'gog', 'riot', 'xbox', 'retro']) n += await runImport(k, g, true);
-  toast(n ? `✓ انضافت ${n} لعبة جديدة` : 'كل ألعابك موجودة من قبل');
+  toast(n ? `✓ انضافت ${cnt(n, 'لعبة')} جديدة` : 'كل ألعابك موجودة من قبل');
 }
 async function importApps() {
   let apps = page('apps');
@@ -1502,11 +1540,22 @@ pv.onWebDead?.((h) => {
   $('#wvMovedGo').onclick = go; $('#wvMovedUrl').onkeydown = (e) => { if (e.key === 'Enter') go(); };
   setTimeout(() => $('#wvMovedUrl')?.focus(), 50);
 });
+// a server that wanted its own window: a small button over the page opens it here (✕ or 15 s hides it)
+pv.onWebPopup?.((u) => {
+  const host = $('#wvHost'), wv = host?.querySelector('webview'); if (!wv || !/^https?:/i.test(u)) return;
+  $('#wvPop')?.remove();
+  let h = ''; try { h = new URL(u).hostname.replace(/^www\./, ''); } catch {}
+  const box = document.createElement('div'); box.id = 'wvPop';
+  box.innerHTML = `<button class="btn primary">▶ افتح السيرفر هنا <bdi dir="ltr">${esc(h)}</bdi></button><button class="btn ghost" title="إخفاء">✕</button>`;
+  host.appendChild(box); const t = setTimeout(() => box.remove(), 15000);
+  box.children[0].onclick = () => { clearTimeout(t); box.remove(); wv.loadURL(u).catch(() => {}); };
+  box.children[1].onclick = () => { clearTimeout(t); box.remove(); };
+});
 pv.onWebBlocked?.((h) => { if (Date.now() - blockedToastAt > 8000) { blockedToastAt = Date.now(); toast(`🛡 الموقع حاول يحوّلك لإعلان (${h})، وقّفته`, 4000); } });
 pv.onRomStatus((m) => {
   if (m.step === 'extract') toast(`📦 أفك ضغط ${m.name}…`);
   else if (m.step === 'convert') toast(`🔄 أجهّز ${m.name} للسويتش (يحوّل الصيغة، ياخذ كم دقيقة)…`);
-  else if (m.step === 'keys') toast(`🔑 ${m.name} لعبة سويتش: حط ملف prod.keys من جهازك في مجلد BIOS، وأكمل الباقي لحالي`);
+  else if (m.step === 'keys') toast(`🔑 ${cnt(m.name, 'لعبة')} سويتش: حط ملف prod.keys من جهازك في مجلد BIOS، وأكمل الباقي لحالي`);
   else if (m.step === 'compat') toast('🎮 المحاكي طاح بهاللعبة، صلحتها: المرة الجاية تشتغل بطريقة رسم ثانية (OpenGL). شغّلها مرة ثانية');
   else if (m.step === 'firmware') toast('✅ ركّبت فيرموير السويتش لكل محاكيات السويتش');
   else if (m.step === 'fail') toast(`ما قدرت أجهّز ${m.name}`);
@@ -1665,7 +1714,7 @@ async function discoverEmus(auto = false) {
     return;
   }
   box.innerHTML = `<h3>لقيت في جهازك</h3>` + [...pairs, ...lonely].map((f, n) => `
-    <div class="emu-row"><div><b>${esc(PLATFORMS[f.platform]?.label || f.platform)}</b> <small dir="ltr">${esc(f.dir)}</small><small>${f.count} لعبة${f.exe ? '' : ' • محتاج تختار المحاكي'}</small></div>
+    <div class="emu-row"><div><b>${esc(PLATFORMS[f.platform]?.label || f.platform)}</b> <small dir="ltr">${esc(f.dir)}</small><small>${cnt(f.count, 'لعبة')}${f.exe ? '' : ' • محتاج تختار المحاكي'}</small></div>
       <div class="emu-actions"><button type="button" class="btn ${f.exe ? 'primary' : 'ghost'}" data-found="${n}">${f.exe ? 'إضافة' : 'اختيار المحاكي…'}</button></div></div>`).join('');
   const all = [...pairs, ...lonely];
   box.querySelectorAll('[data-found]').forEach((b) => b.onclick = async () => {
@@ -1766,7 +1815,7 @@ async function scanPlatform(pl) {
   if (emuDialog.open) drawEmuList();
   if (currentPageId === ep.id) render();
   fixConsoleArt();
-  toast(found.length ? `${pr.label}: ${found.length} لعبة${added ? ` (جديدة ${added})` : ''}${removed ? `، انشال ${removed}` : ''}` : `ما لقيت ألعاب ${pr.label} في المجلد`);
+  toast(found.length ? `${pr.label}: ${cnt(found.length, 'لعبة')}${added ? ` (جديدة ${added})` : ''}${removed ? `، انشال ${removed}` : ''}` : `ما لقيت ألعاب ${pr.label} في المجلد`);
 }
 $('#emuBtn').onclick = () => openEmuDialog();
 $('#emuDiscover').onclick = () => discoverEmus();
@@ -1854,7 +1903,7 @@ function cycleWatchSleep() {
   const s = SLEEP_STEPS[watchSleep.mode]; const b = $('#wvSleep'); if (b) b.textContent = s.t;
   if (s.m === 0) { toast('أُلغي مؤقّت النوم'); return; }
   if (s.m === -1) { watchSleep.afterEp = true; toast('😴 بيوقف بعد ما تخلص هالحلقة'); return; }
-  toast(`😴 بيوقف بعد ${s.m} دقيقة`);
+  toast(`😴 بيوقف بعد ${cnt(s.m, 'دقيقة')}`);
   watchSleep.warn = setTimeout(() => toast('😴 باقي دقيقة ويوقف — اضغط 😴 لو تبي تكمّل'), Math.max(0, s.m - 1) * 60000);
   watchSleep.timer = setTimeout(() => { toast('😴 تصبح على خير'); if (!$('#webWrap').hidden) closeWeb(); }, s.m * 60000);
 }
@@ -1863,8 +1912,9 @@ function openWeb(item) {
   const host = $('#wvHost');
   host.innerHTML = '';
   $('#wvZoom')?.classList.remove('on'); // fresh zoom state each time a show opens
-  const url = item.lastUrl || item.target;
-  const resumeAt = item.lastTime && item.lastUrl === url ? item.lastTime : 0;
+  const saved = item.lastUrl || item.target;
+  const url = inElectron ? siteNow(saved) : saved; // the site moved before: straight to its new address, instead of loading the old one first
+  const resumeAt = item.lastTime && item.lastUrl === saved ? item.lastTime : 0;
   $('#wvTitle').textContent = item.name;
   $('#wvUrl').value = url;
   const note = $('#wvNote');
@@ -1886,10 +1936,10 @@ function openWeb(item) {
   host.appendChild(wv);
 
   let wcId = null, seeked = resumeAt < 1, waited = 0; // if you had a saved spot in this episode, jump back to it once the video loads
-  let watchPos = 0, watchEpKey = '', lastD = 0; // to put you back where you were when you switch the server
+  let watchPos = 0, watchEpKey = '', lastD = 0, lastK = ''; // to put you back where you were when you switch the server
   let zoomOn = false, zoomPick = null; // pick-a-region zoom (works on any site, since it's the webview's own zoom)
   const applyZoomUI = () => { const ww = $('#webWrap'); if (!ww) return; ww.classList.toggle('wv-zoomed', !!zoomOn); if (!zoomOn) ww.classList.remove('wv-bar'); }; // hide the top bar while zoomed
-  const resetZoom = () => { zoomOn = false; try { wv.setZoomFactor(1); } catch {} $('#wvZoom')?.classList.remove('on'); applyZoomUI(); if (zoomPick) { zoomPick.remove(); zoomPick = null; } };
+  const resetZoom = () => { if (zoomOn) { try { wv.setZoomFactor(1); } catch {} } zoomOn = false; $('#wvZoom')?.classList.remove('on'); applyZoomUI(); if (zoomPick) { zoomPick.remove(); zoomPick = null; } };
   // auto-zoom to the player (used when carrying your zoom to the next episode): find the biggest video/iframe and fill the view with it
   async function autoZoomToVideo() {
     try {
@@ -1908,7 +1958,7 @@ function openWeb(item) {
   wv.addEventListener('dom-ready', () => { try { wcId = wv.getWebContentsId(); } catch {} });
   // the site's own full-screen button: the video takes the whole screen, no bar or line above it
   let wasFull = false;
-  wv.addEventListener('enter-html-full-screen', () => { document.body.classList.add('wv-full'); resetZoom(); wasFull = window.innerWidth >= screen.width && window.innerHeight >= screen.height; if (!wasFull) pv.fullscreen?.(true).catch(() => {}); });
+  wv.addEventListener('enter-html-full-screen', async () => { document.body.classList.add('wv-full'); resetZoom(); wasFull = !!(await pv.isFullscreen?.().catch(() => false)); /* (measuring the window got this wrong on a scaled screen: leaving the video also threw the app out of full screen) */ if (!wasFull) pv.fullscreen?.(true).catch(() => {}); });
   wv.addEventListener('leave-html-full-screen', () => { document.body.classList.remove('wv-full'); if (!wasFull) pv.fullscreen?.(false).catch(() => {}); });
 
   // Sites change the address while a video plays (time stamps, tracking bits): only a different
@@ -1917,7 +1967,7 @@ function openWeb(item) {
   // where you are is kept only for the item's own site: a download or watch server on another site ("mixdrop", "voe"…)
   // doesn't replace the episode and minute you were at
   const siteOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, '').split('.').slice(-2).join('.'); } catch { return ''; } };
-  let homeSite = siteOf(item.target), firstPage = true;
+  let homeSite = siteOf(url), firstPage = true;
   const remember = (e) => {
     if (e.url && !e.url.startsWith('about:')) $('#wvUrl').value = e.url;
     if (!e.url || e.url.startsWith('about:')) return;
@@ -1928,18 +1978,21 @@ function openWeb(item) {
     if (homeSite && siteOf(e.url) !== homeSite && siteOf(item.lastUrl || item.target) !== siteOf(e.url)) { item._away = true; return; }
     item._away = false;
     if (/[?&](s|q|search)=|\/search\b/i.test(e.url) && item.lastUrl && epOf(item.lastNote, item.lastUrl)) return; // looking around (a search) doesn't lose the episode you're on
-    if (!item.lastUrl || !samePage(e.url, item.lastUrl)) { item.lastTime = 0; item.lastDuration = 0; }
+    if (!item.lastUrl || !(samePage(e.url, item.lastUrl) || samePage(e.url, siteNow(item.lastUrl)))) { item.lastTime = 0; item.lastDuration = 0; }
     item.lastUrl = e.url;
     item.lastOpened = Date.now();
     save();
   };
+  let backAt = 0, triedOld = false;
   // a server that doesn't open (down, or blocked where you are): say so and go back, instead of a black page
   wv.addEventListener('did-fail-load', (e) => {
     if (!e.isMainFrame || e.errorCode === -3) return; // -3 = cancelled by the site itself (a redirect): not a failure
     let host = ''; try { host = new URL(e.validatedURL).host; } catch {}
     pv.log(`web: ${host} did not open (${e.errorCode} ${e.errorDescription})`);
+    if (!triedOld && url !== saved && samePage(e.validatedURL, url)) { triedOld = true; try { wv.loadURL(saved); } catch {} return; } // the address it moved to is down: the old one may know a newer one
     toast(`⚠️ ${host || 'الصفحة'} ما فتح (ممكن السيرفر واقف أو محجوب عندك). جرّب سيرفر ثاني`, 6000);
-    try { if (wv.canGoBack()) wv.goBack(); } catch {}
+    if (Date.now() - backAt < 10000) return; // went back once already: no jumping back and forth between two dead pages
+    backAt = Date.now(); try { if (wv.canGoBack()) wv.goBack(); } catch {}
   });
   wv.addEventListener('did-navigate', remember);
   // your saved episode is gone from the site (it moved or renamed its pages): look it up there instead of a "not found" page
@@ -2061,17 +2114,18 @@ function openWeb(item) {
       if (waited >= 30) { seeked = true; toast(`وقفت عند الدقيقة ${fmtClock(resumeAt)}`); }
       return;
     }
-    // put you back where you were ONLY on a real server switch: the player comes back a clearly different length AND
-    // restarted from the very top. Deliberately strict so it NEVER fights normal buffering or your own seeking.
+    // you switched the server: the player is another one (its address, or a clearly different length) and it started from
+    // the top → back to your minute. Normal buffering and your own seeking keep the same player, so they're never touched.
     if (!item._away && st && st.d) {
       const epNow = epKey(wv.getURL());
-      if (epNow !== watchEpKey) { watchEpKey = epNow; watchPos = 0; lastD = st.d; } // a different episode: start fresh, no jump
-      else if (lastD && Math.abs(st.d - lastD) > 30 && watchPos > 90 && st.t < 8 && Date.now() > autoPlayUntil + 4000) {
-        lastD = st.d;
-        pv.videoSeek(wcId, watchPos).then((ok) => { if (ok) toast(`⏱ رجّعتك لمكانك — ${fmtClock(watchPos)}`); }).catch(() => {});
+      if (epNow !== watchEpKey) { watchEpKey = epNow; watchPos = 0; lastD = st.d; lastK = st.k; } // a different episode: start fresh, no jump
+      else if (((lastK && st.k && st.k !== lastK && st.t < 30) || (lastD && Math.abs(st.d - lastD) > 30 && st.t < 8)) && watchPos > 60 && watchPos < st.d - 30 && Date.now() > autoPlayUntil + 4000) {
+        const to = watchPos; lastD = st.d; lastK = st.k;
+        pv.videoSeek(wcId, to).then((ok) => { if (ok) toast(`⏱ رجّعتك لمكانك — ${fmtClock(to)}`); }).catch(() => {});
+        return; // (the minute isn't saved from the new player's first seconds)
       } else {
-        if (st.t > watchPos) watchPos = st.t;
-        lastD = st.d;
+        if (st.t > 5) watchPos = st.t;
+        lastD = st.d; lastK = st.k;
       }
     }
     if (st && st.t > 5 && !item._away) {
@@ -2101,6 +2155,9 @@ function openWeb(item) {
     if (openItem !== item) { clearInterval(introPoll); introDone(); return; }
     if (inBusy || !wcId || !window.Intro || !pv.videoHash || window.SB_PAUSED?.() === 'game') return;
     if (inPage && Date.now() - inT < 1900) return; // reading the whole tab: every 2 s is enough
+    // past the first minutes there's no intro to look for: the picture isn't read any more (it used to be, all episode long, and that made it stutter)
+    const now = window.__wvVideo?.wcId === wcId ? window.__wvVideo.st : null;
+    if (now && now.t > Intro.MAX_T + 10) { introDone(); if (!introBox.hidden) introBox.hidden = true; return; }
     inBusy = true;
     try {
       const r = await pv.videoHash(wcId).catch(() => null);
@@ -2179,7 +2236,7 @@ async function closeWeb() {
   openItem = null;
   render();
 }
-function closeWebIfOpen() { if (!$('#webWrap').hidden) { clearWatchSleep(); lastVideoState(); clearInterval(videoPoll); $('#webWrap').hidden = true; $('#wvHost').innerHTML = ''; openItem = null; } }
+function closeWebIfOpen() { if (!$('#webWrap').hidden) { clearWatchSleep(); lastVideoState(); clearInterval(videoPoll); $('#webWrap').hidden = true; $('#wvHost').innerHTML = ''; openItem = null; if (renderWaits) setTimeout(() => { if (renderWaits) render(); }, 0); } }
 $('#wvClose').onclick = closeWeb;
 
 // ---------- Category picker (tap to choose; no typing needed) ----------
@@ -2228,15 +2285,15 @@ pv.onDownload((m) => {
 function openTorrentAdd() {
   const d = document.createElement('dialog');
   d.innerHTML = `<form method="dialog" class="owned-form"><h2>🧲 تحميل تورنت</h2>
-    <p class="hint">الصق رابط ماغنت، أو اختر ملف .torrent (وتقدر بعد تسحب الملف وتفلته على البرنامج). أول ما يخلص التحميل، اللعبة تنضاف لمكتبتك جاهزة.</p>
+    <p class="hint">الصق رابط magnet أو رابط ملف .torrent، أو اختر الملف من جهازك. وتقدر تفلت الملف على البرنامج من أي صفحة.</p>
     <input name="m" placeholder="magnet:?xt=…" dir="ltr" autocomplete="off">
     <div class="actions"><button type="button" class="btn ghost" data-f>📁 اختر ملف تورنت</button><button type="button" class="btn ghost" data-dir>📂 مجلد التحميلات</button><button type="button" class="btn ghost" data-x>إلغاء</button><button class="btn primary">ابدأ</button></div></form>`;
   document.body.appendChild(d); d.showModal();
   const f = d.querySelector('form');
   d.querySelector('[data-x]').onclick = () => d.close();
   d.querySelector('[data-dir]').onclick = () => pv.torFolder();
-  d.querySelector('[data-f]').onclick = async () => { const p = await pv.pickFile('torrent'); if (!p) return; const r = await pv.torAdd(p); toast(r.ok ? '🧲 بدأ التحميل' : `ما قدرت: ${r.error}`); if (r.ok) d.close(); };
-  f.onsubmit = async (e) => { e.preventDefault(); const m = f.m.value.trim(); if (!/^magnet:/i.test(m)) return toast('الصق رابط يبدأ بـ magnet:'); const r = await pv.torAdd(m); toast(r.ok ? '🧲 بدأ التحميل' : `ما قدرت: ${r.error}`); if (r.ok) d.close(); };
+  d.querySelector('[data-f]').onclick = async () => { const p = await pv.pickFile('torrent'); if (!p) return; const r = await pv.torAdd(p); toast(r.ok ? (r.had ? 'موجود من قبل، وكمّلته لك' : '🧲 بدأ التحميل') : `ما قدرت: ${r.error}`); if (r.ok) d.close(); };
+  f.onsubmit = async (e) => { e.preventDefault(); const m = f.m.value.trim(); if (!/^magnet:/i.test(m) && !/^https?:\/\/\S+\.torrent(\?|$)/i.test(m) && !/^[a-f0-9]{40}$/i.test(m)) return toast('الصق رابط magnet، أو رابط ينتهي بـ .torrent'); const r = await pv.torAdd(m); toast(r.ok ? (r.had ? 'موجود من قبل، وكمّلته لك' : '🧲 بدأ التحميل') : `ما قدرت: ${r.error}`); if (r.ok) d.close(); };
   d.addEventListener('close', () => d.remove());
 }
 const human = (b) => ltr(b >= 1073741824 ? (b / 1073741824).toFixed(1) + ' GB' : (b / 1048576).toFixed(b > 104857600 ? 0 : 1) + ' MB');
@@ -2244,7 +2301,8 @@ const fmtLeft = (sec) => sec < 60 ? 'أقل من دقيقة' : sec < 3600 ? `${M
 pv.onTorrent((m) => {
   if (m.status === 'done') { toast(`✅ خلص تحميل ${m.name}`); return; }
   if (m.status === 'note') { toast(m.text, 12000); return; }
-  if (m.status === 'dead') { toast(`❌ التورنت ميت: ${m.name}\nما فيه أحد ينشره، فشلته. جرّب تورنت ثاني لنفس اللعبة.`); return; }
+  if (m.status === 'dead') { toast(`⏸ ${m.name}: ما لقيت أحد ينشره الحين، فوقّفته. جرّبه بعدين من ▶، أو جرّب تورنت ثاني`, 9000); return; }
+  if (m.status === 'off') { const b = $('#torBox'); if (b) b.hidden = true; return; }
   if (m.status === 'list') torLibProgress(m.items || []);
   let box = $('#torBox');
   if (!box) { box = document.createElement('div'); box.id = 'torBox'; document.body.appendChild(box); box.addEventListener('click', (e) => { if (!e.target.closest('button')) box.classList.toggle('tb-open'); }); } // a tap opens / tucks it (for touch)
@@ -2257,21 +2315,28 @@ pv.onTorrent((m) => {
   box.hidden = false;
   const cur = items.find((x) => x.status === 'active');
   box.dataset.peek = cur && cur.total ? `⬇ ${Math.floor((cur.done / cur.total) * 100)}%` : live.length ? '⬇' : '✓';
-  box.innerHTML = `<div class="tb-head"><b>⬇ التحميلات</b><button class="btn ghost sm" data-dir>📂</button><button class="btn ghost sm" data-hide>✕</button></div>` + items.slice(0, 6).map((x) => {
-    const pct = x.total ? Math.floor((x.done / x.total) * 100) : 0;
-    const st = x.status === 'active' && !x.done && !x.peers ? '🔎 يدوّر على مصادر<span class="dots"><i>.</i><i>.</i><i>.</i></span>' : x.status === 'waiting' ? `⏳ بالانتظار، يبدأ بعد اللي قبله` : x.status === 'complete' ? '✓ خلص التحميل (📂 يفتح المجلد)' : x.status === 'error' ? `✗ ${x.error || 'وقف'}` : x.status === 'paused' ? '⏸ موقف' : !x.total ? 'يدوّر على الملف…' : `${pct}% • ${human(x.done)} من ${human(x.total)} • ${human(x.speed)}/ث${x.speed > 0 ? ` • باقي ${fmtLeft((x.total - x.done) / x.speed)}` : ''} • ${x.peers} مصدر`;
-    return `<div class="tb-row ${x.status}"><span class="tb-name" dir="auto">${esc(x.name)}</span><small>${st}</small>
-      ${['active', 'waiting', 'paused'].includes(x.status) ? `<span class="tb-acts"><button data-g="${x.gid}" data-a="${x.status === 'paused' ? 'resume' : 'pause'}">${x.status === 'paused' ? '▶' : '⏸'}</button><button data-g="${x.gid}" data-a="remove">✕</button></span>` : ''}
-      <i style="--p:${x.status === 'complete' ? 100 : pct}%"></i></div>`;
-  }).join('');
-  box.querySelector('[data-dir]').onclick = () => pv.torFolder();
-  box.querySelector('[data-hide]').onclick = () => { box.hidden = true; box._doneAt = 1; box.classList.remove('tb-open'); };
-  box.querySelectorAll('[data-a]').forEach((b) => b.onclick = () => pv.torAct(b.dataset.g, b.dataset.a));
+  const rows = items.slice(0, 8).map((x) => {
+    const pct = x.status === 'complete' ? 100 : x.total ? Math.floor((x.done / x.total) * 100) : 0, live1 = ['active', 'waiting', 'paused'].includes(x.status);
+    const st = x.checking ? '🔎 يتأكد من الملفات…' : x.status === 'active' && !x.done && !x.peers ? '🔎 يدوّر على مصادر…' : x.status === 'waiting' ? '⏳ ينتظر دوره' : x.status === 'complete' ? '✓ خلص' : x.status === 'error' ? `✗ ${x.error || 'وقف'}` : x.status === 'paused' ? `⏸ موقّف${x.total ? ` • ${pct}%` : ''}` : !x.total ? 'يجيب معلومات الملف…' : `${pct}% • ${human(x.done)} من ${human(x.total)} • ${human(x.speed)}/ث${x.speed > 0 ? ` • باقي ${fmtLeft((x.total - x.done) / x.speed)}` : ''} • ${cnt(x.peers, 'مصدر')}`;
+    return { x, pct, live1, st };
+  });
+  // the list is built again only when a download starts, stops or finishes; in between just its numbers change (a button never slips from under the mouse)
+  const shape = rows.map((r) => r.x.gid + r.x.status + r.x.name).join('|');
+  if (box._shape !== shape || !box.querySelector('.tb-row')) {
+    box._shape = shape;
+    box.innerHTML = `<div class="tb-head"><b>⬇ التحميلات</b><button class="btn ghost sm" data-dir title="مجلد التحميلات">📂</button><button class="btn ghost sm" data-hide title="إخفاء">✕</button></div>` + rows.map(({ x, live1 }) => `<div class="tb-row ${x.status}" data-row="${x.gid}"><span class="tb-name" dir="auto">${esc(x.name)}</span><small></small>
+      <span class="tb-acts">${live1 ? `<button data-g="${x.gid}" data-a="${x.status === 'paused' ? 'resume' : 'pause'}" title="${x.status === 'paused' ? 'كمّل' : 'وقّف مؤقتاً'}">${x.status === 'paused' ? '▶' : '⏸'}</button><button data-g="${x.gid}" data-a="remove" title="ألغِ التحميل">✕</button>` : x.status === 'complete' ? `<button data-g="${x.gid}" data-open title="افتح مجلده">📂</button>` : `<button data-g="${x.gid}" data-a="remove" title="شيله من القائمة">✕</button>`}</span><i></i></div>`).join('');
+    box.querySelector('[data-dir]').onclick = () => pv.torFolder();
+    box.querySelector('[data-hide]').onclick = () => { box.hidden = true; box._doneAt = 1; box.classList.remove('tb-open'); };
+    box.querySelectorAll('[data-open]').forEach((b) => b.onclick = () => pv.torFolder(b.dataset.g));
+    box.querySelectorAll('[data-a]').forEach((b) => b.onclick = () => { b.disabled = true; pv.torAct(b.dataset.g, b.dataset.a); });
+  }
+  for (const r of rows) { const el = box.querySelector(`[data-row="${r.x.gid}"]`); if (!el) continue; const s = el.querySelector('small'); if (s.textContent !== r.st) s.textContent = r.st; el.querySelector('i').style.setProperty('--p', r.pct + '%'); }
 });
 document.addEventListener('paste', async (e) => {
   const t = (e.clipboardData?.getData('text') || '').trim();
   if (!/^magnet:\?/i.test(t) || /INPUT|TEXTAREA/.test(document.activeElement?.tagName || '')) return;
-  if (confirm('لصقت رابط ماغنت. أبدأ تحميله؟')) { const r = await pv.torAdd(t); toast(r.ok ? '🧲 بدأ التحميل' : `ما قدرت: ${r.error}`); }
+  if (confirm('لصقت رابط ماغنت. أبدأ تحميله؟')) { const r = await pv.torAdd(t); toast(r.ok ? (r.had ? 'موجود من قبل، وكمّلته لك' : '🧲 بدأ التحميل') : `ما قدرت: ${r.error}`); }
 });
 
 // ---------- Item editor ----------
@@ -2280,6 +2345,7 @@ const form = $('#editorForm');
 let editingId = null;
 
 function openEditor(itemId) {
+  if (!itemId && !page()?.items) goPage((page('apps') || data.pages.find((p) => p.items))?.id); // from the home screen: it's added to the apps page
   editingId = itemId;
   const item = itemId ? findItem(itemId).item : null;
   $('#editorTitle').textContent = item ? `تعديل: ${item.name}` : `إضافة إلى ${page().name}`;
@@ -3024,7 +3090,8 @@ function applyEmoji() {
   const cs = getComputedStyle(b);
   for (const v of ['--font', '--title-font']) {
     const f = cs.getPropertyValue(v).trim(); if (!f) continue;
-    const parts = f.split(','); parts.splice(1, 0, " 'Noto Color Emoji'"); // after the first font, so letters and numbers stay as they are
+    const parts = f.split(',').filter((x) => !/Noto Color Emoji/.test(x));
+    parts.splice(Math.max(1, parts.length - 1), 0, " 'Noto Color Emoji'"); // last before the generic one: the emoji font has its own very wide digits and spaces, and those must never be used
     b.style.setProperty(v, parts.join(','));
   }
 }
@@ -3054,7 +3121,7 @@ $('#setBgWE').onclick = async () => {
 };
 $('#setBgClear').onclick = () => { delete data.settings.customBg; save(); window.SB?.applyLook(); toast('رجعت خلفية الثيم'); };
 // ---- your look: avatar top-right ----
-function drawAvatar() { const b = $('#avatarBtn'); const a = data.settings?.avatar; b.hidden = !a; if (a) b.querySelector('img').src = toImageUrl(a); }
+function drawAvatar() { const b = $('#avatarBtn'); const a = data.settings?.avatar; b.hidden = !a; if (a) { const im = b.querySelector('img'); im.onerror = () => { b.hidden = true; }; im.src = toImageUrl(a); } } // the picture was deleted or moved: no broken icon
 $('#setAvatarPick').onclick = async () => { const f = await pv.pickFile('image'); if (f) { data.settings.avatar = f; save(); drawAvatar(); toast('حطيت صورتك'); } };
 $('#setAvatarClear').onclick = () => { delete data.settings.avatar; save(); drawAvatar(); };
 $('#avatarBtn').onclick = () => openSettings('look');
@@ -3068,7 +3135,7 @@ async function addKeys(files) {
   if (!files.length) return;
   $('#keysStatus').innerHTML = '<span>أرتّبها<span class="dots"></span></span>';
   const r = await pv.biosAdd(files);
-  toast(r.got?.length ? `🔑 ضفت ${r.got.length} ملف وحطيتها في مكانها` : 'ما قدرت أضيفها');
+  toast(r.got?.length ? `🔑 ضفت ${cnt(r.got.length, 'ملف')} وحطيتها في مكانها` : 'ما قدرت أضيفها');
   setTimeout(keysStatus, 1500);
 }
 {
@@ -3144,7 +3211,7 @@ function offerCleanup() {
   if (!gone.length || Date.now() - (data.cleanAskAt || 0) < 7 * 864e5 || document.getElementById('cleanCard')) return;
   const c = document.createElement('div'); c.id = 'cleanCard';
   const names = gone.slice(0, 4).map((i) => esc(i.name)).join('، ') + (gone.length > 4 ? ` و${gone.length - 4} غيرها` : '');
-  c.innerHTML = `<b>🧹 ${gone.length === 1 ? 'شي واحد ملفه انحذف' : `${gone.length} أشياء ملفاتها انحذفت`}</b><small>${names}</small><div class="cc-row"><button class="btn primary sm" id="ccYes">شيلها</button><button class="btn ghost sm" id="ccNo">خلها</button></div>`;
+  c.innerHTML = `<b>🧹 ${gone.length === 1 ? 'شي واحد ما لقيت ملفه' : `${cnt(gone.length, 'شي')} ما لقيت ملفاتها`}</b><small>${names}</small><div class="cc-row"><button class="btn primary sm" id="ccYes">شيلها</button><button class="btn ghost sm" id="ccNo">خلها</button></div>`;
   document.body.appendChild(c); requestAnimationFrame(() => c.classList.add('show'));
   const done = () => { data.cleanAskAt = Date.now(); save(); c.classList.remove('show'); setTimeout(() => c.remove(), 400); };
   c.querySelector('#ccYes').onclick = () => { deleteItems(gone); data.missing = []; done(); render(); toast(`🧹 شلت ${gone.length}`); };
@@ -3260,17 +3327,20 @@ $('#backBtn').onclick = () => { if (!$('#detail')?.hidden) return window.closeDe
 // Keyboard and controller navigation live in nav.js
 
 let toastTimer;
-function toast(msg, ms = 2600) {
+function toast(msg, ms = 2600, act) { // act: { label, run } puts a button in it ("تراجع")
   const t = $('#toast');
-  t.textContent = msg;
+  t.textContent = msg; t.classList.toggle('has-act', !!act);
+  if (act) { const b = document.createElement('button'); b.className = 'btn primary sm'; b.textContent = act.label; b.onclick = () => { t.classList.remove('show', 'has-act'); act.run(); }; t.append(b); }
   t.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), ms);
+  toastTimer = setTimeout(() => t.classList.remove('show', 'has-act'), ms);
 }
 
-// Show unexpected errors on screen so they can be reported.
-window.addEventListener('error', (e) => { toast(`خطأ: ${e.message}`); pv.log(`error: ${e.message} @${e.filename}:${e.lineno}`); });
-window.addEventListener('unhandledrejection', (e) => { if (/ERR_ABORTED|\(-3\)/.test(String(e.reason?.message || e.reason))) { e.preventDefault(); return; } /* a site that sends you on to its new address: not an error */ toast(`خطأ: ${e.reason?.message || e.reason}`); pv.log(`rejection: ${e.reason?.stack || e.reason}`); });
+// Unexpected errors: the details go to the log; on screen, one calm line (not raw English, and not again and again)
+let oopsAt = 0;
+const oops = () => { if (Date.now() - oopsAt < 60000) return; oopsAt = Date.now(); toast('صار خلل بسيط وانكتب في السجلات. لو شي وقف، أعد فتح البرنامج', 5000); };
+window.addEventListener('error', (e) => { oops(); pv.log(`error: ${e.message} @${e.filename}:${e.lineno}`); });
+window.addEventListener('unhandledrejection', (e) => { if (/ERR_ABORTED|\(-3\)/.test(String(e.reason?.message || e.reason))) { e.preventDefault(); return; } /* a site that sends you on to its new address: not an error */ oops(); pv.log(`rejection: ${e.reason?.stack || e.reason}`); });
 
 // ---------- Start ----------
 (async () => {
@@ -3493,7 +3563,7 @@ window.addEventListener('unhandledrejection', (e) => { if (/ERR_ABORTED|\(-3\)/.
   // Retro Project on this PC: its downloaded PC games come in by themselves, at start and every 20 minutes (its console games
   // already come in through the Retro folder watch). A game you deleted stays deleted.
   if (inElectron) {
-    const autoRetro = async () => { const g = page('games'); if (!g) return; const n = await runImport('retro', g, true).catch(() => 0); if (n) pv.retroPrepare?.(); if (n) { pv.log('retro auto import added ' + n); toast(`🎮 انضافت ${n} لعبة من Retro Project`); pushRemote(); } };
+    const autoRetro = async () => { const g = page('games'); if (!g) return; const n = await runImport('retro', g, true).catch(() => 0); if (n) pv.retroPrepare?.(); if (n) { pv.log('retro auto import added ' + n); toast(`🎮 انضافت ${cnt(n, 'لعبة')} من Retro Project`); pushRemote(); } };
     setTimeout(autoRetro, 40000); setInterval(autoRetro, 20 * 60 * 1000);
   }
   // every start: games still without a picture get one more search (one at a time, in the background)
@@ -3659,7 +3729,7 @@ function drawNtfy(r) {
   box.innerHTML = r.ntfyOn && r.ntfy ? `<p class="hint">نزّل تطبيق <b>ntfy</b> (مجاني، آيفون وأندرويد)، اضغط <b>+</b> واكتب هالاسم بالضبط:</p><b dir="ltr" class="share-url">${esc(r.ntfy)}</b><p class="hint">أو افتح من الجوال: <span dir="ltr">ntfy.sh/${esc(r.ntfy)}</span>. وصلتك رسالة تجربة الحين. لا تعطي الاسم لأحد.</p>` : '';
 }
 // 🔒 the PIN the phone asks for before the PC controls
-const drawDevs = (r) => { const el = $('#remoteDevs'); if (!el) return; const ds = r?.devices || []; const ago = (x) => { const m = Math.round((Date.now() - x) / 60000); return m < 2 ? 'الحين' : m < 60 ? `قبل ${m} دقيقة` : m < 1440 ? `قبل ${Math.round(m / 60)} ساعة` : new Date(x).toLocaleDateString(LOC('ar-SA-u-ca-gregory-nu-latn')); };
+const drawDevs = (r) => { const el = $('#remoteDevs'); if (!el) return; const ds = r?.devices || []; const ago = (x) => { const m = Math.round((Date.now() - x) / 60000); return m < 2 ? 'الحين' : m < 60 ? `قبل ${cnt(m, 'دقيقة')}` : m < 1440 ? `قبل ${Math.round(m / 60)} ساعة` : new Date(x).toLocaleDateString(LOC('ar-SA-u-ca-gregory-nu-latn')); };
   el.innerHTML = ds.length ? `<p class="hint">📱 الأجهزة اللي استخدمت الرابط (🏠 من البيت، 🌍 من برا):</p>${ds.map((d) => `<div class="hint">${d.via === 'wifi' ? '🏠' : '🌍'} <b dir="auto">${esc(d.name)}</b> — آخر مرة ${ago(d.last)}</div>`).join('')}` : ''; };
 const drawPin = (r) => { const el = $('#remotePinState'); drawDevs(r); if (el) el.textContent = r?.pinSet ? '✓ فيه رمز محفوظ. اكتب رمز جديد وتغيّره، أو خلها فاضية واحفظ عشان تشيله.' : '⚠ ما فيه رمز، فالتحكم من الجوال مقفول لين تحط واحد.'; };
 pv.remoteInfo?.().then(drawPin).catch(() => {});
@@ -4051,7 +4121,7 @@ async function drawAccounts(seg, box = $('#accList')) {
       <button type="button" class="chip ${mode === 'split' ? 'on' : ''}" data-mode="split" title="كل حساب وساعاته لحاله (الرقم الكبير = أكثر حساب لعبها)">👥 كل حساب لحاله</button></div>` : '';
   box.innerHTML = modeHtml + list.map((a) => `<button type="button" class="acc ${off.has(a.key) ? 'off' : 'on'}" data-k="${esc(a.key)}" title="${off.has(a.key) ? 'اضغط يرجع ينحسب' : 'اضغط يطلع من وقتك'}">
       <span class="acc-ic">${off.has(a.key) ? '✕' : '✓'}</span><b dir="auto">${esc(String(a.name || '').includes('@') ? (a.kind + ' ' + String(a.key).slice(-4)) : a.name)}</b>
-      <small dir="rtl" style="display:flex;flex-wrap:wrap;gap:4px 10px;unicode-bidi:isolate">${[a.kind + (a.recent ? ' (المسجّل الحين)' : ''), a.kind === 'Steam' ? `${a.games} لعبة على جهازك` : '', a.minutes ? `${a.minutes >= 60 ? Math.round(a.minutes / 60) + ' ساعة لعب' : a.minutes + ' دقيقة لعب'}` : ''].filter(Boolean).map((t) => `<span dir="rtl" style="unicode-bidi:isolate">${esc(t)}</span>`).join('<span style="opacity:.4">|</span>')}</small></button>`).join('') || '<div class="empty small">ما لقيت حسابات ستيم أو إيبك على الجهاز</div>';
+      <small dir="rtl" style="display:flex;flex-wrap:wrap;gap:4px 10px;unicode-bidi:isolate">${[a.kind + (a.recent ? ' (المسجّل الحين)' : ''), a.kind === 'Steam' ? `${cnt(a.games, 'لعبة')} على جهازك` : '', a.minutes ? `${a.minutes >= 60 ? Math.round(a.minutes / 60) + ' ساعة لعب' : a.minutes + ' دقيقة لعب'}` : ''].filter(Boolean).map((t) => `<span dir="rtl" style="unicode-bidi:isolate">${esc(t)}</span>`).join('<span style="opacity:.4">|</span>')}</small></button>`).join('') || '<div class="empty small">ما لقيت حسابات ستيم أو إيبك على الجهاز</div>';
   box.querySelectorAll('[data-mode]').forEach((b) => b.onclick = async () => {
     if (data.steamTimeMode === b.dataset.mode) return;
     data.steamTimeMode = b.dataset.mode; save();
@@ -4171,28 +4241,41 @@ setTimeout(() => { for (const it of (page('watch')?.items || [])) if (it.added &
 
 // ---------- Mods & translations page: drop the file, pick the game, done ----------
 function renderMods(p) {
-  const log = (data.modsLog || []).slice().reverse();
+  const all = data.modsLog || [], log = [...all].reverse();
   const when = (t) => new Date(t).toLocaleDateString(LOC('ar-SA-u-ca-gregory-nu-latn'), { day: 'numeric', month: 'short' });
   view.innerHTML = `
     <div class="mods-drop" id="modsDrop">
       <div class="md-ic">🧩</div>
-      <h2>اسحب ملف المود أو التعريب هنا</h2>
-      <p>zip • rar • 7z • مجلد • pnach • أو تحديث سويتش (nsp)</p>
-      <button class="btn primary" id="modsPick">أو اختر الملف…</button>
+      <h2>أفلت المود أو التعريب هنا</h2>
+      <p>أعرف لعبته وأركّبه على طول</p>
+      <div class="row-btns"><button class="btn primary" id="modsPick">اختر ملف…</button><button class="btn ghost" id="modsPickDir">اختر مجلد…</button></div>
     </div>
-    <div class="mods-how"><div><b>١</b> اسحب الملف</div><div><b>٢</b> اختر اللعبة</div><div><b>٣</b> أركّبه في المكان الصح لحالي</div></div>
-    <p class="hint">يعرف وين يحطه: سويتش (Ryujinx و Lichii)، Wii U (Cemu)، GameCube/Wii (Dolphin)، PS2 (PCSX2)، PSP، وألعاب الكمبيوتر (ينسخه لمجلد اللعبة مع نسخة احتياطية). تقدر بعد تسحب المود على صفحة اللعبة نفسها.</p>
+    <p class="hint md-kinds">ألعاب الكمبيوتر، سويتش، 3DS، Wii U، GameCube و Wii، PS2، PSP، وترقيعات IPS و BPS للألعاب القديمة. الملفات: zip و rar و 7z أو مجلد.</p>
     <h3 class="md-h">اللي ركّبته</h3>
-    <div class="md-list">${log.length ? log.slice(0, 40).map((m) => `<div class="md-row"><span>${m.ok ? '✓' : '✗'}</span><b dir="auto">${esc(m.mod)}</b><small>على ${esc(m.game)} • ${when(m.t)}</small><em>${esc(m.msg || '')}</em></div>`).join('') : '<div class="empty small">لسا ما ركّبت شي.</div>'}</div>
+    <div class="md-list">${log.length ? log.slice(0, 60).map((m) => `<div class="md-row ${m.off ? 'off' : m.ok ? '' : 'bad'}"><span>${m.off ? '↩' : m.ok ? '✓' : '✗'}</span><b dir="auto">${esc(m.mod)}</b><small>${esc(niceName(m.game))} • ${when(m.t)}</small>${m.ok && m.id && !m.off ? `<button class="btn ghost sm" data-moff="${m.id}">شيل المود</button>` : ''}<em>${esc(m.off ? 'انشال ورجعت الملفات الأصلية' : m.msg || '')}</em></div>`).join('') : '<div class="empty small">ما ركّبت شي للحين.</div>'}</div>
     <div class="md-foot"><button class="btn ghost sm" id="modsFolder">📂 مجلد المودات</button></div>`;
   $('#modsPick').onclick = async () => { const f = await pv.pickFile('file'); if (f) modsDrop([f]); };
+  $('#modsPickDir').onclick = async () => { const f = await pv.pickDir(); if (f) modsDrop([f]); };
   $('#modsFolder').onclick = () => paths.mods && pv.launch(paths.mods);
+  view.querySelectorAll('[data-moff]').forEach((b) => b.onclick = () => removeMod(b.dataset.moff));
 }
-async function modsDrop(files) {
+async function removeMod(id) {
+  const m = (data.modsLog || []).find((x) => x.id === id); if (!m || m.off) return;
+  const r = await pv.modsRemove(id).catch((e) => ({ ok: false, msg: e.message }));
+  if (r.ok) { m.off = Date.now(); save(); } else if (r.gone) { delete m.id; save(); }
+  toast(r.ok ? `↩ ${r.msg}` : `✗ ${r.msg}`, 6000);
+  if (currentPageId && page()?.type === 'mods') renderPage();
+}
+async function modsDrop(files, pick = false) {
   if (!files.length) return;
   for (const f of files) if (!(await safeFile(f))) return toast('ما ركّبته 👍');
   // games first, then anything else on this PC (a game added as a shortcut on the apps page counts too)
   const games = allItems().filter((i) => !i.owned && !i.store && !isWeb(i.target || '') && (isGameItem(i) || /^[a-z]:\\|^steam:/i.test(i.target || ''))).sort((a, b) => (isGameItem(b) - isGameItem(a)) || (b.lastOpened || b.lastPlayed || 0) - (a.lastOpened || a.lastPlayed || 0));
+  // which game it's for: its own ids, its name, or its files. When that's clear it goes straight in (an installer never does: it's a program)
+  const all = games.map((i) => ({ id: i.id, name: i.name, rom: i.rom || '', console: i.console || i.platform || '', target: i.target || '', args: [].concat(i.args || []) }));
+  const m = pick ? null : await pv.modsMatch?.(files[0], all).catch(() => null);
+  const near = (m?.best || []).map((x) => games.find((g) => g.id === x.id)).filter(Boolean);
+  if (m?.sure && near[0] && !files.some((f) => /\.(exe|msi|bat|cmd)$/i.test(f))) return installMods(near[0], files, true);
   const d = document.createElement('dialog'); d.className = 'mods-pick';
   d.innerHTML = `<h2>🧩 على أي لعبة؟</h2><p class="hint">${files.map((f) => esc(f.split(/[\\/]/).pop())).join('، ')}</p>
     <input id="mpQ" placeholder="دوّر على اللعبة…" autocomplete="off">
@@ -4201,21 +4284,32 @@ async function modsDrop(files) {
   document.body.appendChild(d); d.addEventListener('close', () => d.remove()); d.showModal();
   const draw = () => {
     const q = searchKey(d.querySelector('#mpQ').value);
-    d.querySelector('.mp-list').innerHTML = games.filter((g) => !q || searchKey(g.name).includes(q) || soundsLike(g.name, d.querySelector('#mpQ').value)).slice(0, 60).map((g) => `<button class="mp-g" data-id="${g.id}">${g.image && !g.noArt ? `<img src="${esc(toImageUrl(g.image))}" alt="" onerror="this.remove()">` : '<span>🎮</span>'}<b dir="auto">${esc(g.name)}</b><small>${esc(g.platformLabel || g.console || '')}</small></button>`).join('') || '<div class="empty small">ما لقيت لعبة بهالاسم</div>';
+    d.querySelector('.mp-list').innerHTML = (q ? games : [...near, ...games.filter((g) => !near.includes(g))]).filter((g) => !q || searchKey(g.name).includes(q) || soundsLike(g.name, d.querySelector('#mpQ').value)).slice(0, 60).map((g) => `<button class="mp-g ${!q && near.includes(g) ? 'near' : ''}" data-id="${g.id}">${g.image && !g.noArt ? `<img src="${esc(toImageUrl(g.image))}" alt="">` : '<span>🎮</span>'}<b dir="auto">${esc(niceName(g.name))}</b><small>${!q && near.includes(g) ? 'الأقرب' : esc(g.platformLabel || g.console || '')}</small></button>`).join('') || '<div class="empty small">ما لقيت لعبة بهالاسم</div>';
+    d.querySelectorAll('.mp-g img').forEach((im) => { im.onerror = () => { const s = document.createElement('span'); s.textContent = '🎮'; im.replaceWith(s); }; }); // (written in the page itself, the app's own safety rules ignored it: broken pictures stayed)
     d.querySelectorAll('.mp-g').forEach((b) => b.onclick = () => { const g = findItem(b.dataset.id)?.item; d.close(); if (g) installMods(g, files); });
   };
   d.querySelector('#mpQ').oninput = draw; d.querySelector('[data-x]').onclick = () => d.close();
   draw(); d.querySelector('#mpQ').focus();
 }
-async function installMods(g, files) {
+async function installMods(g, files, auto = false) {
+  const info = { rom: g.rom || '', console: g.console || g.platform || '', target: g.target || '', args: [].concat(g.args || []), name: g.name };
+  // online games watch their files: a mod can get the account banned, so that one is asked about first
+  const ac = await pv.modsGuard?.(info).catch(() => '');
+  if (ac && !(await riskDialog('هاللعبة فيها حماية ضد الغش', `<b dir="auto">${esc(niceName(g.name))}</b> تستخدم <b dir="ltr">${esc(ac)}</b>.<br>لو لعبت أونلاين والمود مركّب، ممكن ينحظر حسابك. شيل المود قبل اللعب أونلاين.`))) { toast('ما ركّبته 👍'); return { ok: false, msg: 'ما ركّبته' }; }
+  let last = null;
   for (const src of files) {
-    toast(`🧩 أركّب ${src.split(/[\\/]/).pop()} على ${g.name}…`);
-    const r = await pv.modsInstall({ rom: g.rom || '', console: g.console || g.platform || '', target: g.target || '', args: [].concat(g.args || []), name: g.name }, src).catch((e) => ({ ok: false, msg: e.message }));
-    (data.modsLog ||= []).push({ t: Date.now(), mod: src.split(/[\\/]/).pop(), game: g.name, ok: !!r?.ok, msg: r?.msg || '' });
+    const name = src.split(/[\\/]/).pop();
+    toast(`🧩 أركّب ${name} على ${niceName(g.name)}…`, 60000);
+    const r = last = await pv.modsInstall(info, src).catch((e) => ({ ok: false, msg: e.message }));
+    (data.modsLog ||= []).push({ t: Date.now(), mod: name, game: g.name, ok: !!r?.ok, msg: r?.msg || '', id: r?.id || '' });
+    if (data.modsLog.length > 300) data.modsLog = [...data.modsLog.slice(0, -200).filter((x) => x.id && !x.off), ...data.modsLog.slice(-200)]; // old lines go, except mods that can still be taken out
     save();
-    toast(r?.ok ? `✓ ${r.msg || 'تركّب'}` : `✗ ${r?.msg || 'ما قدرت أركّبه'}`, 9000);
+    const other = () => { (r?.id ? removeMod(r.id) : Promise.resolve()).then(() => modsDrop([src], true)); };
+    if (r?.ok) toast(`✓ ${niceName(g.name)}: ${r.msg || 'تركّب'}`, 9000, auto ? { label: 'مو هاللعبة', run: other } : r.id ? { label: 'تراجع', run: () => removeMod(r.id) } : null);
+    else toast(`✗ ${r?.msg || 'ما قدرت أركّبه'}`, 9000, auto ? { label: 'اختر لعبة ثانية', run: () => modsDrop([src], true) } : null);
   }
   if (currentPageId && page()?.type === 'mods') renderPage();
+  return last || { ok: false, msg: '' };
 }
 
 // ---------- Memory: while the app sits in the background, hand back what it can draw again later ----------
@@ -4253,7 +4347,7 @@ function weeklySummary(force) {
   if (!gm && !wm && !force) return;
   const lines = [
     `🎮 لعبت ${fmtTime(gm)}${g[0] ? ` — أكثر شي ${g[0].item.name} (${fmtTime(g[0].m)})` : ''}`,
-    `📺 تابعت ${fmtTime(wm)}${eps ? ` و${eps} حلقة` : ''}${w[0] ? ` — أكثر شي ${w[0].item.name}` : ''}`,
+    `📺 تابعت ${fmtTime(wm)}${eps ? ` و${cnt(eps, 'حلقة')}` : ''}${w[0] ? ` — أكثر شي ${w[0].item.name}` : ''}`,
   ];
   let el = document.getElementById('gameSum'); if (!el) { el = document.createElement('div'); el.id = 'gameSum'; document.body.appendChild(el); }
   el.innerHTML = `<b>🗓 ملخص أسبوعك</b>${lines.map((x) => `<div dir="auto">${esc(x)}</div>`).join('')}`;

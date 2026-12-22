@@ -111,7 +111,7 @@
       ${row('🧠', 'الذاكرة', h.ram != null ? `${h.ramUsedGB} من ${h.ramTotalGB} GB` : '—', h.ram != null ? bar(h.ram, h.ram >= 92) : '', h.ram >= 92)}
       ${(h.drives || []).map((x) => { const low = x.root === 'C:' ? x.free < 20 || x.pct < 8 : x.free < 15 || x.pct < 5; return row('💾', `القرص ${x.root}`, `باقي ${x.free} من ${x.total} GB`, bar(100 - x.pct, low), low); }).join('')}
       ${(h.disks || []).map((x) => { const ok = /^healthy$/i.test(x.health || ''); return row(ok ? '✅' : '🚨', esc(x.name), ok ? 'سليم' : /warning/i.test(x.health) ? 'تحذير' : 'مو سليم', `<small class="hp-sub">${esc(x.type || '')} • ${x.size} GB</small>`, !ok); }).join('')}
-      ${row('🔄', 'من آخر تشغيل', h.uptimeDays ? `${h.uptimeDays} يوم` : 'أقل من يوم', '', h.uptimeDays >= 8)}
+      ${row('🔄', 'من آخر تشغيل', h.uptimeDays ? `${cnt(h.uptimeDays, 'يوم')}` : 'أقل من يوم', '', h.uptimeDays >= 8)}
       <p class="hint" style="margin-top:14px">أراقب هالأشياء لحالي، وإذا قرب شي يصير مشكلة يجيك تنبيه هنا وفوق اللعبة وعلى الجوال.</p>
       <div class="actions"><button class="btn primary" data-x="close">تمام</button></div>`;
     document.body.appendChild(d); d.showModal();

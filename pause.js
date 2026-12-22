@@ -50,7 +50,7 @@ window.DTF = (loc, opts) => { const c = {}; return { format: (d) => { const l = 
     const min = Math.round((Date.now() - s.at) / 60000); if (min < 2) { toast?.('⚡ رجع البرنامج'); return; }
     await window.Pad?.refresh?.(true).catch?.(() => {});
     const now = batNow();
-    const h = min >= 60 ? `${Math.floor(min / 60)} ساعة${min % 60 ? ` و${min % 60} دقيقة` : ''}` : `${min} دقيقة`;
+    const h = min >= 60 ? `${Math.floor(min / 60)} ساعة${min % 60 ? ` و${min % 60} دقيقة` : ''}` : `${cnt(min, 'دقيقة')}`;
     const bats = Object.keys(s.bat).filter((k) => now[k] != null).map((k) => `🔋 ${k}: ${s.bat[k]}% ← ${now[k]}%`);
     let el = document.getElementById('gameSum'); if (!el) { el = document.createElement('div'); el.id = 'gameSum'; document.body.appendChild(el); }
     el.innerHTML = `<b>🎮 خلصت اللعب</b><div>⏱ لعبت ${h}</div>${bats.map((x) => `<div>${x.replace(/[<>&]/g, '')}</div>`).join('')}`;

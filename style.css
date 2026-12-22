@@ -2148,6 +2148,9 @@ body.web-on #webWrap { background: #0b0d12; }
 #wvZoomPick .wvZoomHint { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); background: #000b; color: #fff; padding: 7px 14px; border-radius: 20px; font-size: 13px; pointer-events: none; white-space: nowrap; }
 #wvZoomPick .wvZoomBox { position: absolute; border: 2px solid #4ade80; background: rgba(74,222,128,.10); box-shadow: 0 0 0 9999px rgba(0,0,0,.4); pointer-events: none; }
 #wvEp[hidden] { display: none; }
+#wvPop { position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%); z-index: 6; display: flex; gap: 10px; }
+#wvPop .btn { font-size: 15px; padding: 10px 18px; box-shadow: 0 6px 24px rgba(0,0,0,.55); }
+#wvPop .btn.ghost { background: rgba(10,12,18,.82); color: #fff; border: 1px solid rgba(255,255,255,.25); }
 #wvEp .btn { font-size: 15px; padding: 10px 18px; box-shadow: 0 6px 24px rgba(0,0,0,.55); }
 #wvEp .btn.ghost { background: rgba(10,12,18,.82); color: #fff; border: 1px solid rgba(255,255,255,.25); }
 
@@ -2236,3 +2239,30 @@ dialog.subs-dlg { width: min(720px, 95vw); }
 .chip.sb-sug button + button { opacity: .6; padding-inline: 8px; border-inline-start: 1px solid var(--border); }
 dialog.subs-edit { width: min(560px, 94vw); }
 dialog.subs-edit select { margin-top: 6px; }
+
+/* ---------- 22 Dec ---------- */
+/* inside a page: a soft layer between the theme's drawing and the page, so every word reads whatever is drawn behind it.
+   The drawing rests there too (home keeps it moving), which leaves the graphics card alone while you browse. */
+#veil { position: fixed; inset: 0; z-index: 0; background: rgba(8, 8, 12, .6); opacity: 0; transition: opacity .3s ease; pointer-events: none; }
+body.dark-ink #veil { background: rgba(255, 255, 255, .55); }
+body:not(.home):not(.afk) #veil, body.special-view:not(.afk) #veil { opacity: 1; }
+body.web-on #veil { display: none; }
+body:not(.home):not(.afk) #scene *, body:not(.home):not(.afk) #scene *::before, body:not(.home):not(.afk) #scene *::after { animation-play-state: paused !important; }
+#toast.has-act { pointer-events: auto; display: flex; align-items: center; gap: 14px; padding-block: 8px; padding-inline-end: 10px; }
+#toast.has-act .btn { flex: none; }
+.mods-drop .row-btns { display: flex; gap: 10px; }
+.md-kinds { text-align: center; margin: 10px 0 0; }
+.md-row { grid-template-columns: 22px minmax(120px, 1fr) auto auto; }
+.md-row.off { opacity: .55; } .md-row.bad > span { color: #ff7b7b; }
+.mp-g.near { outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent); outline-offset: -2px; } .mp-g.near small { opacity: 1; color: var(--accent); }
+#torBox { bottom: 40px !important; }
+.tb-acts button { min-width: 28px; min-height: 28px; } .tb-acts button:disabled { opacity: .4; }
+:is(.btn, .chip, .tile, .shelf-card, .resume, .recent, .tab, .mp-g):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#rateBtn { width: 46px; padding: 0; justify-content: center; } #rateBtn > span { display: none; } /* a star says it; the room goes to your name and the date */
+dialog:has(> .owned-form) { width: min(640px, 92vw); } .owned-form .actions .btn { white-space: nowrap; }
+
+/* light themes: their white titles were made to sit on the drawing; inside a page, on the light layer, they take the theme's own ink */
+body.dark-ink:not(.home):not(.afk) :is(#title, #title span, #subtitle, .group-title, .group-title small, .section-title, .tile .label, .tile .sub, #view > .hint, .md-h, .mods-drop h2, .mods-drop p, #view .empty) { color: var(--text) !important; text-shadow: none !important; }
+body.dark-ink .new-clear { color: var(--text) !important; }
+/* small writing: Arabic reads smaller than Latin at the same size */
+.tile .sub, .tile .sub.desc { font-size: 13px; } .tile .sub.desc { opacity: .85; } .md-row em { font-size: 13px; opacity: .8; }

@@ -186,7 +186,7 @@
       const all = groups.flatMap((g) => g.files.map((f) => ({ ...f, game: g.name })));
       const totalSize = all.reduce((a, f) => a + (f.s || 0), 0);
       groups.sort((a, b) => sort === 'big' ? b.files.reduce((x, f) => x + (f.s || 0), 0) - a.files.reduce((x, f) => x + (f.s || 0), 0) : sort === 'old' ? a.files[0].t - b.files[0].t : b.files[0].t - a.files[0].t);
-      const head = `<div class="gallery-head"><span>${all.length} ملف • ${size(totalSize)}</span>${tab === 'games' ? '<button class="btn primary" id="phoneAll">📲 انقل الكل للجوال</button>' : ''}</div>`;
+      const head = `<div class="gallery-head"><span>${cnt(all.length, 'ملف')} • ${size(totalSize)}</span>${tab === 'games' ? '<button class="btn primary" id="phoneAll">📲 انقل الكل للجوال</button>' : ''}</div>`;
 
       if (view === 'list') { // every file in one list, like the Space tab: see the biggest, delete from here
         const flat = order(all);
@@ -204,9 +204,9 @@
         viewEl.querySelectorAll('[data-o]').forEach((b) => b.onclick = () => open(shown, Number(b.dataset.o), 'لقطاتك'));
         const del = async (idx) => {
           const files = idx.map((i) => shown[i].f);
-          if (!confirm(`أرسل ${files.length} ملف لسلة المحذوفات؟ (تقدر ترجعها من السلة)`)) return;
+          if (!confirm(`أرسل ${cnt(files.length, 'ملف')} لسلة المحذوفات؟ (تقدر ترجعها من السلة)`)) return;
           const n = await pv.trashFiles(files);
-          toast(`🗑 راح ${n} ملف للسلة`); lastScan = 0; this.renderGallery(viewEl);
+          toast(`🗑 راح ${cnt(n, 'ملف')} للسلة`); lastScan = 0; this.renderGallery(viewEl);
         };
         viewEl.querySelectorAll('[data-del]').forEach((b) => b.onclick = () => del([Number(b.dataset.del)]));
         viewEl.querySelector('#glDel').onclick = () => del([...sel]);

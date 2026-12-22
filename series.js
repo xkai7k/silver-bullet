@@ -30,7 +30,7 @@
         <div class="show-poster" style="--h:${hue(sh.name)}">${sh.poster ? `<img src="${esc(toImageUrl(sh.poster))}" alt="">` : `<span>${esc(sh.name)}</span>`}
           ${last ? `<i class="show-bar" style="--p:${pct}%"></i>` : ''}<b class="show-count">${sh.movie ? 'فيلم' : `${done}/${sh.episodes.length}`}</b></div>
         <div class="label">${esc(sh.name)}</div>
-        <div class="sub">${last ? `كمّل: ${esc(epCode(last.split(/[\\/]/).pop()) || cleanEp(last.split(/[\\/]/).pop()))}` : sh.movie ? '' : `${sh.episodes.length} حلقة`}</div>
+        <div class="sub">${last ? `كمّل: ${esc(epCode(last.split(/[\\/]/).pop()) || cleanEp(last.split(/[\\/]/).pop()))}` : sh.movie ? '' : `${cnt(sh.episodes.length, 'حلقة')}`}</div>
       </div>`;
     }).join('')}</div>
     <div class="series-dirs">${folders.map((f, i) => `<span class="sdir" dir="ltr">${esc(f)}<button data-rm="${i}" title="شيل المجلد">✕</button></span>`).join('')}</div>`;
@@ -60,7 +60,7 @@
       const r = await pv.shareStart([{ game: sh.name, files: sh.episodes.filter((e) => pick.has(e.file)).map((e) => ({ f: e.file, video: true })) }], { kind: 'episodes' });
       if (!r || r.error) { dlg.innerHTML = `<h2>📱 للجوال</h2><p class="hint">${esc(r?.error || 'يشتغل داخل البرنامج')}</p><div class="actions"><button class="btn ghost" data-back>رجوع</button></div>`; dlg.querySelector('[data-back]').onclick = () => openShow(sh); return; }
       dlg.innerHTML = `
-        <h2>📱 ${esc(sh.name)} — ${r.count} حلقة</h2>
+        <h2>📱 ${esc(sh.name)} — ${cnt(r.count, 'حلقة')}</h2>
         <div class="share-body">
           <div class="qr">${r.qr || ''}</div>
           <div><ol class="share-steps">
