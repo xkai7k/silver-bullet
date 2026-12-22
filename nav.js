@@ -207,7 +207,7 @@
     const inStrip = onHome && !candidates().includes(document.activeElement);
     switch (a) {
       case 'left': case 'right':
-        if (inStrip) setHomeFocus(homeFocus + (a === 'right' ? 1 : -1)); else move(a);
+        if (inStrip) setHomeFocus(homeFocus + ((a === 'right') === (document.dir !== 'rtl') ? 1 : -1)); else move(a);
         break;
       case 'down':
         move('down');

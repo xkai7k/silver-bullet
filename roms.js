@@ -215,6 +215,16 @@ function setupRoms(ctx) {
       writeOnce(path.join(dir, 'User', 'Config', 'GCPadNew.ini'), ['[GCPad1]', 'Device = XInput/0/Gamepad', ...Object.entries(m).map(([k, v]) => `${k} = ${v}`), ''].join('\r\n'));
     } else if (id === 'cemu') {
       try { fs.mkdirSync(path.join(dir, 'portable'), { recursive: true }); } catch {}
+      // an Xbox-type pad, in Nintendo's layout (A on the right). Left: Cemu's button, right: the pad's
+      const map = { 1: 13, 2: 12, 3: 15, 4: 14, 5: 8, 6: 9, 7: 42, 8: 43, 9: 4, 10: 5, 11: 0, 12: 1, 13: 2, 14: 3, 15: 6, 16: 7, 17: 39, 18: 45, 19: 44, 20: 38, 21: 41, 22: 47, 23: 46, 24: 40 };
+      const pads = ['portable', ''].map((p) => path.join(dir, p, 'controllerProfiles', 'controller0.xml'));
+      if (!pads.some((f) => fs.existsSync(f))) writeOnce(pads[0], ['<?xml version="1.0" encoding="UTF-8"?>', '<emulated_controller>', '<type>Wii U GamePad</type>', '<controller>', '<api>XInput</api>', '<uuid>0</uuid>', '<display_name>Controller 1</display_name>', '<rumble>0.5</rumble>',
+        ...['axis', 'rotation', 'trigger'].map((k) => `<${k}><deadzone>${k === 'trigger' ? 0.1 : 0.2}</deadzone><range>1</range></${k}>`), '<mappings>',
+        ...Object.entries(map).map(([k, v]) => `<entry><mapping>${k}</mapping><button>${v}</button></entry>`), '</mappings>', '</controller>', '</emulated_controller>', ''].join('\n'));
+    } else if (id === 'rpcs3') {
+      const pad = { 'Left Stick Left': 'LS X-', 'Left Stick Down': 'LS Y-', 'Left Stick Right': 'LS X+', 'Left Stick Up': 'LS Y+', 'Right Stick Left': 'RS X-', 'Right Stick Down': 'RS Y-', 'Right Stick Right': 'RS X+', 'Right Stick Up': 'RS Y+',
+        Start: 'Start', Select: 'Back', 'PS Button': 'Guide', Square: 'X', Cross: 'A', Circle: 'B', Triangle: 'Y', Left: 'Left', Down: 'Down', Right: 'Right', Up: 'Up', R1: 'RB', R2: 'RT', R3: 'RS', L1: 'LB', L2: 'LT', L3: 'LS' };
+      writeOnce(path.join(dir, 'config', 'input_configs', 'global', 'Default.yml'), ['Player 1 Input:', '  Handler: XInput', '  Device: "XInput Pad #1"', '  Config:', ...Object.entries(pad).map(([k, v]) => `    ${k}: ${v}`), '  Buddy Device: ""', ''].join('\n'));
     } else if (id === 'flycast') {
       writeOnce(path.join(dir, 'emu.cfg'), '[window]\r\nfullscreen = yes\r\n');
     } else if (id === 'ppsspp') {
@@ -229,7 +239,7 @@ function setupRoms(ctx) {
     const out = [];
     const walk = (d, depth) => {
       let ents = []; try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
-      for (const x of ents) { const f = path.join(d, x.name); if (x.isDirectory()) { if (depth < 2) walk(f, depth + 1); } else if (/\.(bin|rom|rom0|mec|nvm)$/i.test(x.name)) out.push(f); }
+      for (const x of ents) { const f = path.join(d, x.name); if (x.isDirectory()) { if (depth < 2) walk(f, depth + 1); } else if (/\.(bin|rom|rom0|mec|nvm|pce)$/i.test(x.name)) out.push(f); }
     };
     for (const d of biosDirs()) walk(d, 0);
     return out;
@@ -1288,7 +1298,62 @@ function setupRoms(ctx) {
       }
     } catch (e) { log('pad layout failed', con, e.message); }
   }
-  ipcMain.handle('bios:status', () => ({ ps1: placeBios('ps1'), ps2: placeBios('ps2'), switchKeys: placeSwitchKeys(), switchFw: switchFirmware(), dir: BIOS, games: GAMES }));
+  // ---------- PS3 / Vita system software: Sony gives it to everyone from its own update servers ----------
+  // The newest address is read from Sony's update list (the one the consoles read), and each emulator installs the file itself.
+  const ps3Fw = () => { const x = emuExe('rpcs3'); if (!x) return null; try { return (/release:0*([\d.]+?)0*:/.exec(fs.readFileSync(path.join(path.dirname(x), 'dev_flash', 'vsh', 'etc', 'version.txt'), 'utf8')) || [])[1] || true; } catch { return false; } };
+  const vitaRoots = () => { const x = emuExe('vita3k'); return [path.join(app.getPath('appData'), 'Vita3K', 'Vita3K'), ...(x ? [path.join(path.dirname(x), 'portable', 'fs'), path.join(path.dirname(x), 'portable')] : [])]; };
+  const vitaFw = () => (emuExe('vita3k') ? vitaRoots().some((d) => fs.existsSync(path.join(d, 'vs0', 'vsh')) || fs.existsSync(path.join(d, 'os0', 'kd'))) : null);
+  const vitaFont = () => vitaRoots().some((d) => fs.existsSync(path.join(d, 'sa0', 'data', 'font')));
+  const SONY = /^https?:\/\/[\w.-]+\.playstation\.(net|com)\//i;
+  const isPup = (f) => { try { const h = fs.openSync(f, 'r'), b = Buffer.alloc(5); fs.readSync(h, b, 0, 5, 0); fs.closeSync(h); return b.toString('latin1') === 'SCEUF'; } catch { return false; } };
+  const waitFor = async (ok, ms) => { for (const end = Date.now() + ms; Date.now() < end;) { if (ok()) return true; await new Promise((r) => setTimeout(r, 1500)); } return !!ok(); };
+  const startEmu = (exe, args) => { const p = require('child_process').spawn(exe, args, { cwd: path.dirname(exe), stdio: 'ignore' }); p.on('error', (e) => log('firmware: emulator did not start', e.message)); let over = false; p.on('exit', (c) => { over = true; log('firmware: emulator closed', path.basename(exe), c); }); return () => over; };
+  let sonyBusy = false;
+  ipcMain.handle('fw:sony', async (ev, which) => {
+    if (sonyBusy) return { ok: false, msg: 'التنزيل شغّال، انتظره يخلص' };
+    const ps3 = which === 'ps3', exe = emuExe(ps3 ? 'rpcs3' : 'vita3k');
+    if (!exe) return { ok: false, msg: `${ps3 ? 'RPCS3' : 'Vita3K'} مو مثبت. حمّله من إعدادات المحاكيات.` };
+    sonyBusy = true;
+    const tell = (m) => { try { ev.sender.send('fw:progress', { which, ...m }); } catch {} };
+    const tmp = path.join(app.getPath('temp'), 'sb-sony-fw'), done = [];
+    try {
+      fs.mkdirSync(tmp, { recursive: true });
+      const listUrl = ps3 ? 'http://fus01.ps3.update.playstation.net/update/ps3/list/us/ps3-updatelist.txt' : 'http://fus01.psp2.update.playstation.net/update/psp2/list/us/psp2-updatelist.xml';
+      const res = await net.fetch(listUrl); if (!res.ok) throw new Error('list HTTP ' + res.status);
+      const urls = [...new Set((await res.text()).match(/https?:\/\/[^\s"'<>;]+?\.PUP/gi) || [])].filter((u) => SONY.test(u));
+      if (!urls.length) throw new Error('no address in the list');
+      // Vita: the system itself first, then the fonts (some games show no text without them)
+      const want = ps3 ? urls.slice(0, 1) : [...urls.filter((u) => /\/image\//.test(u) && !/\/(sd|pre)_/.test(u)).slice(0, 1), ...urls.filter((u) => /\/sd_/.test(u)).slice(0, 1)];
+      log('firmware: from Sony', which, want.join(' '));
+      for (const [n, u] of want.entries()) {
+        const f = path.join(tmp, ps3 ? 'PS3UPDAT.PUP' : n ? 'PSP2UPDAT.PUP' : 'PSVUPDAT.PUP');
+        await download(u, f, (pct) => tell({ step: 'down', pct, n: n + 1, of: want.length }));
+        if (!isPup(f)) throw new Error('not a system file');
+        tell({ step: 'install', n: n + 1, of: want.length });
+        if (ps3) prepare('rpcs3');
+        const over = startEmu(exe, ps3 ? ['--installfw', f] : ['--firmware', f]);
+        const got = ps3 ? ps3Fw : n ? vitaFont : vitaFw;
+        const ok = await waitFor(() => got() || over(), 300000) && (got() || await waitFor(got, 4000));
+        log('firmware: installed', which, n, !!ok); if (ok) done.push(path.basename(f)); else if (!n) return { ok: false, msg: `${ps3 ? 'RPCS3' : 'Vita3K'} ما كمّل التركيب. افتحه وشف وش مكتوب، وجرّب مرة ثانية.` };
+        if (!ps3) await waitFor(over, 60000);
+      }
+      return { ok: true, done, msg: ps3 ? 'تركّب نظام PS3' : done.length > 1 ? 'تركّب نظام فيتا وخطوطه' : 'تركّب نظام فيتا، بس الخطوط ما ركبت' };
+    } catch (e) { log('firmware failed', which, e.message); return { ok: false, msg: 'ما قدرت أجيبه من سوني. تأكد من النت وجرّب مرة ثانية.' }; }
+    finally { sonyBusy = false; setTimeout(() => fs.rm(tmp, { recursive: true, force: true }, () => {}), 20000); }
+  });
+  // the rest of the consoles' files: put in Emulators\BIOS once, copied to where each emulator reads them
+  const PLACES = [
+    [/^dc_(boot|flash)\.bin$/i, [['flycast', 'data'], ['retroarch', 'system', 'dc']]], [/^(bios7|bios9|firmware)\.bin$/i, [['melonds'], ['retroarch', 'system']]],
+    [/^(gba_bios\.bin|syscard\d\.pce|bios_cd_[uej]\.bin|sega_101\.bin|mpr-17933\.bin|disksys\.rom)$/i, [['retroarch', 'system']]],
+  ];
+  function placeOthers() {
+    for (const f of biosFiles()) for (const [re, to] of PLACES) if (re.test(path.basename(f))) for (const [id, ...sub] of to) {
+      const x = emuExe(id); if (!x) continue; const d = path.join(path.dirname(x), ...sub, path.basename(f));
+      try { if (!fs.existsSync(d)) { fs.mkdirSync(path.dirname(d), { recursive: true }); fs.copyFileSync(f, d); log('bios placed', path.basename(f), '->', id); } } catch (e) { log('bios place failed', e.message); }
+    }
+  }
+  setTimeout(() => { try { placeBios('ps1'); placeOthers(); } catch {} }, 15000);
+  ipcMain.handle('bios:status', () => ({ ps3: ps3Fw(), vita: vitaFw(), ps1: placeBios('ps1'), ps2: placeBios('ps2'), switchKeys: placeSwitchKeys(), switchFw: switchFirmware(), dir: BIOS, games: GAMES }));
   // Settings → "المفاتيح والبايوس": drop keys / firmware / BIOS files and they go where every emulator looks
   ipcMain.handle('bios:add', async (_e, files) => {
     const dir = (ctx.extraBios || []).find((d) => fs.existsSync(d)) || BIOS;
@@ -1301,7 +1366,7 @@ function setupRoms(ctx) {
         got.push(path.basename(f));
       } catch (err) { log('bios add failed', f, err.message); }
     }
-    const keys = placeSwitchKeys(); installSwitchFirmware();
+    const keys = placeSwitchKeys(); installSwitchFirmware(); placeOthers();
     log('bios added', got.join(', '));
     return { got, dir, ps1: placeBios('ps1'), ps2: placeBios('ps2'), switchKeys: keys };
   });
@@ -1326,7 +1391,7 @@ function setupRoms(ctx) {
   ipcMain.handle('roms:folder', (_e, which) => shell().openPath(which === 'bios' ? ((ctx.extraBios || []).find((d) => fs.existsSync(d)) || BIOS) : GAMES));
   // Get everything ready ahead of time: configs + the RetroArch cores
   ipcMain.handle('emu:prepare', async (ev) => {
-    for (const id of ['duckstation', 'dolphin', 'cemu', 'flycast']) prepare(id);
+    for (const id of ['duckstation', 'dolphin', 'cemu', 'flycast', 'rpcs3']) prepare(id);
     const done = [];
     const list = [...new Set(Object.values(CONSOLES).filter((x) => x.core).map((x) => x.core))];
     const send = (m) => { try { ev.sender.send('emu:progress', { id: 'cores', name: 'أجهزة RetroArch', ...m }); } catch {} };

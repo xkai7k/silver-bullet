@@ -169,6 +169,8 @@
     "سهران":"Up late",
     "هلا":"Hi",
     "آخر ما فتحت":"Last opened",
+    "رجّعه 100%":"Back to 100%","→ قدّمها":"→ Move earlier","← أخّرها":"← Move later",
+    "نظام PS3":"PS3 system","نظام PS Vita":"PS Vita system","نزّله من سوني":"Get it from Sony","✕ شيل الخلفية":"✕ Remove background","غيّرها…":"Change…","ما خلّصتها":"Not finished","خلصت تقريبًا":"Almost done","باقي أقل من دقيقة":"Under a minute left","آخر مكان فتحته":"Last place you opened","باقي {n} دقيقة":"{n} min left","باقي {n} دقايق":"{n} min left",
     "كمّل من وين وقفت":"Continue where you left off",
     "آخر مكان فتحته":"Last place you opened",
     "انتقلت":"Moved",

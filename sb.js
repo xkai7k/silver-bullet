@@ -290,7 +290,8 @@
     dim.style.mixBlendMode = b < 1 ? 'normal' : 'soft-light';
     const f = data.settings?.customBg;
     document.body.classList.toggle('own-bg', !!f);
-    if (!f) { own.innerHTML = ''; own.dataset.src = ''; return; }
+    document.body.classList.toggle('own-moving', !!f && !/\.(jpe?g|png|webp|gif|bmp)$/i.test(f));
+    if (!f) { const v = own.querySelector('video'); if (v) { v.pause(); v.removeAttribute('src'); v.load(); } /* lets go of the file and its memory at once */ own.innerHTML = ''; own.dataset.src = ''; return; }
     if (own.dataset.src === f) return;
     own.dataset.src = f;
     own.innerHTML = /\.html?$/i.test(f) ? `<iframe src="${esc(toImageUrl(f))}" sandbox="allow-scripts" tabindex="-1" style="position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none"></iframe>` : /\.(mp4|webm|mov|mkv)$/i.test(f) ? `<video src="${esc(toImageUrl(f))}" autoplay muted loop playsinline></video>` : `<div class="own-img" style="background-image:url('${esc(toImageUrl(f))}')"></div>`;
@@ -299,7 +300,9 @@
   // your own background keeps going: after the app comes back (a game paused it, the window was closed to the tray and
   // opened again, Windows woke up) a stopped or broken background video starts again by itself
   const ownCheck = () => {
-    if (document.body.classList.contains('sb-rest') || document.hidden) return;
+    const B = document.body.classList, v0 = own.querySelector('video');
+    if (B.contains('win-away') || B.contains('web-on')) { v0?.pause(); return; } // nobody sees it: it rests
+    if (B.contains('sb-rest') || document.hidden) return;
     const f = data.settings?.customBg; if (!f) return;
     if (own.dataset.src !== f || !own.firstElementChild) { own.dataset.src = ''; SB.applyLook(); return; }
     const v = own.querySelector('video'); if (!v) return;
@@ -308,6 +311,7 @@
   };
   ['focus', 'pageshow'].forEach((ev) => window.addEventListener(ev, () => setTimeout(ownCheck, 400)));
   document.addEventListener('visibilitychange', () => setTimeout(ownCheck, 400));
+  new MutationObserver(ownCheck).observe(document.body, { attributes: true, attributeFilter: ['class'] });
   setInterval(ownCheck, 8000); setTimeout(ownCheck, 3000);
 
   // ---------- Idle: after 15 minutes the menus fade and only the moving background stays ----------

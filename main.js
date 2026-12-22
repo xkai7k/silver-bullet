@@ -106,18 +106,35 @@ function createWindow() {
   // Ctrl + mouse wheel makes everything a little bigger or smaller (a few steps, remembered)
   const ZF = path.join(app.getPath('userData'), 'zoom.json');
   let userZoom = 1; try { userZoom = JSON.parse(fs.readFileSync(ZF, 'utf8')).z || 1; } catch {}
-  win.webContents.on('zoom-changed', (_e, dir) => {
-    userZoom = Math.max(0.8, Math.min(1.25, Math.round((userZoom + (dir === 'in' ? 0.05 : -0.05)) * 100) / 100));
-    try { fs.writeFileSync(ZF, JSON.stringify({ z: userZoom })); } catch {}
-    fit();
+  let zoomT = 0;
+  const setZoom = (z) => {
+    userZoom = Math.max(0.6, Math.min(1.6, Math.round(z * 20) / 20));
+    clearTimeout(zoomT); zoomT = setTimeout(() => { fit(); try { fs.writeFileSync(ZF, JSON.stringify({ z: userZoom })); } catch {} }, 25); // a quick spin of the wheel is one change, not ten
+    try { win.webContents.send('ui:zoom', Math.round(userZoom * 100)); } catch {}
+  };
+  win.webContents.on('zoom-changed', (_e, dir) => setZoom(userZoom + (dir === 'in' ? 0.05 : -0.05)));
+  // over a site or a video: the site itself gets bigger or smaller, like any browser
+  win.webContents.on('did-attach-webview', (_e, wc) => wc.on('zoom-changed', (_e2, dir) => { try { const z = Math.max(0.5, Math.min(3, Math.round((wc.getZoomFactor() + (dir === 'in' ? 0.1 : -0.1)) * 10) / 10)); wc.setZoomFactor(z); win.webContents.send('ui:zoom', Math.round(z * 100), true); } catch {} }));
+  win.webContents.on('before-input-event', (e, k) => {
+    if (k.type !== 'keyDown' || !k.control || k.alt) return;
+    if (k.key === '=' || k.key === '+') { e.preventDefault(); setZoom(userZoom + 0.05); } else if (k.key === '-') { e.preventDefault(); setZoom(userZoom - 0.05); } else if (k.key === '0') { e.preventDefault(); setZoom(1); }
   });
+  ipcMain.removeAllListeners('ui:zoomreset'); ipcMain.on('ui:zoomreset', () => setZoom(1));
+  ipcMain.removeAllListeners('ui:zoomby'); ipcMain.on('ui:zoomby', (_e, n) => setZoom(userZoom + (Number(n) > 0 ? 0.05 : -0.05)));
   const fit = () => {
     if (win.isDestroyed() || win.isMinimized()) return;
     const [w, h] = win.getContentSize();
     const z = Math.max(0.5, Math.min(1.8, Math.round(Math.min(w / 1600, h / 900) * userZoom * 40) / 40));
     if (Math.abs(win.webContents.getZoomFactor() - z) > 0.01) win.webContents.setZoomFactor(z);
   };
-  win.on('resize', fit); win.on('enter-full-screen', () => setTimeout(fit, 50)); win.on('leave-full-screen', () => setTimeout(fit, 50));
+  // while you drag the edge (or Windows animates maximize / restore) dozens of sizes go by: the page is scaled once, when it settles.
+  // Scaling it for every one of them laid the whole library out again each time, and the app hung.
+  let fitT = 0; const fitSoon = () => { clearTimeout(fitT); fitT = setTimeout(fit, 140); };
+  // minimised: the background video and every animation stop (the app keeps running at full speed otherwise, for a video on a second screen)
+  const away = (on) => { try { if (!win.isDestroyed()) win.webContents.send('win:away', on); } catch {} };
+  win.on('minimize', () => away(true)); win.on('hide', () => away(true));
+  for (const ev of ['restore', 'show', 'maximize', 'unmaximize']) win.on(ev, () => { away(false); fitSoon(); });
+  win.on('resize', fitSoon); win.on('enter-full-screen', fitSoon); win.on('leave-full-screen', fitSoon);
   win.webContents.on('did-finish-load', fit);
   hookDock(win);
   log('started, electron', process.versions.electron, 'src', SRC_DIR);
@@ -4032,6 +4049,7 @@ function watchSnapRequests() {
       if (/^emulog:/.test(cmd)) { emuLogTail(cmd.slice(7).trim()); cmd = ''; }
       if (/^playrom:/.test(cmd)) { const f = cmd.slice(8).trim(); roms?.launchFile?.(f).then((r) => log('playrom result:', r || 'started')); cmd = ''; }
       if (/^importdir:/.test(cmd)) { const d = cmd.slice(10).trim(); const n = roms?.importDir?.(d); log('import dir', d, n); cmd = ''; }
+      if (/^(sonyfw:(ps3|vita)|emuprepare:.*)$/.test(cmd.trim())) { mainWin.webContents.send('debug:goto', cmd.trim()); cmd = ''; }
       if (/^emuinstall:/.test(cmd)) { const ids = cmd.slice(11).trim().split(','); mainWin.webContents.send('debug:goto', 'emuinstall:' + ids.join(',')); cmd = ''; }
       if (/^reload\b/.test(cmd)) { // copy updated page files from the desktop folder and reload
         copyPageFiles();

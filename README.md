@@ -19,7 +19,6 @@ A Windows launcher for games and media, in Arabic. On first start it sets itself
 - **اشتراكاتي:** كل اشتراكاتك (ألعاب، تطبيقات، مشاهدة) وكم تدفع بالشهر، تنبيه قبل التجديد، وكم صار لك ما استخدمته، وزر يوديك لصفحة الإلغاء.
 - **الثيمات:** ١٩ ثيم، كل واحد له خطه وإطاراته وشي يميزه (الخطوط داخل البرنامج، تشتغل بدون نت).
 - **السحب والإفلات:** اسحب أي شي للبرنامج وهو يحطه في مكانه: الألعاب، المحاكيات، المفاتيح والبايوس، مجلدات المسلسلات، المودات.
-- **المودات والتعريبات:** أفلت المود وهو يعرف لعبته ويركّبه، ويحفظ الملفات الأصلية، وتشيله بضغطة. يدعم ترقيعات IPS و BPS و UPS.
 
 ## التحميل
 ملف واحد فيه كل شيء، ما يحتاج Node.js ولا تحميل ثاني (يناسب النت البطيء):
@@ -44,3 +43,10 @@ npm run test-copy  # side-by-side copy with its own data, never installs itself
 ```
 Emulators are downloaded from their official releases at first start; none are bundled here.
 Licensed MIT (see the `qr/` folder for the QR code library's own license).
+
+## 22 Dec (evening)
+- Home fits one screen: every page in view, then what to carry on with (episode, bar, time left) beside what you last opened.
+- Your own background can be removed from the theme window or Settings, with an undo.
+- Resizing scales the page once at the end; animations and the background video rest while minimised.
+- Settings → keys: PS3 / Vita system software straight from Sony's update servers. Pads set up for RPCS3 and Cemu.
+- Ctrl + mouse wheel (or Ctrl and + / - / 0) sizes the whole app, 60% to 160%. Home reads from the right in Arabic like every other page; decorative fonts are for big titles only.

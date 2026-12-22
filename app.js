@@ -303,7 +303,7 @@ const niceName = (n) => String(n || '').replace(/\s*[™®©]\s*/g, ' ').replace
 const coverHtml = (i, cls = '') => {
   if (i.noArt) return `<div class="cover ${cls}"><span class="initial nm"><b dir="auto">${esc(niceName(i.name) || '?')}</b></span></div>`; // you took the picture off: just the name
   if (!i.image && i.icon) return `<div class="cover icon-cover ${cls}"><div class="icon-glow" style="background-image:url('${esc(i.icon)}')"></div><img class="app-icon" src="${esc(i.icon)}" alt=""></div>`;
-  return `<div class="cover ${cls}">${i.image ? `<img class="cov" src="${esc(toImageUrl(i.image))}" alt="" loading="lazy">` : ''}<span class="initial nm"><b dir="auto">${esc(niceName(i.name) || '?')}</b></span></div>`;
+  return `<div class="cover ${cls}">${i.image ? `<img class="cov" src="${esc(toImageUrl(i.image))}" alt="" loading="lazy" decoding="async">` : ''}<span class="initial nm"><b dir="auto">${esc(niceName(i.name) || '?')}</b></span></div>`;
 };
 
 const THEMES = [
@@ -453,6 +453,18 @@ function greeting() {
 let homeFocus = 0;
 const pageArt = (p) => p.items.find((i) => i.hero || i.image);
 
+// one thing to carry on with: its picture, the episode, and a bar with how much is left
+function resumeCard({ attrs, name, img, ep, t, d }) {
+  const pct = t && d ? Math.min(100, Math.round((t / d) * 100)) : 0, left = t && d && d > t ? Math.round((d - t) / 60) : 0;
+  return `<div class="resume" tabindex="0" draggable="true" data-row="resume" ${attrs}>
+      <div class="thumb">${img ? `<img class="cov" src="${esc(toImageUrl(img))}" alt="" decoding="async">` : ''}<span>${esc([...String(name || '?')][0])}</span></div>
+      <div class="rs-tx"><b dir="auto">${esc(niceName(name))}</b><small dir="auto">${esc(ep)}</small>
+        ${pct ? `<i class="rs-bar" style="--p:${pct}%"></i><small class="rs-left">${pct >= 93 ? 'خلصت تقريبًا' : left >= 1 ? `باقي ${cnt(left, 'دقيقة')}` : 'باقي أقل من دقيقة'}</small>` : t ? `<small class="rs-left">وقفت عند <bdi>${fmtClock(t)}</bdi></small>` : ''}</div>
+      <span class="rs-go" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span>
+    </div>`;
+}
+const rtl = () => document.dir === 'rtl' || document.documentElement.dir === 'rtl';
+const NOT_TITLE = /^\s*(just a moment|attention required|please wait|one moment|checking your browser|لحظة)/i; // the site's guard page, not the episode's name
 function renderHome() {
   const items = allItems();
   // "آخر ما فتحت" / "كمّل من وين وقفت": you can take a card off the row (it comes back the next time you open it)
@@ -460,9 +472,9 @@ function renderHome() {
   const hidden = (row, key, at) => { const h = data.homeHide?.[row]?.[key]; return h && (at || 0) <= h; };
   const arrange = (row, list, key) => { const o = data.homeOrder?.[row] || []; const pos = (x) => { const i = o.indexOf(key(x)); return i < 0 ? -1 : i; }; return list.map((x, n) => [x, n]).sort(([a, n1], [b, n2]) => { const pa = pos(a), pb = pos(b); if (pa < 0 && pb < 0) return n1 - n2; if (pa < 0) return -1; if (pb < 0) return 1; return pa - pb; }).map(([x]) => x); };
   const resumable = arrange('resume', items.filter((i) => isWeb(i.target) && i.lastUrl && (i.lastUrl !== i.target || i.lastTime) && !hidden('resume', i.id, i.lastOpened))
-    .sort((a, b) => (b.lastOpened || 0) - (a.lastOpened || 0)).slice(0, 8), (i) => i.id);
+    .sort((a, b) => (b.lastOpened || 0) - (a.lastOpened || 0)).slice(0, 6), (i) => i.id);
   const recent = arrange('recent', items.filter((i) => !isWeb(i.target) && i.lastOpened && findItem(i.id)?.page.type !== 'mods' && !(data.missing || []).includes(i.id) && !hidden('recent', i.id, i.lastOpened)) // gone from the disk: not offered again
-    .sort((a, b) => b.lastOpened - a.lastOpened).slice(0, 3), (i) => i.id);
+    .sort((a, b) => b.lastOpened - a.lastOpened).slice(0, 6), (i) => i.id);
   const sres = arrange('resume', (window.Series?.resumeList() || []).filter((r) => !hidden('resume', 's:' + r.dir, r.p?.at)), (r) => 's:' + r.dir);
   homeFocus = Math.max(0, Math.min(data.homeFocus ?? 0, data.pages.length - 1));
 
@@ -483,7 +495,14 @@ function renderHome() {
       <div class="shelf-card add" id="addPageCard" title="صفحة جديدة"><span>+</span></div>
     </div></div>
     <div class="shelf-info" id="shelfInfo"></div>
-    ${recent.length ? `
+    <div class="home-low">
+    ${(resumable.length || sres.length) ? `<section class="hl-resume">
+      <div class="section-title">كمّل من وين وقفت</div>
+      <div class="resume-row">
+        ${sres.map((r) => resumeCard({ attrs: `data-key="${esc('s:' + r.dir)}" data-sres="${esc(r.dir)}"`, name: r.dir.split(/[\\/]/).pop(), ep: r.file.split(/[\\/]/).pop().replace(/\.[^.]+$/, ''), t: r.p.t, d: r.p.d })).join('')}
+        ${resumable.map((i) => resumeCard({ attrs: `data-key="${i.id}" data-item="${i.id}"`, name: i.name, img: i.image, ep: epOf(i.lastNote, i.lastUrl) || (NOT_TITLE.test(i.lastNote || '') ? '' : i.lastNote) || 'آخر مكان فتحته', t: i.lastTime, d: i.lastDuration })).join('')}
+      </div></section>` : ''}
+    ${recent.length ? `<section class="hl-recent">
       <div class="section-title">آخر ما فتحت</div>
       <div class="recent-row">
         ${recent.map((i) => `
@@ -491,21 +510,8 @@ function renderHome() {
             ${coverHtml(i)}
             <div class="label" dir="auto">${esc(niceName(i.name))}</div>
           </div>`).join('')}
-      </div>` : ''}
-    ${(resumable.length || sres.length) ? `
-      <div class="section-title">كمّل من وين وقفت</div>
-      <div class="resume-row">
-        ${sres.map((r) => `
-          <div class="resume" tabindex="0" draggable="true" data-row="resume" data-key="${esc('s:' + r.dir)}" data-sres="${esc(r.dir)}">
-            <div class="thumb">🎞️</div>
-            <div><b>${esc(r.dir.split(/[\\/]/).pop())}</b><small>${esc(r.file.split(/[\\/]/).pop().replace(/\.[^.]+$/, ''))} • ⏱ ${fmtClock(r.p.t)}</small></div>
-          </div>`).join('')}
-        ${resumable.map((i) => `
-          <div class="resume" tabindex="0" draggable="true" data-row="resume" data-key="${i.id}" data-item="${i.id}">
-            <div class="thumb" style="${i.image ? `background-image:url('${esc(toImageUrl(i.image))}')` : ''}">${i.image ? '' : esc(i.name[0])}</div>
-            <div><b>${esc(i.name)}</b>${epOf(i.lastNote, i.lastUrl) ? `<em class="ep">📺 ${esc(epOf(i.lastNote, i.lastUrl))}</em>` : ''}<small>${esc([i.lastNote, i.lastTime ? `⏱ ${fmtClock(i.lastTime)}` : ''].filter(Boolean).join(' • ') || 'آخر مكان فتحته')}</small></div>
-          </div>`).join('')}
-      </div>` : ''}`;
+      </div></section>` : ''}
+    </div>`;
 
   wireImages(view);
   // hover the calendar card: a small live countdown pops up right under it
@@ -568,8 +574,8 @@ function renderHome() {
     el.oncontextmenu = (e) => el._dragged || document.body.classList.contains('reordering') ? e.preventDefault() : showCtx(e, [
       { label: 'فتح', run: () => goPage(el.dataset.page) },
       { label: 'تعديل الصفحة (الاسم والصورة)', run: () => openPageEditor(el.dataset.page) },
-      { label: 'تحريك لليسار', run: () => { movePage(el.dataset.page, -1); setHomeFocus(Math.max(0, n - 1)); } },
-      { label: 'تحريك لليمين', run: () => { movePage(el.dataset.page, 1); setHomeFocus(Math.min(data.pages.length - 1, n + 1)); } },
+      { label: rtl() ? '→ قدّمها' : '← قدّمها', run: () => { movePage(el.dataset.page, -1); setHomeFocus(Math.max(0, n - 1)); } },
+      { label: rtl() ? '← أخّرها' : '→ أخّرها', run: () => { movePage(el.dataset.page, 1); setHomeFocus(Math.min(data.pages.length - 1, n + 1)); } },
       '-',
       { label: 'حذف الصفحة', danger: true, run: () => deletePage(el.dataset.page) },
     ]);
@@ -589,8 +595,8 @@ function renderHome() {
     el.oncontextmenu = (e) => { const k = rowKeys(row), i = k.indexOf(key); showCtx(e, [
       { label: '✕ شيلها من هنا', run: () => { ((data.homeHide ||= {})[row] ||= {})[key] = Date.now(); if (data.homeOrder?.[row]) data.homeOrder[row] = data.homeOrder[row].filter((x) => x !== key); save(); renderHome(); } },
       '-',
-      ...(i > 0 ? [{ label: '← قدّمها', run: () => move(-1) }] : []),
-      ...(i < k.length - 1 ? [{ label: '→ أخّرها', run: () => move(1) }] : []),
+      ...(i > 0 ? [{ label: rtl() ? '→ قدّمها' : '← قدّمها', run: () => move(-1) }] : []),
+      ...(i < k.length - 1 ? [{ label: rtl() ? '← أخّرها' : '→ أخّرها', run: () => move(1) }] : []),
       ...(data.homeOrder?.[row]?.length ? [{ label: '↺ رتّبها بالوقت مثل أول', run: () => { delete data.homeOrder[row]; save(); renderHome(); } }] : []),
     ]); };
     el.ondragstart = (e) => { e.dataTransfer.setData('text/sb-row', row + '|' + key); e.dataTransfer.effectAllowed = 'move'; el.classList.add('row-drag'); };
@@ -606,7 +612,7 @@ function renderHome() {
   // Mouse wheel over the strip moves between pages
   let wheelLock = 0;
   $('#shelf').addEventListener('wheel', (e) => {
-    if (window.controls && !controls().mouse.wheelStrip) return;
+    if (e.ctrlKey || (window.controls && !controls().mouse.wheelStrip)) return; // Ctrl + wheel is the size of everything
     e.preventDefault();
     const now = Date.now(); if (now - wheelLock < 180) return; wheelLock = now;
     const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
@@ -635,12 +641,16 @@ function setHomeFocus(n, instant = false) {
   // curve, so neighbours stay glued together for the whole slide and nothing jumps or wobbles.
   const track = $('#shelfTrack');
   if (track && cards[0]) {
-    const gap = 18, small = 150, big = 360;
-    const lead = Math.min(110, $('#shelf').clientWidth * 0.07);
-    const all = [...track.children];
+    // every page fits on the screen at once and the chosen one grows where it stands; only with too many pages does the row slide.
+    // The theme's drawing sits on the far side, so the row leaves it room (your own background has no such place: the row takes the width)
+    const W = $('#shelf').clientWidth, room = W * (document.body.classList.contains('own-bg') || /^plain/.test(data.theme) ? 1 : .74);
+    const all = [...track.children], k = cards.length, gap = 14, big = Math.min(320, room * .3), add = 76, dir = rtl() ? -1 : 1;
+    const small = Math.max(112, Math.min(156, (room - big - add - gap * k) / Math.max(1, k - 1)));
+    const full = big + (k - 1) * small + gap * k + add;
+    track.style.setProperty('--sm', small + 'px'); track.style.setProperty('--bg-w', big + 'px');
     if (instant) all.forEach((c) => { c.style.transition = 'none'; });
-    let x = lead - n * (small + gap);
-    all.forEach((c, i) => { c.style.transform = `translate3d(${x}px,0,0)`; x += (i === n ? big : small) + gap; });
+    let x = full <= W ? 4 : Math.max(W - full, Math.min(4, W * .3 - n * (small + gap)));
+    all.forEach((c, i) => { c.style.transform = `translate3d(${x * dir}px,0,0)`; x += (i === n ? big : small) + gap; });
     if (instant) { void track.offsetWidth; all.forEach((c) => { c.style.transition = ''; }); }
   }
   const p = data.pages[n];
@@ -739,7 +749,7 @@ function drawPage() {
       const stores = items.filter((i) => i.store && !i.pinTop);
       const inst = items.filter((i) => !i.owned && !i.store && !i.pinTop), instNames = new Set(inst.map((i) => gameKey(i.name)));
       const owned = items.filter((i) => i.owned && !i.pinTop && !instNames.has(gameKey(i.name)));
-      body = (pinned.length ? `<div class="group-title">📍 المثبّتة <small>${pinned.length}</small></div>
+      body = (pinned.length ? `<div class="group-title group-pinned">📍 المثبّتة <small>${pinned.length}</small></div>
         <div class="tiles portrait">${pinned.map((i) => tileHtml(i, p)).join('')}</div>` : '') + (stores.length ? `<div class="group-title">🛒 المتاجر <small>${stores.length}</small></div>
         <div class="tiles square stores-row">${stores.map((i) => tileHtml(i, p)).join('')}</div>` : '') + `<div class="group-title">🎮 مثبتة على جهازك <small>${inst.length}</small></div>
         <div class="tiles portrait">${inst.map((i) => tileHtml(i, p)).join('')}${addTile}</div>
@@ -763,7 +773,7 @@ function drawPage() {
         ${nNew ? `<button class="btn ghost sm new-clear" id="clearNew">✓ شيل علامة "جديد" عن الكل (${nNew})</button>` : ''}
       </div>` : '';
     const seg = p.type === 'games' ? `<div class="seg pg-seg"><button data-gt="games" class="${gamesTab === 'games' ? 'on' : ''}">🎮 الألعاب</button><button data-gt="tor" class="${gamesTab === 'tor' ? 'on' : ''}">🧲 التورنت <small>${(data.torLib || []).filter((t) => t.state !== 'done').length || ''}</small></button><button data-gt="space" class="${gamesTab === 'space' ? 'on' : ''}">💾 المساحة</button><button data-gt="stats" class="${gamesTab === 'stats' ? 'on' : ''}">📊 وقتي</button><button data-gt="deals" class="${gamesTab === 'deals' ? 'on' : ''}">🎁 عروض</button>${inElectron ? '<button data-acc-open title="شيل حساب خويك أو رجّعه، واختر الساعات مجموعة أو كل حساب لحاله">👤 الحسابات</button>' : ''}</div>` : '';
-    view.innerHTML = seg + chips + tools + body + (p.items.length ? '' : `<div class="empty">${emptyMsg}</div>`) + '<div class="empty small" id="noHits" hidden>ما لقيت شي بهالاسم</div>';
+    view.innerHTML = seg + tools + chips + body + (p.items.length ? '' : `<div class="empty">${emptyMsg}</div>`) + '<div class="empty small" id="noHits" hidden>ما لقيت شي بهالاسم</div>';
     view.querySelectorAll('[data-gt]').forEach((b) => b.onclick = () => { gamesTab = b.dataset.gt; renderPage(); });
     view.querySelector('[data-acc-open]')?.addEventListener('click', openAccounts);
     if (p.type === 'games' && gamesTab === 'tor') { renderTorLib(seg); return; }
@@ -1076,7 +1086,7 @@ function renderDrawer() {
   // the most used first; the rest sit in tidy groups below
   const quick = [
     ['home', '🏠', 'الرئيسية'], ['settings', '⚙️', 'الإعدادات'], ['pad', '🎮', 'اليد والأجهزة'], ['bt', '📶', 'البلوتوث'],
-    ['downloads', '⬇️', 'التحميلات'], ['ratings', '⭐', 'التقييم'], ['theme', '🎨', 'الثيمات'], ['emu', '🕹️', 'المحاكيات'], ['help', '❔', 'التعليمات'],
+    ['downloads', '⬇️', 'التحميلات'], ['backlog', '🎯', 'ما خلّصتها'], ['ratings', '⭐', 'التقييم'], ['theme', '🎨', 'الثيمات'], ['emu', '🕹️', 'المحاكيات'], ['help', '❔', 'التعليمات'],
   ];
   // only what isn't already on the screen: the top bar (rating, help), the dock (themes) and the home page cards (games, emulators…)
   const shown = (id) => { const el = document.getElementById(id); return !!el && !el.hidden && el.offsetParent !== null; };
@@ -1126,6 +1136,7 @@ function renderDrawer() {
       else if (v === 'bt') window.openBtCenter?.();
       else if (v === 'ratings') window.SB?.openRatings('tiers');
       else if (v === 'help') window.Help?.open();
+      else if (v === 'backlog') openBacklog();
       else if (v === 'features') window.Help?.features();
       else if (v === 'logs') openLogs();
       else if (v === 'downloads') { const b = $('#torBox'); if (b && b.innerHTML && b._doneAt !== 1) { b.hidden = false; b.classList.add('tb-open'); } else openLogs('dl'); }
@@ -2090,7 +2101,7 @@ function openWeb(item) {
   wv.addEventListener('page-title-updated', (e) => {
     $('#wvTitle').textContent = `${item.name} — ${e.title}`;
     if (item._away) return; // a page on another site (a server): not the episode you're on
-    item.lastNote = e.title;
+    if (!NOT_TITLE.test(e.title)) item.lastNote = e.title;
     save();
   });
 
@@ -2803,6 +2814,7 @@ function setTheme(id) {
   window.Pad?.syncLight();
 }
 function openThemePicker() {
+  drawBgNow();
   $('#themeGrid').innerHTML = THEMES.map((t) => `
     <button type="button" class="theme-card ${data.theme === t.id ? 'on' : ''}" data-theme-pick="${t.id}">
       <div class="sw" data-theme="${t.id}"><b>Aa</b><i></i><i></i><i class="acc"></i></div>
@@ -3053,6 +3065,7 @@ setTimeout(pollSpotify, 1500);
 
 // ---------- Settings ----------
 function openSettings(tab = 'general') {
+  drawBgNow();
   $('#setAutostart').checked = !!data.settings.autostart;
   document.querySelectorAll('#settings .tab').forEach((t) => t.classList.toggle('on', t.dataset.tab === tab));
   const pane = $('#settings .set-pane'); if (pane && pane.dataset.tab !== tab) { pane.dataset.tab = tab; pane.scrollTop = 0; }
@@ -3102,9 +3115,9 @@ $('#setArtStrong').onchange = () => { data.settings.artStrong = $('#setArtStrong
 $('#setName').onchange = () => { data.user = { ...(data.user || {}), name: $('#setName').value.trim() }; save(); if (!currentPageId) $('#title').textContent = greeting(); };
 $('#setBright').oninput = () => { data.settings.brightness = Number($('#setBright').value) / 100; save(); window.SB?.applyLook(); };
 $('#setAfk').onchange = () => { data.settings.afk = $('#setAfk').checked; save(); };
-$('#setBgPick').onclick = async () => { const f = await pv.pickFile('media'); if (f) { data.settings.customBg = f; save(); window.SB?.applyLook(); toast('صارت خلفيتك'); } };
+$('#setBgPick').onclick = async () => { const f = await pv.pickFile('media'); if (f) { data.settings.customBg = f; save(); window.SB?.applyLook(); drawBgNow(); toast('صارت خلفيتك'); } };
 $('#setAccounts') && ($('#setAccounts').onclick = () => openAccounts());
-$('#setBgDesk').onclick = async () => { const r = await pv.bgDesktop?.().catch(() => null); if (!r?.file) return toast(r?.error || 'ما قدرت'); data.settings.customBg = r.file; save(); window.SB?.applyLook(); toast('🖥 صارت خلفية سطح المكتب'); };
+$('#setBgDesk').onclick = async () => { const r = await pv.bgDesktop?.().catch(() => null); if (!r?.file) return toast(r?.error || 'ما قدرت'); data.settings.customBg = r.file; save(); window.SB?.applyLook(); drawBgNow(); toast('🖥 صارت خلفية سطح المكتب'); };
 $('#setBgWE').onclick = async () => {
   const r = await pv.bgWallpaperEngine?.().catch(() => null);
   if (!r || r.error) return toast(r?.error || 'ما قدرت أدوّر');
@@ -3117,9 +3130,23 @@ $('#setBgWE').onclick = async () => {
   document.body.appendChild(d); d.showModal();
   d.addEventListener('close', () => d.remove());
   d.querySelector('[data-close]').onclick = () => d.close();
-  d.querySelectorAll('.we-item').forEach((b) => b.onclick = () => { const w = r.list[+b.dataset.n]; if (!w?.ok) return; data.settings.customBg = w.file; save(); window.SB?.applyLook(); d.close(); toast('🖼 صارت خلفيتك: ' + w.title); });
+  d.querySelectorAll('.we-item').forEach((b) => b.onclick = () => { const w = r.list[+b.dataset.n]; if (!w?.ok) return; data.settings.customBg = w.file; save(); window.SB?.applyLook(); drawBgNow(); d.close(); toast('🖼 صارت خلفيتك: ' + w.title); });
 };
-$('#setBgClear').onclick = () => { delete data.settings.customBg; save(); window.SB?.applyLook(); toast('رجعت خلفية الثيم'); };
+const bgOff = () => { if (!data.settings.customBg) return toast('ما فيه خلفية من عندك، هذي رسمة الثيم نفسه'); const was = data.settings.customBg; delete data.settings.customBg; save(); window.SB?.applyLook(); drawBgNow(); toast('شلت الخلفية ورجعت رسمة الثيم', 6000, { label: 'تراجع', run: () => { data.settings.customBg = was; save(); window.SB?.applyLook(); drawBgNow(); } }); };
+function drawBgNow() { // what's behind the app now, and the button that takes it off (in the settings and in the themes window)
+  const f = data?.settings?.customBg || '';
+  const n = $('#bgNow'); if (n) n.textContent = !f ? 'رسمة الثيم' : /431960|wallpaper_engine/i.test(f) ? 'من Wallpaper Engine' : /desktop-wallpaper-/.test(f) ? 'خلفية سطح المكتب' : 'من جهازك';
+  for (const id of ['#setBgClear', '#setBgOff']) { const b = $(id); if (b) b.hidden = !f; }
+}
+$('#setBgClear').onclick = bgOff; $('#setBgOff').onclick = bgOff; $('#setBgChange').onclick = () => { $('#settings').close(); openThemePicker(); };
+// ---- Ctrl + wheel (or Ctrl and + / - / 0): the size of everything, with a small tag that says how big ----
+let zoomAcc = 0;
+window.addEventListener('wheel', (e) => { if (!e.ctrlKey || !pv.zoomBy) return; e.preventDefault(); zoomAcc += e.deltaY; if (Math.abs(zoomAcc) >= 50) { pv.zoomBy(-zoomAcc); zoomAcc = 0; } }, { passive: false, capture: true });
+pv.onZoom?.((pct, site) => {
+  let b = $('#zoomTag'); if (!b) { b = document.createElement('div'); b.id = 'zoomTag'; document.body.append(b); b.onclick = () => { pv.zoomReset(); }; }
+  b.innerHTML = `<b>${pct}%</b>${pct !== 100 && !site ? '<button type="button" class="btn ghost sm">رجّعه 100%</button>' : ''}`;
+  b.classList.add('show'); clearTimeout(b._t); b._t = setTimeout(() => b.classList.remove('show'), 1800);
+});
 // ---- your look: avatar top-right ----
 function drawAvatar() { const b = $('#avatarBtn'); const a = data.settings?.avatar; b.hidden = !a; if (a) { const im = b.querySelector('img'); im.onerror = () => { b.hidden = true; }; im.src = toImageUrl(a); } } // the picture was deleted or moved: no broken icon
 $('#setAvatarPick').onclick = async () => { const f = await pv.pickFile('image'); if (f) { data.settings.avatar = f; save(); drawAvatar(); toast('حطيت صورتك'); } };
@@ -3129,8 +3156,17 @@ $('#avatarBtn').onclick = () => openSettings('look');
 async function keysStatus() {
   const r = await pv.biosStatus?.().catch(() => null);
   const row = (ok, t) => `<span class="${ok ? 'ok' : 'no'}">${ok ? '✓' : '✗'} ${t}</span>`;
+  const fw = (id, v, none) => { $(id + 'S').textContent = v == null ? `(${none} مو مثبت)` : v ? `✓ مركّب${v === true ? '' : ' ' + v}` : ''; $(id).hidden = v == null || !!v; };
+  if (r) { fw('#fwPs3', r.ps3, 'RPCS3'); fw('#fwVita', r.vita, 'Vita3K'); }
   $('#keysStatus').innerHTML = r ? [row(r.switchKeys, 'مفاتيح السويتش'), row(r.switchFw, 'فيرموير السويتش'), row(r.ps2, 'بايوس PS2'), row(r.ps1, 'بايوس PS1')].join('') : '<span class="no">يشتغل داخل البرنامج</span>';
 }
+async function sonyFw(which) {
+  const b = $(which === 'ps3' ? '#fwPs3' : '#fwVita'), was = b.textContent; b.disabled = true; b.textContent = 'أبدأ…';
+  const r = await pv.sonyFw(which).catch(() => ({ ok: false, msg: 'ما ضبطت، جرّب مرة ثانية' }));
+  b.disabled = false; b.textContent = was; toast(r.msg, 5000); keysStatus(); pv.log('sony firmware ' + which + ' ' + JSON.stringify(r)); return r;
+}
+$('#fwPs3').onclick = () => sonyFw('ps3'); $('#fwVita').onclick = () => sonyFw('vita');
+pv.onSonyFw?.((m) => { const b = $(m.which === 'ps3' ? '#fwPs3' : '#fwVita'), n = m.of > 1 ? ` (${m.n} من ${m.of})` : ''; b.textContent = m.step === 'down' ? `أنزّل ${m.pct}%${n}` : `أركّب${n}…`; });
 async function addKeys(files) {
   if (!files.length) return;
   $('#keysStatus').innerHTML = '<span>أرتّبها<span class="dots"></span></span>';
@@ -3326,11 +3362,20 @@ $('#backBtn').onclick = () => { if (!$('#detail')?.hidden) return window.closeDe
 
 // Keyboard and controller navigation live in nav.js
 
+// the window: minimised → everything decorative stops; while its size changes → no blur and no animation, so it follows at once
+pv.onAway?.((on) => document.body.classList.toggle('win-away', on));
+{ let t = 0; window.addEventListener('resize', () => { document.body.classList.add('resizing'); clearTimeout(t); t = setTimeout(() => { document.body.classList.remove('resizing'); if (!currentPageId && $('#shelfTrack')) setHomeFocus(homeFocus, true); }, 220); }); }
 let toastTimer;
+const toastEl = $('#toast');
+// a window that closes gives the message back to the page, so it stays until its time is up
+document.addEventListener('close', (e) => { if (e.target !== document && e.target.contains?.(toastEl)) { const up = toastEl.classList.contains('show'); document.body.append(toastEl); if (up) try { toastEl.showPopover(); } catch {} } }, true);
 function toast(msg, ms = 2600, act) { // act: { label, run } puts a button in it ("تراجع")
-  const t = $('#toast');
+  const t = toastEl;
   t.textContent = msg; t.classList.toggle('has-act', !!act);
   if (act) { const b = document.createElement('button'); b.className = 'btn primary sm'; b.textContent = act.label; b.onclick = () => { t.classList.remove('show', 'has-act'); act.run(); }; t.append(b); }
+  // on top of everything, an open window included (it used to show behind it: you pressed something and saw nothing)
+  const host = [...document.querySelectorAll('dialog[open]')].pop() || document.body; if (t.parentElement !== host) host.append(t); // inside the open window, or its button couldn't be pressed
+  try { t.popover = 'manual'; if (t.matches(':popover-open')) t.hidePopover(); t.showPopover(); } catch {}
   t.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.remove('show', 'has-act'), ms);
@@ -3472,6 +3517,8 @@ window.addEventListener('unhandledrejection', (e) => { if (/ERR_ABORTED|\(-3\)/.
       else if (k === 'pad') window.openPadCenter?.();
       else if (k === 'click') setTimeout(() => document.querySelector(part.slice(6))?.click(), 1200);
       else if (k === 'key') document.dispatchEvent(new KeyboardEvent('keydown', { key: v, bubbles: true }));
+      else if (k === 'sonyfw') sonyFw(v);
+      else if (k === 'emuprepare') pv.emuPrepare().then((r) => pv.log('emuprepare ' + JSON.stringify(r)));
       else if (k === 'emuinstall') pv.emuInstall(v.split(',')).then((r) => pv.log('emuinstall ' + JSON.stringify(r)));
       else if (k === 'dumpimgs') document.querySelectorAll('.tile[data-item]').forEach((t) => {
         const it = findItem(t.dataset.item)?.item; const img = t.querySelector('img');
@@ -4316,7 +4363,7 @@ async function installMods(g, files, auto = false) {
 // (picture caches and loose JavaScript memory). Nothing you see changes.
 {
   let idleT = null;
-  const goIdle = () => { clearTimeout(idleT); idleT = setTimeout(() => { if (document.hasFocus()) return; pv.freeMemory?.(); pv.log('memory: background, caches handed back'); }, 90 * 1000); };
+  const goIdle = () => { clearTimeout(idleT); idleT = setTimeout(() => { if (document.hasFocus()) return; if (!document.hidden && !document.body.classList.contains('win-away') && !document.body.classList.contains('sb-rest')) return goIdle(); /* still on screen: handing its pictures back made it stutter when you came back to it */ pv.freeMemory?.(); pv.log('memory: background, caches handed back'); }, 90 * 1000); };
   window.addEventListener('blur', goIdle);
   document.addEventListener('visibilitychange', () => { if (document.hidden) goIdle(); });
   window.addEventListener('focus', () => clearTimeout(idleT));
