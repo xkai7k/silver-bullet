@@ -116,7 +116,7 @@ function pageCount(p, long) {
 }
 const isWeb = (t) => /^https?:\/\//i.test(t || '');
 const isDrivePath = (t) => /^[a-zA-Z]:[\\/]/.test(t || '') || (t || '').startsWith('\\\\');
-const toImageUrl = (p) => !p ? '' : isDrivePath(p) ? 'file:///' + encodeURI(p.replace(/\\/g, '/')) : p;
+const toImageUrl = (p) => !p ? '' : isDrivePath(p) ? 'file:///' + encodeURI(p.replace(/\\/g, '/')).replace(/#/g, '%23').replace(/\?/g, '%3F') : p; // a "#" in a file's name cut the address short: no picture
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtClock = (sec) => { sec = Math.floor(sec || 0); const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60; return (h ? `${h}:${String(m).padStart(2, '0')}` : `${m}`) + `:${String(s).padStart(2, '0')}`; };
 
@@ -165,48 +165,73 @@ function nextSteamArt(url) {
   if (m) return `https://cdn.cloudflare.steamstatic.com/steam/apps/${m[1]}/page_bg_generated_v6b.jpg`;
   return null;
 }
+// A picture that didn't come is asked for again (twice, a moment apart; or when the internet is back) before anything else is
+// tried: one slow answer used to take it off the page, and the game was marked "no picture" for good.
+const triedArt = (v) => typeof v === 'number' && Date.now() - v < 7 * 864e5; // looked elsewhere this week
+function picAgain(img) {
+  const src = img.getAttribute('src') || ''; if (!/^(https?|file):/i.test(src)) return false;
+  const again = () => { if (!img.isConnected || img.getAttribute('src') !== src) return; img.removeAttribute('src'); img.src = src; };
+  if (/^http/i.test(src) && !navigator.onLine) { window.addEventListener('online', () => setTimeout(again, 1500), { once: true }); return true; }
+  if ((img._again || 0) >= (/^file/i.test(src) ? 1 : 2)) return false;
+  img._again = (img._again || 0) + 1; setTimeout(again, img._again * 1500); return true;
+}
+// every other picture in the app (lists, windows, icons) gets the same second chance
+document.addEventListener('error', (e) => { const t = e.target; if (t instanceof HTMLImageElement && !t.classList.contains('cov') && !t.closest('.collage')) if (picAgain(t)) e.stopImmediatePropagation(); }, true);
+// a picture whose shape doesn't match its spot (a wide banner in a tall tile, tall box art in a wide or square one, a small logo) is
+// shown whole over a blurred copy of itself, instead of a zoomed-in crop. All that just arrived are measured together, then changed
+// together: one by one, each made the page measure itself again (239 covers = the page stuck for a moment).
+const picQ = new Set(); let picT = 0;
+function fitSoonPic(img) {
+  picQ.add(img); if (picT) return;
+  picT = requestAnimationFrame(() => {
+    picT = 0;
+    const all = [...picQ].filter((i) => i.isConnected).map((i) => { const c = i.closest('.cover'); return { i, c, w: c?.clientWidth || 0, h: c?.clientHeight || 0 }; }); picQ.clear();
+    for (const { i, c, w, h } of all) {
+      if (!c) continue;
+      const ir = i.naturalWidth / Math.max(1, i.naturalHeight), tr = (w || 1) / Math.max(1, h || 1);
+      const wide = !!w && (ir > tr * 1.3 || ir < tr / 1.3 || i.naturalWidth < 160);
+      if (wide) c.style.setProperty('--wbg', `url("${i.src.replace(/"/g, '%22')}")`);
+      c.classList.toggle('wide', wide);
+      c.classList.toggle('logo', /logo/i.test(i.src)); // just a logo (no box art anywhere): put it on a light card so it reads
+    }
+  });
+}
 function wireImages(root) {
   root.querySelectorAll('img.app-icon').forEach((img) => { img.onerror = () => { const c = img.parentElement; img.remove(); if (c && !c.querySelector('.initial')) c.insertAdjacentHTML('beforeend', `<span class="initial">${esc((c.closest('[data-item]') && findItem(c.closest('[data-item]').dataset.item)?.item.name || '?')[0])}</span>`); }; });
   root.querySelectorAll('img.cov, .collage img').forEach((img) => {
-    // Some art addresses never answer instead of failing; treat a slow image as missing.
-    const watch = () => { clearTimeout(img._t); img._t = setTimeout(() => { if (img.isConnected && !img.naturalWidth && img.complete) img.onerror(); }, 25000); };
-    img.onload = () => {
-      clearTimeout(img._t);
-      // a picture whose shape doesn't match its spot (a wide banner in a tall tile, tall box art in a wide or square one,
-      // a small logo): shown whole over a blurred copy of itself, instead of a zoomed-in crop. Works at any size: PC, phone, iPad.
-      const c = img.closest('.cover');
-      const ir = img.naturalWidth / Math.max(1, img.naturalHeight), tr = (c?.clientWidth || 1) / Math.max(1, c?.clientHeight || 1);
-      if (c && c.clientWidth && (ir > tr * 1.3 || ir < tr / 1.3 || img.naturalWidth < 160)) { c.classList.add('wide'); c.style.setProperty('--wbg', `url("${img.src.replace(/"/g, '%22')}")`); }
-      else c?.classList.remove('wide');
-      c?.classList.toggle('logo', /logo/i.test(img.src)); // just a logo (no box art anywhere): put it on a light card so it reads
-    };
+    // Some art addresses never answer instead of failing: one you're looking at that is still empty after a while counts as failed.
+    const inSight = () => { const r = img.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight && r.width > 0; };
+    const watch = () => { clearTimeout(img._t); img._t = setTimeout(() => { if (img.isConnected && !img.naturalWidth && (img.complete || inSight())) img.onerror(); }, 20000); };
+    img.onload = () => { clearTimeout(img._t); fitSoonPic(img); };
     if (img.complete && img.naturalWidth) img.onload();
     watch();
     img.onerror = () => {
       clearTimeout(img._t);
+      if (picAgain(img)) { watch(); return; }
       if (img._failed?.has(img.src)) return;
       (img._failed ||= new Set()).add(img.src);
       const n = nextSteamArt(img.src);
-      if (n) { img.src = n; watch(); return; }
+      if (n) { img._again = 0; img.src = n; watch(); return; }
       const id = img.closest('[data-item]')?.dataset.item; // read before the picture leaves the page
       img.remove();
       const it = id && findItem(id)?.item;
+      if (it && isWeb(it.target) && it.image && toImageUrl(it.image) !== '' && navigator.onLine && it.imgBad !== it.image && img._failed.has(toImageUrl(it.image))) { it.imgBad = it.image; save(); if (it.epImg) { renderSoon(); return; } }
       // a Steam game, or a picture from Steam's store (newer games keep theirs at another address the store API knows)
       const m = it && (/^steam:\/\/(?:rungameid|install)\/(\d+)/.exec(it.target || '') || /steamstatic\.com\/steam\/apps\/(\d+)\//.exec(it.image || ''));
-      if (it && !it.artTried && !it.artTried2 && !it.rom) pv.log(`art: ${it.name} has no Steam picture, looking elsewhere (${it.target})`);
+      if (it && !triedArt(it.artTried) && !triedArt(it.artTried2) && !it.rom) pv.log(`art: ${it.name} has no Steam picture, looking elsewhere (${it.target})`);
       if (!it) return;
       if (it.rom) { // a console game whose box art isn't in the archive under that name: look it up by name and console
-        if (it.artTried2) return; it.artTried2 = Date.now(); save();
+        if (triedArt(it.artTried2)) return; it.artTried2 = Date.now(); save();
         pv.findCover(`${it.name} ${it.platformLabel || ''}`.trim()).then((a) => { pv.log(`art (console): ${it.name} -> ${a?.image || 'none'}`); if (a?.image) { it.image = a.image; save(); renderSoon(); } });
         return;
       }
       const use = (a) => { if (!a?.image || a.image === it.image) return false; it.image = a.image; if (a.hero) it.hero = a.hero; save(); renderSoon(); return true; };
-      if (m && !it.artTried) {
-        it.artTried = true; save();
-        pv.steamApp(m[1]).then(async (a) => { if (!use(a) && !use(await pv.findCover(it.name))) { it.artTried2 = true; use(await pv.findCover(it.name, true)); } });
-      } else if (!it.artTried2) {
+      if (m && !triedArt(it.artTried)) {
+        it.artTried = Date.now(); save();
+        pv.steamApp(m[1]).then(async (a) => { if (!use(a) && !use(await pv.findCover(it.name))) { it.artTried2 = Date.now(); use(await pv.findCover(it.name, true)); } });
+      } else if (!triedArt(it.artTried2)) {
         // even the store pictures failed: look past Steam (Wikipedia, then a web picture search)
-        it.artTried2 = true; save();
+        it.artTried2 = Date.now(); save();
         pv.findCover(it.name, /steamstatic|steampowered/.test(it.image || '')).then((a) => { pv.log(`art: ${it.name} -> ${a?.image || 'none'}`); use(a); });
       }
     };
@@ -303,30 +328,30 @@ const niceName = (n) => String(n || '').replace(/\s*[™®©]\s*/g, ' ').replace
 const coverHtml = (i, cls = '') => {
   if (i.noArt) return `<div class="cover ${cls}"><span class="initial nm"><b dir="auto">${esc(niceName(i.name) || '?')}</b></span></div>`; // you took the picture off: just the name
   if (!i.image && i.icon) return `<div class="cover icon-cover ${cls}"><div class="icon-glow" style="background-image:url('${esc(i.icon)}')"></div><img class="app-icon" src="${esc(i.icon)}" alt=""></div>`;
-  return `<div class="cover ${cls}">${i.image ? `<img class="cov" src="${esc(toImageUrl(i.image))}" alt="" loading="lazy" decoding="async">` : ''}<span class="initial nm"><b dir="auto">${esc(niceName(i.name) || '?')}</b></span></div>`;
+  return `<div class="cover ${cls}">${itemPic(i) ? `<img class="cov" src="${esc(toImageUrl(itemPic(i)))}" alt="" loading="lazy" decoding="async">` : ''}<span class="initial nm"><b dir="auto">${esc(niceName(i.name) || '?')}</b></span></div>`;
 };
 
-const THEMES = [
-  { id: 'glass', name: 'زجاجي' },
-  { id: 'aero', name: 'Frutiger Aero' },
-  { id: 'wood', name: 'كلاسيك خشبي' },
-  { id: 'jazz', name: 'جاز' },
-  { id: 'neon', name: 'نيون' },
-  { id: 'calm', name: 'هادئ' },
-  { id: 'classic', name: 'ويندوز قديم' },
-  { id: 'cyber', name: 'سايبربانك' },
-  { id: 'miami', name: 'غروب ميامي (ستايل GTA 6)' },
-  { id: 'farm', name: 'مزرعة (ستايل ستاردو)' },
-  { id: 'blocks', name: 'مكعبات (ستايل ماينكرافت)' },
-  { id: 'arcade', name: 'أركيد قديم' },
-  { id: 'souls', name: 'ظلام ونار (ستايل سولز)' },
-  { id: 'pirate', name: 'بحر القراصنة (ستايل ون بيس)' },
-  { id: 'najdi', name: 'نجدي' },
-  { id: 'vintage', name: 'كلاسيك غامق (فينتج)' },
-  { id: 'night', name: 'المناوبة الليلية (رعب خفيف)' },
-  { id: 'wizard', name: 'مدرسة السحر' },
-  { id: 'plain', name: 'بدون ثيم (فاتح وبسيط)' },
-  { id: 'plaindark', name: 'بدون ثيم (غامق وبسيط)' },
+const THEMES = [ // the ids are saved in people's data: keep the ids
+  { id: 'glass', name: 'زجاجي', about: 'زجاج شفاف وأضواء هادية' },
+  { id: 'aero', name: 'Frutiger Aero', about: 'سماء صافية وأزرار لمّاعة' },
+  { id: 'wood', name: 'كلاسيك خشبي', about: 'خشب ونحاس وشمس العصر' },
+  { id: 'jazz', name: 'جاز', about: 'ستارة مخمل ومايك قديم' },
+  { id: 'neon', name: 'نيون', about: 'شمس نيون وشبكة بنفسجية' },
+  { id: 'calm', name: 'هادئ', about: 'بحيرة وجبال بألوان ناعمة' },
+  { id: 'classic', name: 'ويندوز قديم', about: 'نوافذ رمادية وغيوم بكسل' },
+  { id: 'cyber', name: 'سايبربانك', about: 'أبراج تحت المطر وخط أصفر' },
+  { id: 'miami', name: 'غروب ميامي (ستايل GTA 6)', about: 'نخل وبحر وقت المغرب' },
+  { id: 'farm', name: 'مزرعة (ستايل ستاردو)', about: 'مزرعة بكسل ونهار مشمس' },
+  { id: 'blocks', name: 'مكعبات (ستايل ماينكرافت)', about: 'جزيرة مبنية مكعب مكعب' },
+  { id: 'arcade', name: 'أركيد قديم', about: 'صف أجهزة وشاشات مضيئة' },
+  { id: 'souls', name: 'ظلام ونار (ستايل سولز)', about: 'قلعة مهجورة ونار وحيدة' },
+  { id: 'pirate', name: 'بحر القراصنة (ستايل ون بيس)', about: 'سفينة شراعية وبحر مفتوح' },
+  { id: 'najdi', name: 'نجدي', about: 'بيوت طين ونخل وهلال' },
+  { id: 'vintage', name: 'كلاسيك غامق (فينتج)', about: 'فينيل على طاولة خشب' },
+  { id: 'night', name: 'المناوبة الليلية (رعب خفيف)', about: 'ممر فاضي ولمبة وحدة' },
+  { id: 'wizard', name: 'مدرسة السحر', about: 'قلعة مضيئة تحت القمر' },
+  { id: 'plain', name: 'بدون ثيم (فاتح وبسيط)', about: 'فاتح وبدون رسمات' },
+  { id: 'plaindark', name: 'بدون ثيم (غامق وبسيط)', about: 'غامق وبدون رسمات' },
 ];
 
 let data;
@@ -451,7 +476,8 @@ function greeting() {
 }
 
 let homeFocus = 0;
-const pageArt = (p) => p.items.find((i) => i.hero || i.image);
+const itemPic = (i) => (i.image && i.imgBad !== i.image ? i.image : i.epImg || ''); // its own picture, unless that address is dead
+const pageArt = (p) => p.items.find((i) => !i.noArt && (i.hero || (i.image && i.imgBad !== i.image)));
 
 // one thing to carry on with: its picture, the episode, and a bar with how much is left
 function resumeCard({ attrs, name, img, ep, t, d }) {
@@ -499,8 +525,8 @@ function renderHome() {
     ${(resumable.length || sres.length) ? `<section class="hl-resume">
       <div class="section-title">كمّل من وين وقفت</div>
       <div class="resume-row">
-        ${sres.slice(0, 2).map((r) => resumeCard({ attrs: `data-key="${esc('s:' + r.dir)}" data-sres="${esc(r.dir)}"`, name: r.dir.split(/[\\/]/).pop(), ep: r.file.split(/[\\/]/).pop().replace(/\.[^.]+$/, ''), t: r.p.t, d: r.p.d })).join('')}
-        ${resumable.slice(0, 4 - Math.min(2, sres.length)).map((i) => resumeCard({ attrs: `data-key="${i.id}" data-item="${i.id}"`, name: i.name, img: i.image, ep: epOf(i.lastNote, i.lastUrl) || (NOT_TITLE.test(i.lastNote || '') ? '' : i.lastNote) || 'آخر مكان فتحته', t: i.lastTime, d: i.lastDuration })).join('')}
+        ${sres.slice(0, 2).map((r) => resumeCard({ attrs: `data-key="${esc('s:' + r.dir)}" data-sres="${esc(r.dir)}"`, name: r.dir.split(/[\\/]/).pop(), img: window.Series?.posterOf?.(r.dir), ep: r.file.split(/[\\/]/).pop().replace(/\.[^.]+$/, ''), t: r.p.t, d: r.p.d })).join('')}
+        ${resumable.slice(0, 4 - Math.min(2, sres.length)).map((i) => resumeCard({ attrs: `data-key="${i.id}" data-item="${i.id}"`, name: i.name, img: itemPic(i), ep: epOf(i.lastNote, i.lastUrl) || (NOT_TITLE.test(i.lastNote || '') ? '' : i.lastNote) || 'آخر مكان فتحته', t: i.lastTime, d: i.lastDuration })).join('')}
       </div></section>` : ''}
     ${recent.length ? `<section class="hl-recent">
       <div class="section-title">آخر ما فتحت</div>
@@ -1947,6 +1973,8 @@ function openWeb(item) {
     } catch {}
   }
   wv.addEventListener('dom-ready', () => { try { wcId = wv.getWebContentsId(); } catch {} });
+  // no picture on this one, or its address died: the show's poster from its page stands in ("carry on" cards, the phone)
+  wv.addEventListener('did-finish-load', () => { if (item._away) return; wv.executeJavaScript(`(() => { const m = document.querySelector('meta[property="og:image"],meta[name="twitter:image"]'); return m && m.content ? new URL(m.content, location.href).href : ''; })()`).then((u) => { if (/^https?:/.test(u || '') && !/logo|default|favicon/i.test(u) && !item._away && u !== item.epImg) { item.epImg = u; save(); } }).catch(() => {}); });
   // the site's own full-screen button: the video takes the whole screen, no bar or line above it
   let wasFull = false;
   wv.addEventListener('enter-html-full-screen', async () => { document.body.classList.add('wv-full'); resetZoom(); wasFull = !!(await pv.isFullscreen?.().catch(() => false)); /* (measuring the window got this wrong on a scaled screen: leaving the video also threw the app out of full screen) */ if (!wasFull) pv.fullscreen?.(true).catch(() => {}); });
@@ -2086,9 +2114,10 @@ function openWeb(item) {
   });
 
   clearInterval(videoPoll);
+  setTimeout(pushRemote, 3000); // the phone hears about it now, not at the next round
   videoPoll = setInterval(async () => {
     if (!wcId || openItem !== item) return;
-    if (document.hidden || window.SB_PAUSED?.()) return; // in a game / window hidden: skip the poll so the game isn't slowed
+    if (window.SB_PAUSED?.() === 'game') return; // a game with no video open. (Full screen counts as "watch": the minute is kept there too; it used to stop, so the home and the phone showed an old place)
     waited += 2;
     const st = await pv.videoState(wcId).catch(() => null);
     window.__wvVideo = { st, at: Date.now(), wcId }; // "watch with me" reads this instead of asking the page a second time
@@ -2225,7 +2254,7 @@ async function closeWeb() {
   $('#webWrap').hidden = true;
   $('#wvHost').innerHTML = '';
   openItem = null;
-  render();
+  render(); pushRemote();
 }
 function closeWebIfOpen() { if (!$('#webWrap').hidden) { clearWatchSleep(); lastVideoState(); clearInterval(videoPoll); $('#webWrap').hidden = true; $('#wvHost').innerHTML = ''; openItem = null; if (renderWaits) setTimeout(() => { if (renderWaits) render(); }, 0); } }
 $('#wvClose').onclick = closeWeb;
@@ -2797,8 +2826,8 @@ function openThemePicker() {
   drawBgNow();
   $('#themeGrid').innerHTML = THEMES.map((t) => `
     <button type="button" class="theme-card ${data.theme === t.id ? 'on' : ''}" data-theme-pick="${t.id}">
-      <div class="sw" data-theme="${t.id}"><b>Aa</b><i></i><i></i><i class="acc"></i></div>
-      <div class="tn">${t.name}</div>
+      <div class="sw th-${t.id}" data-theme="${t.id}"><i></i><i></i><i></i><i class="acc"></i></div>
+      <div class="tn">${t.name}</div><div class="td">${t.about}</div>
     </button>`).join('');
   $('#themeGrid').querySelectorAll('[data-theme-pick]').forEach((el) => {
     el.onclick = () => {
@@ -3164,7 +3193,7 @@ async function addKeys(files) {
 }
 // ---- plugins: optional extras, switch off what you don't need (lighter app) ----
 const PLUGINS = [
-  ['scenes', '🌄', 'المناظر المتحركة', 'السماء والنجوم والمباني خلف الصفحات'],
+  ['scenes', '🌄', 'مناظر الثيمات', 'الرسمة اللي خلف الصفحات'],
   ['party', '👥', 'تابع معي', 'زر المتابعة مع غيرك في صفحة المشاهدة'],
   ['battery', '🔋', 'شحن اليد والسماعة', 'يعرض نسبة الشحن فوق، وينبهك إذا قرب يخلص'],
 ];
@@ -3853,6 +3882,7 @@ function siteNow(u) {
     return x.href;
   } catch { return u; }
 }
+window.showPoster = (dir) => remoteShows.find((x) => x.dir === dir)?.poster || '';
 async function pushRemote() {
   const pic = (i) => (i.noArt ? '' : (i.image || i.hero || ''));
   // the phone shows games only: no launchers, installers, emulators, tools or web links, and nothing whose file is gone
@@ -3866,17 +3896,21 @@ async function pushRemote() {
     ...allItems().filter((i) => isGameItem(i) && i.owned && !notGame(i)).slice(0, 300).map((i) => ({ id: i.id, name: i.name, img: pic(i), owned: true, sid: /^steam:\/\/(?:install|rungameid)\/(\d+)/.exec(i.target || '')?.[1] || '' })),
   ];
   const w = page('watch');
-  const watch = (w?.items || []).map((i) => ({ id: i.id, name: i.name, img: pic(i), url: isWeb(i.lastUrl || i.target) ? siteNow(i.lastUrl || i.target) : '', home: isWeb(i.target) ? siteNow(i.target) : '', note: i.lastNote || '', ep: epOf(i.lastNote, i.lastUrl), time: i.lastTime || 0, fav: !!i.fav }));
-  if (window.Series && Date.now() - remoteShowsAt > 10 * 60000 && !window.SB_PAUSED?.()) {
-    remoteShowsAt = Date.now();
+  // what you carry on with can sit on any page (sites, a page you made), not only "watch": those go too, marked x
+  const hid0 = data.homeHide?.resume || {}, going = (i) => isWeb(i.target) && i.lastUrl && (i.lastUrl !== i.target || i.lastTime) && !(hid0[i.id] && (i.lastOpened || 0) <= hid0[i.id]);
+  const onWatch = new Set((w?.items || []).map((i) => i.id));
+  const watch = [...(w?.items || []), ...allItems().filter((i) => !onWatch.has(i.id) && going(i)).sort((x, y) => (y.lastOpened || 0) - (x.lastOpened || 0)).slice(0, 8)].map((i) => ({ id: i.id, x: !onWatch.has(i.id), at: going(i) ? i.lastOpened || 0 : 0, dur: i.lastDuration || 0, now: openItem === i && !$('#webWrap').hidden, name: i.name, img: i.noArt ? '' : itemPic(i) || i.hero || '', url: isWeb(i.lastUrl || i.target) ? siteNow(i.lastUrl || i.target) : '', home: isWeb(i.target) ? siteNow(i.target) : '', note: i.lastNote || '', ep: epOf(i.lastNote, i.lastUrl), time: i.lastTime || 0, fav: !!i.fav }));
+  if (window.Series && Date.now() - remoteShowsAt > 10 * 60000 && !window.SB_PAUSED?.()) { // looking through the folders can take a while (a sleeping disk): the phone gets the rest now, the shows after
+    remoteShowsAt = Date.now(); (async () => {
     let mine = []; try { mine = w?.folders?.length ? await Series.scanAll() : []; } catch {}
     // plus what you downloaded (Downloads, Videos, the torrent folder), even without adding a folder
     let local = []; try { local = (await pv.videosLocal?.([...(w?.folders || []), ...mine.map((x) => x.dir)])) || []; } catch {}
     const seen = new Set(mine.map((x) => x.dir.toLowerCase()));
     const hid = new Set((data.hiddenShows || []).map((d) => d.toLowerCase()));
     remoteShows = [...mine, ...local.filter((x) => !seen.has(x.dir.toLowerCase()))].filter((x) => !hid.has(x.dir.toLowerCase()));
+    pushRemote(); })().catch(() => {});
   }
-  const shows = remoteShows.map((sh) => ({ dir: sh.dir, name: sh.name, poster: sh.poster || '', eps: sh.episodes.slice(0, 300).map((e) => { const p = Series.progOf(e.file); return { file: e.file, name: e.name.replace(/\.[^.]+$/, ''), t: p?.t || 0, d: p?.d || 0 }; }) }));
+  const shows = remoteShows.map((sh) => ({ dir: sh.dir, name: sh.name, poster: sh.poster || '', eps: sh.episodes.slice(0, 300).map((e) => { const p = Series.progOf(e.file); return { file: e.file, name: e.name.replace(/\.[^.]+$/, ''), t: p?.t || 0, d: p?.d || 0, at: p?.at || 0 }; }) }));
   // only real downloads: running now (the downloader saw it in the last 2 minutes), or finished/failed in the last day, and not cleared
   const torrents = (data.torLib || []).filter((t) => !t.cleared && (t.state === 'downloading' ? Date.now() - (t.seenAt || 0) < 120000 : (t.state === 'done' || t.state === 'dead') && Date.now() - (t.doneAt || t.seenAt || 0) < 864e5)).slice(0, 20).map((t) => ({ id: t.id, title: t.title, state: t.state, pct: t.pct, paused: !!t.paused, ...(torLive.get(t.id) || {}) }));
   const shots = window.Shots?.recent?.(300) || [];
@@ -3885,7 +3919,7 @@ async function pushRemote() {
   const spl = (data.spLists || []).map((x) => ({ name: x.name, icon: x.icon || '🎵', uri: String(x.uri || ''), url: String(x.uri || '').replace(/^spotify:collection:tracks$/, 'https://open.spotify.com/collection/tracks').replace(/^spotify:(playlist|album|artist|track|show|episode):(\w+).*$/, 'https://open.spotify.com/$1/$2') })).filter((x) => /^https:/.test(x.url));
   pv.remoteState({ games, lib, watch, shows, shots, torrents, bat, spl, spWeb: !!data.settings.spWeb, ytl: data.ytLists || [], ytStats: ytLite(), name: data.user?.name || '', lang: data.settings.lang || 'ar' });
 }
-setInterval(() => { if (!window.SB_PAUSED?.()) pushRemote(); }, 15000); setTimeout(pushRemote, 4000); setTimeout(() => { if (data?.settings?.ytKey) pv.remoteYtKey?.(data.settings.ytKey); }, 2500);
+setInterval(() => pushRemote(), 15000); setTimeout(pushRemote, 4000); setTimeout(() => { if (data?.settings?.ytKey) pv.remoteYtKey?.(data.settings.ytKey); }, 2500);
 // keep each stored track tiny
 function ytTrim(x) { return { v: String(x.v || ''), t: String(x.t || '').slice(0, 120), a: String(x.a || '').slice(0, 80), th: String(x.th || '') }; }
 // listening stats, for a year-end recap — counts only what plays inside Silver Bullet

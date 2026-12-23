@@ -2975,6 +2975,7 @@ const HASH_JS = `(() => {
   if (!vids.length) return null;
   const v = vids.sort((a, b) => b.duration - a.duration)[0];
   const out = { t: v.currentTime, d: v.duration, playing: !v.paused && !v.ended && v.readyState >= 2 };
+  if (Date.now() - (window.__sbMv || 0) < 1500) { out.busy = true; return out; } // the mouse is on the player (its bar is drawing): leave it alone
   if (!out.playing || window.__sbHashBad) return out;
   try {
     const c = window.__sbHashC || (window.__sbHashC = document.createElement('canvas')); c.width = 9; c.height = 8;
@@ -2988,7 +2989,7 @@ const HASH_JS = `(() => {
 })()`;
 ipcMain.handle('video:hash', async (_e, wcId) => {
   const r = await eachFrame(wcId, (f) => f.executeJavaScript(HASH_JS));
-  if (!r || !r.playing || r.g) return r;
+  if (!r || !r.playing || r.g || r.busy) return r;
   try { // the whole tab, made tiny
     const wc = webContents.fromId(wcId); if (!wc || wc.isDestroyed()) return r;
     // only the middle of the tab (where the video is), and shrunk the quick way: a full 1440p capture every second,
@@ -3888,9 +3889,14 @@ app.on('web-contents-created', (_e, contents) => {
       } catch (e) { S.err = String(e && e.message || e).slice(0, 80); }
     };
     // its own clock (the page can replace setInterval); new things on the page are looked at a moment later, once
-    const loop = () => { clean(); tick(loop, 1000); }; loop();
+    const moving = () => Date.now() - (window.__sbMv || 0) < 700; // the mouse is on the player's bar: measuring the page now is what made the episode stop for a moment
+    let last = 0; const look = () => { if (moving() && Date.now() - last < 6000) return false; last = Date.now(); clean(); return true; };
+    const loop = () => { look(); tick(loop, 1000); }; loop();
     let soon = 0;
-    try { new MutationObserver(() => { if (!soon) soon = tick(() => { soon = 0; clean(); }, 300); }).observe(document.documentElement, { childList: true, subtree: true }); } catch {}
+    const OWN = '[class*="control" i],[class*="jw-"],[class*="vjs-"],[class*="plyr"],[class*="tooltip" i],[class*="progress" i],[class*="slider" i],[class*="time" i],[class*="thumb" i]';
+    // only new boxes, links or frames, and not the player's own bar (its time and preview change with every move of the mouse)
+    const news = (ms) => ms.some((x) => { if (!x.addedNodes.length || (x.target.closest && x.target.closest(OWN))) return false; for (const n of x.addedNodes) if (n.nodeType === 1 && /^(IFRAME|DIV|A)$/.test(n.tagName)) return true; return false; });
+    try { new MutationObserver((ms) => { if (!soon && news(ms)) soon = tick(() => { soon = 0; look(); }, 300); }).observe(document.documentElement, { childList: true, subtree: true }); } catch {}
     return has();
   })()`;
   // also every 2 s into every frame (a player can load in ways that skip the event above); it runs once per page
@@ -3900,8 +3906,10 @@ app.on('web-contents-created', (_e, contents) => {
   // whole page redraw, and the episode dropped half its frames (the page drew 20 times a second instead of 160). Endless
   // loops are paused, every 2 s; nothing near the video is touched, and one-time animations (menus opening) still run.
   const SMOOTH_FIX = `(() => { if (window.__sbSmooth) return; window.__sbSmooth = { paused: 0 };
+    addEventListener('pointermove', () => { window.__sbMv = Date.now(); }, { capture: true, passive: true });
     const near = (el) => { for (const v of document.querySelectorAll('video')) { const p = v.closest('[class*="player" i],[id*="player" i],[class*="video" i],[id*="video" i]') || v.parentElement; if (p && (p.contains(el) || el.contains(p))) return true; } return false; };
     const go = () => {
+      if (Date.now() - (window.__sbMv || 0) < 700) return void setTimeout(go, 1000);
       try { for (const a of document.getAnimations()) { if (a.playState !== 'running' || !a.effect || !a.effect.getTiming) continue; if (a.effect.getTiming().iterations !== Infinity) continue; const el = a.effect.target; if (el && near(el)) continue; a.pause(); window.__sbSmooth.paused++; } } catch {}
       setTimeout(go, 2000);
     };

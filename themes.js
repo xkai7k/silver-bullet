@@ -2,11 +2,11 @@
 // uses are loaded, the moment the theme changes (body[data-theme]).
 (() => {
   const FONTS = {
-    glass: ['tajawal'], aero: ['cairo'], wood: ['el-messiri', 'almarai'], jazz: ['cinzel', 'reem-kufi', 'almarai'],
-    neon: ['orbitron', 'kufam'], calm: ['almarai'], classic: [], cyber: ['orbitron', 'changa'], miami: ['lalezar', 'cairo'],
-    farm: ['baloo-bhaijaan-2'], blocks: ['press-start-2p', 'jomhuria', 'cairo'], arcade: ['press-start-2p', 'lemonada', 'cairo'],
-    souls: ['cinzel', 'rakkas', 'amiri'], pirate: ['marhey', 'cairo'], najdi: ['amiri', 'reem-kufi'], vintage: ['cinzel', 'mirza', 'amiri'],
-    night: ['vt323', 'changa'], wizard: ['cinzel', 'aref-ruqaa', 'amiri'], plain: [], plaindark: [],
+    glass: ['tajawal'], aero: ['cairo'], wood: ['mirza', 'almarai'], jazz: ['cinzel', 'aref-ruqaa'],
+    neon: ['orbitron', 'cairo'], calm: ['almarai'], classic: [], cyber: ['orbitron', 'changa'], miami: ['lalezar', 'cairo'],
+    farm: ['baloo-bhaijaan-2'], blocks: ['changa'], arcade: ['press-start-2p', 'lemonada'], souls: ['cinzel', 'rakkas'],
+    pirate: ['marhey', 'cairo'], najdi: ['el-messiri'], vintage: ['amiri'], night: ['vt323', 'changa'],
+    wizard: ['cinzel', 'amiri'], plain: [], plaindark: [],
   };
   const have = new Set();
   const load = (f) => {

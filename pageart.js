@@ -32,10 +32,10 @@
   };
   // Background of the page's card on the home strip
   window.pageCardBg = (p) => {
-    if (p.cover) return `<img class="cov" src="${esc(toImageUrl(p.cover))}" alt="">`;
+    // the coloured card is always there, under the picture: one that doesn't load leaves it showing, not a black card
     const a = typeof pageArt === 'function' && p.type !== 'calendar' ? pageArt(p) : null;
-    if (a && !p.noAutoArt) return `<img class="cov" src="${esc(toImageUrl(a.image || a.hero))}" alt="">`;
+    const src = p.cover || (a && !p.noAutoArt ? a.image || a.hero : '');
     const [c1, c2] = SCENES[kindOf(p)] || SCENES.folder;
-    return `<div class="pg-scene" style="--c1:${c1};--c2:${c2}">${ICONS[kindOf(p)]}</div>`;
+    return `<div class="pg-scene" style="--c1:${c1};--c2:${c2}">${ICONS[kindOf(p)]}</div>` + (src ? `<img class="cov" src="${esc(toImageUrl(src))}" alt="">` : '');
   };
 })();

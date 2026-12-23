@@ -17,7 +17,7 @@ A Windows launcher for games and media, in Arabic. On first start it sets itself
 - **أزرار نينتندو لكل لعبة:** ألعاب نينتندو تختار لها: A يمين زي يد نينتندو، أو A تحت زي يدك.
 - **حالة الجهاز:** الحرارة، ضغط المعالج، الذاكرة، المساحة في كل قرص وصحة الأقراص، وينبهك (فوق اللعبة وعلى الجوال) قبل ما تصير مشكلة.
 - **اشتراكاتي:** كل اشتراكاتك (ألعاب، تطبيقات، مشاهدة) وكم تدفع بالشهر، تنبيه قبل التجديد، وكم صار لك ما استخدمته، وزر يوديك لصفحة الإلغاء.
-- **الثيمات:** ١٩ ثيم، كل واحد له خطه وإطاراته وشي يميزه (الخطوط داخل البرنامج، تشتغل بدون نت).
+- **الثيمات:** ٢٠ ثيم، كل واحد له رسمته وألوانه وخطه وإطاراته (كلها داخل البرنامج، تشتغل بدون نت).
 - **السحب والإفلات:** اسحب أي شي للبرنامج وهو يحطه في مكانه: الألعاب، المحاكيات، المفاتيح والبايوس، مجلدات المسلسلات، المودات.
 
 ## التحميل
@@ -51,3 +51,5 @@ Licensed MIT (see the `qr/` folder for the QR code library's own license).
 - Settings → keys: PS3 / Vita system software straight from Sony's update servers. Pads set up for RPCS3 and Cemu.
 - Ctrl + mouse wheel (or Ctrl and + / - / 0) sizes the whole app, 60% to 160%. Home reads from the right in Arabic like every other page; decorative fonts are for big titles only.
 - 23 Dec: smaller cards on home, a short ☰ menu (games, devices, more), and settings reworded: a short name with one line of explanation. Emulator mods/keys/logs live in their own pages and Settings, not in the menu.
+- 23 Dec: every theme redrawn. Each has its own painting (`assets/scene-*.svg`), and the page cards, buttons and frames take their colours from it.
+- 23 Dec (afternoon): pictures are asked for again when an answer is lost, and kept on the disk for the phone and iPad. The phone's Watch tab opens with "continue watching" (sites and episodes, whatever page they are on), and the minute is kept while a video is full screen. The player is left alone while the mouse is on its bar. Pages scroll lighter: no full-screen blur any more.

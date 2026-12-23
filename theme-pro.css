@@ -40,108 +40,9 @@ main::-webkit-scrollbar-thumb, .resume-row::-webkit-scrollbar-thumb, .recent-row
 /* a theme-wide texture layer that sits on top of the scene, under everything else */
 #scene::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: var(--texture, none); opacity: var(--texture-opacity, 1); }
 
-/* =====================================================================================================
-   1. زجاجي — glass: frosted panes with a real edge of light; the selected page gets a slow sweep of light
-   ===================================================================================================== */
-[data-theme="glass"] { --font: 'Tajawal', 'Segoe UI', sans-serif; --title-font: 'Tajawal', 'Segoe UI', sans-serif; --ring: #a9c1ff; --radius: 20px; }
-body[data-theme="glass"] :is(.tile .cover, .shelf-card, .mini .cover, .recent .cover, .resume, .btn, .chip, dialog) {
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.28), inset 0 0 0 1px rgba(255,255,255,.06), 0 12px 40px rgba(0,0,0,.35);
-}
-body[data-theme="glass"] .shelf-card.focus::after {
-  content: ''; position: absolute; inset: 0; z-index: 2; pointer-events: none;
-  background: linear-gradient(105deg, transparent 35%, rgba(255,255,255,.22) 48%, transparent 60%);
-  background-size: 250% 100%; animation: glassSweep 5.5s ease-in-out infinite;
-}
-@keyframes glassSweep { 0% { background-position: 130% 0; } 55%, 100% { background-position: -30% 0; } }
-body[data-theme="glass"] .tile:hover .cover, body[data-theme="glass"] .tile:focus .cover { box-shadow: 0 0 0 2px rgba(200,215,255,.85), 0 0 30px rgba(130,160,255,.45), 0 20px 50px rgba(0,0,0,.45); }
-body[data-theme="glass"] .topbar h1 { font-weight: 800; color: #fff; text-shadow: 0 0 24px rgba(150,180,255,.45); }
 
-/* =====================================================================================================
-   2. Frutiger Aero: glossy jelly buttons, sky and bubbles, and covers that reflect on the floor under them
-   ===================================================================================================== */
-[data-theme="aero"] { --font: 'Cairo', 'Segoe UI', sans-serif; --title-font: 'Cairo', 'Segoe UI', sans-serif; --ring: #36b4ff; --sec-line: linear-gradient(180deg, #7fdcff, #1f9be0); --art-filter: blur(18px) brightness(1.05) saturate(1.2); }
-body[data-theme="aero"] .tile .cover { -webkit-box-reflect: below 3px linear-gradient(transparent 80%, rgba(255,255,255,.22)); }
-body[data-theme="aero"] .btn, body[data-theme="aero"] .chip {
-  background: linear-gradient(180deg, rgba(255,255,255,.95) 0%, rgba(225,245,255,.85) 48%, rgba(170,220,250,.8) 52%, rgba(210,240,255,.9) 100%);
-  border: 1px solid rgba(60,150,210,.55); box-shadow: inset 0 1px 0 #fff, 0 2px 6px rgba(0,90,150,.25);
-}
-body[data-theme="aero"] :is(.btn.primary, .chip.on) {
-  background: linear-gradient(180deg, #8fe0ff 0%, #36b4ff 48%, #1f8fd6 52%, #4cc3ff 100%); color: #fff; border-color: #1673b0;
-  text-shadow: 0 1px 1px rgba(0,60,110,.6); box-shadow: inset 0 1px 0 rgba(255,255,255,.8), 0 3px 10px rgba(0,110,190,.4);
-}
-body[data-theme="aero"] .topbar h1 { color: #fff; text-shadow: 0 1px 0 #1b78b8, 0 2px 8px rgba(0,80,140,.5); }
-body[data-theme="aero"] .tile:hover .cover, body[data-theme="aero"] .tile:focus .cover { box-shadow: 0 0 0 3px #fff, 0 0 0 5px #36b4ff, 0 18px 40px rgba(0,80,140,.35); }
 
-/* =====================================================================================================
-   3. كلاسيك خشبي — wood: real grain, covers in brass frames, each name on its own brass plaque
-   ===================================================================================================== */
-[data-theme="wood"] {
-  --font: 'Almarai', 'Segoe UI', sans-serif; --title-font: 'El Messiri', 'Almarai', serif; --ring: #f0c46a;
-  --sec-line: linear-gradient(180deg, #f3d38a, #a87322); --art-filter: blur(18px) sepia(.35) brightness(.75);
-  --brass: linear-gradient(180deg, #f6dc94 0%, #d6a64a 45%, #a87322 55%, #e2b964 100%);
-}
-body[data-theme="wood"] :is(.tile .cover, .shelf-card, .mini .cover, .recent .cover) {
-  border: 4px solid transparent; border-radius: 6px;
-  background-image: var(--brass); background-origin: border-box; background-clip: border-box;
-  box-shadow: 0 0 0 1px #3d2210, 0 12px 26px rgba(20,8,0,.6), inset 0 0 0 1px rgba(0,0,0,.35);
-}
-body[data-theme="wood"] .tile .cover img, body[data-theme="wood"] .shelf-card .art { border-radius: 2px; }
-body[data-theme="wood"] .tile .label {
-  display: block; width: fit-content; max-width: 100%; margin: 10px auto 0; padding: 3px 12px; min-height: 0;
-  background: var(--brass); color: #2a1708; border-radius: 3px; font-size: 13px; font-weight: 700;
-  box-shadow: 0 1px 0 rgba(255,240,200,.6) inset, 0 2px 4px rgba(0,0,0,.5); white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
-}
-body[data-theme="wood"] .btn.primary, body[data-theme="wood"] .chip.on { background: var(--brass); color: #2a1708; border: 1px solid #6b4213; }
-body[data-theme="wood"] .topbar h1 { color: #f6dc94; text-shadow: 0 2px 0 #3d2210, 0 0 18px rgba(255,190,90,.3); font-weight: 700; }
 
-/* =====================================================================================================
-   4. جاز — art deco: double gold frames, deco dividers, a stage curtain at the sides
-   ===================================================================================================== */
-[data-theme="jazz"] {
-  --font: 'Almarai', 'Segoe UI', sans-serif; --title-font: 'Cinzel', 'Reem Kufi', serif; --ring: #f1cf6a; --sec-line: #d4af37;
-  --art-filter: blur(18px) grayscale(.4) sepia(.35) brightness(.6) contrast(1.1);
-}
-body[data-theme="jazz"] :is(.tile .cover, .shelf-card) { border-radius: 2px; border: 1px solid #d4af37; box-shadow: 0 0 0 4px #0c0a12, 0 0 0 5px rgba(212,175,55,.75), 0 18px 40px rgba(0,0,0,.65); }
-body[data-theme="jazz"] .tile:hover .cover, body[data-theme="jazz"] .tile:focus .cover { box-shadow: 0 0 0 4px #0c0a12, 0 0 0 6px #f1cf6a, 0 0 34px rgba(241,207,106,.35), 0 18px 40px rgba(0,0,0,.65); }
-body[data-theme="jazz"] .section-title { text-transform: uppercase; color: #f1cf6a; }
-body[data-theme="jazz"] .section-title::before { width: 34px; height: 9px; border-radius: 0; background:
-  linear-gradient(#d4af37, #d4af37) 0 50% / 100% 1px no-repeat, linear-gradient(45deg, transparent 40%, #d4af37 40% 60%, transparent 60%) 100% 50% / 9px 9px no-repeat; }
-body[data-theme="jazz"] .section-title::after { content: ''; flex: 0 0 34px; height: 1px; background: #d4af37; }
-body[data-theme="jazz"] .topbar h1 { color: #f1cf6a; text-shadow: 0 0 20px rgba(241,207,106,.35); }
-body[data-theme="jazz"] .btn, body[data-theme="jazz"] .chip { text-transform: uppercase; }
-.scene-jazz::before { content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 1;
-  background: linear-gradient(90deg, rgba(120,16,36,.85) 0, rgba(80,8,24,.55) 3.2vw, transparent 7vw, transparent calc(100% - 7vw), rgba(80,8,24,.55) calc(100% - 3.2vw), rgba(120,16,36,.85) 100%),
-    repeating-linear-gradient(90deg, rgba(0,0,0,.25) 0 1.2vw, transparent 1.2vw 2.4vw);
-  -webkit-mask-image: linear-gradient(90deg, #000 0, #000 7vw, transparent 7vw, transparent calc(100% - 7vw), #000 calc(100% - 7vw)); mask-image: linear-gradient(90deg, #000 0, #000 7vw, transparent 7vw, transparent calc(100% - 7vw), #000 calc(100% - 7vw)); }
-
-/* =====================================================================================================
-   5. نيون — real neon tubes: covers outlined in light that flickers on when you land on them
-   ===================================================================================================== */
-[data-theme="neon"] { --font: 'Tajawal', 'Segoe UI', sans-serif; --title-font: 'Orbitron', 'Kufam', sans-serif; --ring: #ff2bd6; --sec-line: #00f0ff; --art-filter: blur(16px) brightness(.55) saturate(1.6) hue-rotate(-12deg); }
-body[data-theme="neon"] :is(.tile .cover, .shelf-card) { border: 2px solid #00f0ff; box-shadow: 0 0 6px #00f0ff, 0 0 18px rgba(0,240,255,.55), inset 0 0 14px rgba(0,240,255,.35); }
-body[data-theme="neon"] :is(.tile:hover .cover, .tile:focus .cover, .shelf-card.focus) { border-color: #ff2bd6; animation: neonOn .9s steps(1) 1 both; box-shadow: 0 0 6px #ff2bd6, 0 0 26px rgba(255,43,214,.75), inset 0 0 18px rgba(255,43,214,.45); }
-@keyframes neonOn { 0% { opacity: .5; } 10% { opacity: 1; } 18% { opacity: .35; } 26% { opacity: 1; } 34% { opacity: .7; } 40%, 100% { opacity: 1; } }
-body[data-theme="neon"] .topbar h1 { color: #fff; text-shadow: 0 0 4px #fff, 0 0 12px #ff2bd6, 0 0 28px #ff2bd6, 0 0 48px #ff2bd6; animation: neonBuzz 6s infinite steps(1); }
-@keyframes neonBuzz { 0%, 100% { opacity: 1; } 71% { opacity: 1; } 72% { opacity: .45; } 73% { opacity: 1; } 75% { opacity: .7; } 76% { opacity: 1; } }
-body[data-theme="neon"] .section-title { color: #b9faff; text-shadow: 0 0 10px rgba(0,240,255,.7); }
-body[data-theme="neon"] .section-title::before { box-shadow: 0 0 10px #00f0ff; }
-body[data-theme="neon"] :is(.btn, .chip) { border-color: rgba(0,240,255,.7); box-shadow: 0 0 10px rgba(0,240,255,.25), inset 0 0 8px rgba(0,240,255,.15); }
-body[data-theme="neon"] :is(.btn.primary, .chip.on) { background: transparent; color: #ffd6f6; border: 2px solid #ff2bd6; box-shadow: 0 0 12px rgba(255,43,214,.7), inset 0 0 10px rgba(255,43,214,.4); text-shadow: 0 0 8px #ff2bd6; }
-
-/* =====================================================================================================
-   6. هادئ — calm: soft paper, no hard lines, things breathe slowly
-   ===================================================================================================== */
-[data-theme="calm"] {
-  --font: 'Almarai', 'Segoe UI', sans-serif; --title-font: 'Almarai', 'Segoe UI', sans-serif; --ring: #7fb08a; --sec-line: #9cc4a3;
-  --art-filter: blur(22px) saturate(.6) brightness(1.15); --texture-opacity: .5;
-  --texture: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .45 0 0 0 0 .5 0 0 0 0 .42 0 0 0 .08 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-}
-body[data-theme="calm"] :is(.tile .cover, .shelf-card, .mini .cover, .recent .cover, .resume) { border: 0; box-shadow: 0 14px 34px rgba(60,90,65,.18), 0 2px 6px rgba(60,90,65,.1); }
-body[data-theme="calm"] .shelf-card.focus { animation: calmBreathe 5s ease-in-out infinite; box-shadow: 0 0 0 3px rgba(255,255,255,.95), 0 18px 50px rgba(60,90,65,.28); }
-@keyframes calmBreathe { 50% { box-shadow: 0 0 0 6px rgba(255,255,255,.6), 0 24px 60px rgba(60,90,65,.34); } }
-body[data-theme="calm"] .tile:hover .cover, body[data-theme="calm"] .tile:focus .cover { transform: translateY(-4px); box-shadow: 0 0 0 3px #fff, 0 20px 44px rgba(60,90,65,.3); }
-body[data-theme="calm"] .topbar h1 { font-weight: 700; color: #2d3b30; }
-body[data-theme="calm"] :is(.btn, .chip) { border: 0; box-shadow: 0 3px 12px rgba(60,90,65,.12); }
 
 /* =====================================================================================================
    7. ويندوز قديم — Windows 98: grey bevels, navy title bars on every window, teal desktop, a taskbar at the bottom
@@ -162,172 +63,12 @@ body[data-theme="classic"] .section-title { color: #fff; font-family: Tahoma, sa
 body[data-theme="classic"] .section-title::before { width: 16px; height: 14px; border-radius: 0; background: linear-gradient(90deg, #000080, #1084d0); }
 body[data-theme="classic"] #dock { border-radius: 0 !important; background: #c0c0c0 !important; box-shadow: inset 0 1px #fff, inset 0 2px #dfdfdf, 0 -1px #808080 !important; }
 
-/* =====================================================================================================
-   8. سايبربانك — chamfered corners, hazard stripes, and a glitch when you land on something
-   ===================================================================================================== */
-[data-theme="cyber"] { --font: 'Changa', 'Segoe UI', sans-serif; --title-font: 'Orbitron', 'Changa', sans-serif; --ring: #fcee0a; --sec-line: #fcee0a; --art-filter: blur(16px) brightness(.5) saturate(1.4) contrast(1.15); }
-body[data-theme="cyber"] .section-title { text-transform: uppercase; color: #fcee0a; }
-body[data-theme="cyber"] .section-title::before { width: 38px; height: 12px; border-radius: 0; background: repeating-linear-gradient(-45deg, #fcee0a 0 6px, #0a0a0f 6px 12px); }
-body[data-theme="cyber"] :is(.tile:hover .cover, .tile:focus .cover, .shelf-card.focus) { animation: cyGlitch .45s steps(2) 1; box-shadow: 4px 4px 0 #00f0ff, -3px -3px 0 rgba(255,0,60,.8); }
-@keyframes cyGlitch { 0% { transform: translate(0); filter: none; } 20% { transform: translate(-3px, 1px); filter: hue-rotate(40deg) saturate(2); } 40% { transform: translate(3px, -1px); } 60% { transform: translate(-1px, 2px); filter: hue-rotate(-30deg); } 80% { transform: translate(2px, 0); } 100% { transform: translate(0); filter: none; } }
-body[data-theme="cyber"] .tile .label { text-transform: uppercase; font-weight: 600; }
-body[data-theme="cyber"] .topbar h1 { color: #fcee0a; text-transform: uppercase; }
-body[data-theme="cyber"] :is(.btn.primary, .chip.on) { background: #fcee0a; color: #0a0a0f; font-weight: 800; }
 
-/* =====================================================================================================
-   9. غروب ميامي — chrome sunset lettering, postcard frames, a VHS line across the screen
-   ===================================================================================================== */
-[data-theme="miami"] { --font: 'Cairo', 'Segoe UI', sans-serif; --title-font: 'Lalezar', 'Cairo', sans-serif; --ring: #ff4fa3; --sec-line: linear-gradient(180deg, #ffd27a, #ff4fa3); --art-filter: blur(16px) brightness(.7) saturate(1.5) sepia(.2) hue-rotate(-15deg); }
-body[data-theme="miami"] .topbar h1, body[data-theme="miami"] .info-head h2 {
-  color: #fff3d6; font-size: 34px; text-shadow: 2px 2px 0 #ff4fa3, 4px 4px 0 #7b1f7a, 0 0 22px rgba(255,154,90,.65);
-}
-body[data-theme="miami"] :is(.tile .cover, .shelf-card) { border: 3px solid #fff6fb; border-radius: 6px; box-shadow: 0 0 0 1px rgba(42,15,79,.4), 0 14px 34px rgba(60,0,60,.5), 6px 6px 0 rgba(255,79,163,.55); }
-body[data-theme="miami"] .tile:hover .cover, body[data-theme="miami"] .tile:focus .cover { transform: translateY(-6px) rotate(-1.2deg) scale(1.03); box-shadow: 0 0 0 1px rgba(42,15,79,.4), 0 20px 44px rgba(60,0,60,.55), 8px 8px 0 rgba(80,255,230,.6); }
-.scene-miami::before { content: ''; position: absolute; left: 0; right: 0; height: 3px; top: 0; z-index: 3; background: rgba(255,255,255,.12); box-shadow: 0 0 12px rgba(255,255,255,.2); animation: vhsLine 9s linear infinite; }
-@keyframes vhsLine { to { transform: translateY(100vh); } }
 
-/* =====================================================================================================
-   10. مزرعة — Stardew: wooden boxes with nails, a hanging sign for every heading
-   ===================================================================================================== */
-[data-theme="farm"] { --font: 'Baloo Bhaijaan 2', 'Segoe UI', sans-serif; --title-font: 'Baloo Bhaijaan 2', 'Segoe UI', sans-serif; --ring: #e0702c; --art-filter: blur(16px) saturate(1.2) brightness(1.05); }
-body[data-theme="farm"] :is(.tile .cover, .shelf-card, .resume, dialog) {
-  border: 4px solid #8a5326; border-radius: 6px;
-  box-shadow: inset 0 0 0 3px #e9b874, inset 0 0 0 5px #b5763a, 0 4px 0 #5a3010, 0 10px 18px rgba(60,30,0,.3);
-}
-body[data-theme="farm"] :is(.tile .cover, .shelf-card)::after { content: ''; position: absolute; inset: 5px; pointer-events: none; z-index: 3;
-  background: radial-gradient(circle, #5a3a1a 0 2px, #c99a5a 2.5px 3px, transparent 3.5px) 0 0 / 10px 10px no-repeat, radial-gradient(circle, #5a3a1a 0 2px, #c99a5a 2.5px 3px, transparent 3.5px) 100% 0 / 10px 10px no-repeat,
-    radial-gradient(circle, #5a3a1a 0 2px, #c99a5a 2.5px 3px, transparent 3.5px) 0 100% / 10px 10px no-repeat, radial-gradient(circle, #5a3a1a 0 2px, #c99a5a 2.5px 3px, transparent 3.5px) 100% 100% / 10px 10px no-repeat; }
-body[data-theme="farm"] .section-title { width: fit-content; padding: 4px 16px; color: #4a2b12; border-radius: 4px;
-  background: repeating-linear-gradient(180deg, #d9a35f 0 9px, #c98f4c 9px 11px); border: 3px solid #8a5326; box-shadow: 0 3px 0 #5a3010; }
-body[data-theme="farm"] .section-title::before { display: none; }
-body[data-theme="farm"] .tile:hover .cover, body[data-theme="farm"] .tile:focus .cover { transform: translateY(-4px); box-shadow: inset 0 0 0 3px #ffd08a, inset 0 0 0 5px #e0702c, 0 4px 0 #5a3010, 0 14px 22px rgba(60,30,0,.35); }
-body[data-theme="farm"] .topbar h1 { color: #fff; text-shadow: 2px 2px 0 #8a5326, -1px -1px 0 #8a5326, 1px -1px 0 #8a5326, -1px 1px 0 #8a5326; font-weight: 800; }
-body[data-theme="farm"] .tile .label { color: #fff; text-shadow: 1px 1px 0 #6b3c18, -1px 0 0 #6b3c18, 0 -1px 0 #6b3c18; font-weight: 800; }
 
-/* =====================================================================================================
-   11. مكعبات — Minecraft: inventory slots for covers, stone buttons that light up blue
-   ===================================================================================================== */
-[data-theme="blocks"] { --font: 'Cairo', 'Segoe UI', sans-serif; --title-font: 'Press Start 2P', 'Cairo', monospace; --ring: #a0a0ff; --art-filter: blur(10px) saturate(1.2) brightness(.85); }
-body[data-theme="blocks"] :is(.tile .cover, .mini .cover, .recent .cover) { border: 0; border-radius: 0; padding: 4px; background-color: #8b8b8b;
-  box-shadow: inset 3px 3px 0 #373737, inset -3px -3px 0 #ffffff; image-rendering: pixelated; }
-body[data-theme="blocks"] .tile:hover .cover, body[data-theme="blocks"] .tile:focus .cover { transform: none; background-color: #c5c5c5; box-shadow: inset 3px 3px 0 #373737, inset -3px -3px 0 #fff, 0 0 0 3px #fff; }
-body[data-theme="blocks"] :is(.btn, .chip) { border: 2px solid #000; border-radius: 0; color: #fff; text-shadow: 2px 2px 0 #3f3f3f;
-  background: repeating-linear-gradient(0deg, #6f6f6f 0 4px, #757575 4px 8px); box-shadow: inset 2px 2px 0 #aaa, inset -2px -2px 0 #555; }
-body[data-theme="blocks"] :is(.btn:hover, .chip:hover) { background: repeating-linear-gradient(0deg, #7a7fbf 0 4px, #8087c8 4px 8px); box-shadow: inset 2px 2px 0 #c0c6ff, inset -2px -2px 0 #4c5292; color: #ffffa0; }
-body[data-theme="blocks"] :is(.btn.primary, .chip.on) { background: repeating-linear-gradient(0deg, #4f8a2a 0 4px, #5d9b32 4px 8px); box-shadow: inset 2px 2px 0 #8bd25a, inset -2px -2px 0 #2f5a14; }
-body[data-theme="blocks"] .topbar h1 { font-size: 20px; color: #fff; text-shadow: 3px 3px 0 #3f3f3f; line-height: 1.5; }
-body[data-theme="blocks"] .section-title { font-size: 22px; color: #fff; text-shadow: 2px 2px 0 #3f3f3f; }
-body[data-theme="blocks"] .section-title::before { width: 14px; height: 14px; border-radius: 0; background: #5d9b32; box-shadow: inset 0 -5px 0 #866043; }
-
-/* =====================================================================================================
-   12. أركيد — CRT glow, pixel-step frames, a blinking cursor on what you picked
-   ===================================================================================================== */
-[data-theme="arcade"] { --font: 'Cairo', 'Segoe UI', sans-serif; --title-font: 'Press Start 2P', 'Lemonada', monospace; --ring: #39ff88; --sec-line: #ff3df2; --art-filter: blur(8px) brightness(.55) saturate(1.7) contrast(1.2); }
-body[data-theme="arcade"] :is(.tile .cover, .shelf-card) { border: 0; border-radius: 0;
-  box-shadow: 0 -4px 0 #39ff88, 0 4px 0 #39ff88, -4px 0 0 #39ff88, 4px 0 0 #39ff88, 0 0 24px rgba(57,255,136,.35); }
-body[data-theme="arcade"] :is(.tile:hover .cover, .tile:focus .cover, .shelf-card.focus) { transform: none; box-shadow: 0 -4px 0 #ff3df2, 0 4px 0 #ff3df2, -4px 0 0 #ff3df2, 4px 0 0 #ff3df2, 0 0 30px rgba(255,61,242,.55); }
-body[data-theme="arcade"] :is(.tile:hover, .tile:focus) .label::before { content: '▶ '; color: #ffe94d; animation: blink 1s steps(1) infinite; }
-@keyframes blink { 50% { opacity: 0; } }
-body[data-theme="arcade"] .section-title { font-family: 'Press Start 2P', 'Lemonada', monospace; font-size: 13px; color: #ffe94d; text-shadow: 2px 2px 0 #ff3df2; }
-body[data-theme="arcade"] .section-title::before { width: 12px; height: 12px; border-radius: 0; background: #ff3df2; }
-body[data-theme="arcade"] :is(.btn, .chip) { border-radius: 0; border: 2px solid #39ff88; }
-body[data-theme="arcade"] .topbar h1 { font-size: 18px; line-height: 1.6; }
-
-/* =====================================================================================================
-   13. ظلام ونار — Souls: thin gold frames, a bonfire glow under what you pick, ornaments on every heading
-   ===================================================================================================== */
-[data-theme="souls"] { --font: 'Amiri', Georgia, serif; --title-font: 'Cinzel', 'Rakkas', serif; --ring: #ffae5a; --sec-line: #c4a05a; --art-filter: blur(16px) grayscale(.55) brightness(.45) sepia(.4); }
-body[data-theme="souls"] :is(.tile .cover, .shelf-card) { border: 1px solid rgba(196,160,90,.6); border-radius: 2px; box-shadow: 0 0 0 3px #0a0908, 0 0 0 4px rgba(196,160,90,.25), 0 18px 40px rgba(0,0,0,.75); }
-body[data-theme="souls"] :is(.tile:hover .cover, .tile:focus .cover, .shelf-card.focus) { border-color: #ffcf8a;
-  box-shadow: 0 0 0 3px #0a0908, 0 0 0 4px rgba(255,174,90,.6), 0 14px 38px rgba(255,110,30,.45), 0 30px 60px -10px rgba(255,90,20,.55); }
-body[data-theme="souls"] .tile:hover .cover::after, body[data-theme="souls"] .tile:focus .cover::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(0deg, rgba(255,120,40,.35), transparent 45%); animation: bonfire 1.6s ease-in-out infinite alternate; }
 @keyframes bonfire { to { opacity: .55; } }
-body[data-theme="souls"] .section-title { justify-content: center; text-transform: uppercase; color: #e8cf98; font-weight: 600; }
-body[data-theme="souls"] .section-title::before, body[data-theme="souls"] .section-title::after { content: ''; width: 90px; height: 7px; border-radius: 0; flex: none;
-  background: linear-gradient(#c4a05a, #c4a05a) 50% 50% / 100% 1px no-repeat, radial-gradient(circle, #c4a05a 0 2.5px, transparent 3px) 50% 50% / 7px 7px no-repeat; }
-body.home[data-theme="souls"] #view .section-title { justify-content: flex-start; }
-body[data-theme="souls"] .topbar h1 { text-transform: uppercase; }
 
-/* =====================================================================================================
-   14. بحر القراصنة — One Piece: every cover is a wanted poster, buttons tied with rope
-   ===================================================================================================== */
-[data-theme="pirate"] { --font: 'Cairo', 'Segoe UI', sans-serif; --title-font: 'Marhey', 'Cairo', sans-serif; --ring: #ffcf6a; --sec-line: #e8452c; --art-filter: blur(16px) sepia(.3) saturate(1.2) brightness(.8); }
-body[data-theme="pirate"] .tile .cover { border: 10px solid #ecd9a6; border-bottom-width: 26px; border-radius: 3px; overflow: visible;
-  box-shadow: inset 0 0 0 2px #3b2412, 0 0 0 1px #8a6a36, 0 14px 30px rgba(8,40,60,.5); background-color: #ecd9a6; }
-body[data-theme="pirate"] .shelf-card { border: 4px solid #ecd9a6; border-radius: 4px; box-shadow: 0 0 0 2px #3b2412, 0 14px 30px rgba(8,40,60,.5); }
-body[data-theme="pirate"] .shelf-card.focus { border-color: #ffcf6a; }
-body[data-theme="pirate"] .tile .cover::after { content: 'WANTED'; position: absolute; left: 0; right: 0; bottom: -22px; text-align: center; font: 800 13px/18px 'Marhey', 'Cairo', serif; color: #3b2412; z-index: 3; }
-body[data-theme="pirate"] .tile:hover .cover, body[data-theme="pirate"] .tile:focus .cover { transform: translateY(-6px) rotate(1.4deg); box-shadow: inset 0 0 0 2px #3b2412, 0 0 0 3px #ffcf6a, 0 20px 40px rgba(8,40,60,.55); }
-body[data-theme="pirate"] :is(.btn, .chip) { border: 2px dashed rgba(255,230,170,.75); }
-body[data-theme="pirate"] .section-title { font-family: 'Marhey', 'Cairo', sans-serif; color: #fff8e7; text-shadow: 2px 2px 0 #3b2412; }
-
-/* =====================================================================================================
-   15. نجدي — Najdi crenellations on top of every card, Sadu woven bands under every heading
-   ===================================================================================================== */
-[data-theme="najdi"] {
-  --font: 'Tajawal', 'Segoe UI', sans-serif; --title-font: 'Amiri', 'Reem Kufi', serif; --ring: #ffcf7a; --art-filter: blur(16px) sepia(.45) saturate(1.1) brightness(.7);
-  --sadu: repeating-linear-gradient(90deg, transparent 0 18px, #111 18px 20px, transparent 20px 38px),
-    linear-gradient(135deg, transparent 0 25%, #fff3e0 25% 30%, transparent 30% 70%, #fff3e0 70% 75%, transparent 75%) 0 0 / 14px 14px,
-    linear-gradient(45deg, transparent 0 25%, #111 25% 30%, transparent 30% 70%, #111 70% 75%, transparent 75%) 0 0 / 14px 14px, #9b1c1c;
-}
-body[data-theme="najdi"] :is(.tile .cover, .shelf-card) { overflow: visible; border: 3px solid #c99a62; border-radius: 3px; box-shadow: inset 0 -6px 0 rgba(179,38,30,.55), 0 12px 28px rgba(30,10,0,.5); }
-body[data-theme="najdi"] :is(.tile .cover, .shelf-card)::after { content: ''; position: absolute; left: -3px; right: -3px; top: -12px; height: 10px; z-index: 3; pointer-events: none;
-  background: linear-gradient(135deg, transparent 50%, #c99a62 50%) 0 0 / 10px 10px repeat-x, linear-gradient(225deg, transparent 50%, #c99a62 50%) 0 0 / 10px 10px repeat-x; }
-body[data-theme="najdi"] .shelf-card .art, body[data-theme="najdi"] .tile .cover img { border-radius: 2px; }
-body[data-theme="najdi"] .tile .cover { overflow: hidden; }
-body[data-theme="najdi"] .tile .cover::after { top: 0; height: 10px; left: 0; right: 0; background: linear-gradient(135deg, #c99a62 50%, transparent 50%) 0 0 / 10px 10px repeat-x, linear-gradient(225deg, #c99a62 50%, transparent 50%) 0 0 / 10px 10px repeat-x; }
-body[data-theme="najdi"] .section-title { padding-bottom: 12px; position: relative; font-weight: 700; color: #fff3e0; }
-body[data-theme="najdi"] .section-title::before { width: 14px; height: 14px; border-radius: 0; background: #b3261e; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
-body[data-theme="najdi"] .section-title::after { content: ''; position: absolute; bottom: 0; inset-inline-start: 0; width: 180px; height: 8px; background: var(--sadu); border-radius: 1px; }
-body[data-theme="najdi"] .topbar h1 { font-weight: 700; color: #ffe2b0; text-shadow: 0 2px 0 #5a2f17; }
-
-/* =====================================================================================================
-   16. كلاسيك غامق — vintage: film grain, a vignette, hairline gold double frames, sepia art
-   ===================================================================================================== */
-[data-theme="vintage"] {
-  --font: 'Amiri', Georgia, serif; --title-font: 'Cinzel', 'Mirza', serif; --ring: #d9b65e; --sec-line: #b8913d;
-  --art-filter: blur(16px) sepia(.7) brightness(.6) contrast(1.05); --texture-opacity: .9;
-  --texture: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .9 0 0 0 0 .8 0 0 0 0 .6 0 0 0 .1 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"), radial-gradient(ellipse at 50% 45%, transparent 45%, rgba(0,0,0,.65) 100%);
-}
-body[data-theme="vintage"] :is(.tile .cover, .shelf-card) { border: 1px solid rgba(217,182,94,.7); border-radius: 2px; outline: 1px solid rgba(217,182,94,.35); outline-offset: 5px; box-shadow: 0 16px 36px rgba(0,0,0,.65); }
-body[data-theme="vintage"] :is(.tile:hover .cover, .tile:focus .cover, .shelf-card.focus) { outline-color: #d9b65e; outline-offset: 7px; box-shadow: 0 0 30px rgba(217,182,94,.25), 0 16px 36px rgba(0,0,0,.65); }
-body[data-theme="vintage"] .section-title { font-family: 'Mirza', 'Amiri', serif; font-size: 20px; color: #e9cf8f; }
-body[data-theme="vintage"] .section-title::before { width: 26px; height: 5px; border-radius: 0; background: linear-gradient(#b8913d, #b8913d) 0 0 / 100% 1px no-repeat, linear-gradient(#b8913d, #b8913d) 0 100% / 100% 1px no-repeat; }
-body[data-theme="vintage"] .topbar h1 { color: #e9cf8f; }
-body[data-theme="vintage"] .scene-vintage .frames { display: none; } /* the empty picture frames read as a glitch over the page */
-
-/* =====================================================================================================
-   17. المناوبة الليلية — a security camera: REC in the corner, camera time code, green-tinted feed when you pick
-   ===================================================================================================== */
-[data-theme="night"] { --font: 'Tajawal', 'Segoe UI', sans-serif; --title-font: 'VT323', 'Changa', monospace; --ring: #ff5a4a; --sec-line: #ff5a4a; --art-filter: blur(14px) grayscale(.7) brightness(.4) contrast(1.3); }
-body[data-theme="night"]::before { content: '● REC   CAM 01'; position: fixed; top: 86px; left: 28px; z-index: 3; pointer-events: none;
-  font: 22px/1 'VT323', monospace; color: #ff4a3a; letter-spacing: 2px; text-shadow: 0 0 8px rgba(255,74,58,.7); animation: blink 1.4s steps(1) infinite; }
-body[data-theme="night"] #scene::before { content: ''; position: absolute; inset: 18px; z-index: 5; pointer-events: none;
-  background: linear-gradient(#e9e6df, #e9e6df) 0 0 / 40px 2px no-repeat, linear-gradient(#e9e6df, #e9e6df) 0 0 / 2px 40px no-repeat,
-    linear-gradient(#e9e6df, #e9e6df) 100% 0 / 40px 2px no-repeat, linear-gradient(#e9e6df, #e9e6df) 100% 0 / 2px 40px no-repeat,
-    linear-gradient(#e9e6df, #e9e6df) 0 100% / 40px 2px no-repeat, linear-gradient(#e9e6df, #e9e6df) 0 100% / 2px 40px no-repeat,
-    linear-gradient(#e9e6df, #e9e6df) 100% 100% / 40px 2px no-repeat, linear-gradient(#e9e6df, #e9e6df) 100% 100% / 2px 40px no-repeat; opacity: .35; }
-body[data-theme="night"] :is(.tile .cover, .shelf-card) { border-radius: 4px; border: 1px solid rgba(255,255,255,.08); }
-body[data-theme="night"] :is(.tile:hover .cover, .tile:focus .cover) { filter: sepia(.4) hue-rotate(60deg) saturate(1.4) contrast(1.1); box-shadow: 0 0 0 2px #4cff86, 0 0 26px rgba(76,255,134,.3); }
-body[data-theme="night"] .tile:hover .cover::after, body[data-theme="night"] .tile:focus .cover::after { content: 'CAM'; position: absolute; top: 6px; left: 8px; z-index: 3; font: 18px/1 'VT323', monospace; color: #4cff86; }
-body[data-theme="night"] .topbar h1 { font-size: 38px; animation: neonBuzz 7s infinite steps(1); }
-body[data-theme="night"] .section-title { font-family: 'VT323', 'Changa', monospace; font-size: 24px; color: #f1ece4; }
-
-/* =====================================================================================================
-   18. مدرسة السحر — gold filigree in the corners, candle light on what you pick, parchment headings
-   ===================================================================================================== */
-[data-theme="wizard"] { --font: 'Amiri', Georgia, serif; --title-font: 'Cinzel', 'Aref Ruqaa', serif; --ring: #f2c96a; --sec-line: #d9a83e; --art-filter: blur(16px) brightness(.5) saturate(1.1) hue-rotate(15deg); }
-body[data-theme="wizard"] :is(.tile .cover, .shelf-card) { border: 1px solid rgba(217,168,62,.75); border-radius: 6px; }
-body[data-theme="wizard"] :is(.tile .cover, .shelf-card)::after { content: ''; position: absolute; inset: 4px; z-index: 3; pointer-events: none; border-radius: 4px;
-  background: radial-gradient(circle at 0 0, transparent 9px, #d9a83e 9.5px 10.5px, transparent 11px) 0 0 / 22px 22px no-repeat,
-    radial-gradient(circle at 100% 0, transparent 9px, #d9a83e 9.5px 10.5px, transparent 11px) 100% 0 / 22px 22px no-repeat,
-    radial-gradient(circle at 0 100%, transparent 9px, #d9a83e 9.5px 10.5px, transparent 11px) 0 100% / 22px 22px no-repeat,
-    radial-gradient(circle at 100% 100%, transparent 9px, #d9a83e 9.5px 10.5px, transparent 11px) 100% 100% / 22px 22px no-repeat; }
-body[data-theme="wizard"] :is(.tile:hover .cover, .tile:focus .cover, .shelf-card.focus) { box-shadow: 0 0 0 2px #f2c96a, 0 0 40px rgba(255,190,90,.45), 0 18px 40px rgba(5,3,20,.6); }
-body[data-theme="wizard"] .section-title { width: fit-content; padding: 4px 18px; color: #3a2412; font-family: 'Aref Ruqaa', 'Amiri', serif;
-  background: linear-gradient(180deg, #f3e6c4, #e2cfa0); border-radius: 2px; box-shadow: 0 3px 10px rgba(0,0,0,.4), inset 0 0 12px rgba(150,110,50,.35); }
-body[data-theme="wizard"] .section-title::before { background: #8b1e1e; border-radius: 50%; width: 10px; height: 10px; }
-body[data-theme="wizard"] .topbar h1 { color: #f6e3a8; }
+ /* the empty picture frames read as a glitch over the page */
 
 /* =====================================================================================================
    19. بدون ثيم — plain: crisp, light, flat; only a soft lift on what you pick
@@ -350,24 +91,8 @@ body.home #view .section-title { margin-right: auto; }
   .shelf-card.focus { flex-basis: 400px; height: 262px; }
 }
 
-
 /* ---------- calmer surfaces: no fine grids or stripes over the whole screen (they tire the eyes) ---------- */
-[data-theme="blocks"] {
-  --bg: linear-gradient(180deg, #6f9eff 0%, #9cc0ff 55%, #c4dcff 100%);
-  --card: linear-gradient(180deg, #8a8a8a, #6c6c6c);
-  --card-hover: linear-gradient(180deg, #9a9a9a, #7c7c7c);
-  --shadow: inset 0 3px 0 rgba(255,255,255,.22), inset 0 -3px 0 rgba(0,0,0,.28), 0 8px 18px rgba(0,0,0,.25);
-  --tint: linear-gradient(180deg, rgba(90, 130, 210, .35), rgba(60, 50, 40, .7));
-}
-body[data-theme="blocks"] :is(.btn, .chip) { background: linear-gradient(180deg, #7d7d7d, #6a6a6a); }
-body[data-theme="blocks"] :is(.btn:hover, .chip:hover) { background: linear-gradient(180deg, #8890d0, #7178ba); }
-body[data-theme="blocks"] :is(.btn.primary, .chip.on) { background: linear-gradient(180deg, #67a83a, #4f8a2a); }
-body[data-theme="blocks"] .section-title { font-family: 'Cairo', sans-serif; font-weight: 800; }
-body[data-theme="blocks"] .tile .cover, body[data-theme="blocks"] .mini .cover, body[data-theme="blocks"] .recent .cover { image-rendering: auto; }
-.scene-blocks .cloud.block { opacity: .9; }
-[data-theme="farm"] {
-  --bg: linear-gradient(180deg, transparent 0 68%, #6fb043 68% 70%, #5a9a36 70% 100%), linear-gradient(180deg, #8fd3ff 0%, #c6ecff 68%);
-}
+
 /* Arabic letters join each other: never spread them apart */
 body .topbar h1, body .shelf-card .name, body .section-title, body .tile .label, body .info-head h2, body #detail h1 { letter-spacing: 0 !important; }
 
@@ -377,9 +102,6 @@ body.home #bg .bg-layer.on { opacity: .14; }
 body.home #bg.has-image .bg-tint { opacity: .2; }
 body.art-strong.home #bg .bg-layer.on { opacity: .5; }
 
-/* buttons and choices keep their soft round shape in every theme (only the old-Windows, blocks and arcade themes are square on purpose) */
-body:not([data-theme="classic"]):not([data-theme="blocks"]):not([data-theme="arcade"]):not([data-theme="cyber"]) :is(.btn, .chip, .seg button, .tabs button) { border-radius: 999px; }
-body:not([data-theme="classic"]):not([data-theme="blocks"]):not([data-theme="arcade"]):not([data-theme="cyber"]) :is(.btn.icon.round, .btn.round) { border-radius: 50%; }
 
 /* ---------- the top bar: one clean set of line icons, the same height for everything, quiet until you hover ---------- */
 .ti { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; vertical-align: middle; }
@@ -524,41 +246,19 @@ dialog .actions > .btn:not(.icon) { min-width: 108px; padding-inline: 22px; }
 
 /* ================= Scenes closer to their names (19 Dec) ================= */
 /* magic school: moonlit hall windows that breathe, banners that sway a little, a second shooting star */
-.scene-wizard .wz-glass { animation: wzGlass 7s ease-in-out infinite alternate; }
-@keyframes wzGlass { to { fill: #2a3c74; } }
-.scene-wizard .wz-banner { transform-box: fill-box; transform-origin: 50% 0; animation: wzBanner 6s ease-in-out infinite alternate; }
-.scene-wizard .wz-banner:nth-of-type(2n) { animation-duration: 7.5s; animation-delay: -3s; }
-@keyframes wzBanner { from { transform: skewX(-1.2deg); } to { transform: skewX(1.2deg); } }
-.scene-wizard .wz-shoot.s2 { top: 22vh; left: 30vw; animation-delay: -4.5s; animation-duration: 13s; }
-.scene-wizard .candle { box-shadow: 0 0 22px 6px rgba(255, 200, 90, .18); }
+
+
+
 /* blocks: the square sun */
-.scene-blocks .mc-sun { position: absolute; top: 7vh; right: 10vw; width: 96px; height: 96px; background: #fff7c2; box-shadow: 0 0 0 14px rgba(255, 240, 150, .35), 0 0 90px rgba(255, 240, 150, .6); image-rendering: pixelated; }
+
 /* souls: the bonfire */
-.scene-souls .bonfire { position: absolute; left: 50%; bottom: 5.5vh; width: 120px; height: 120px; transform: translateX(-50%); pointer-events: none; }
-.scene-souls .bonfire i { position: absolute; left: 50%; bottom: 0; width: 46px; height: 90px; margin-left: -23px; border-radius: 50% 50% 35% 35% / 65% 65% 35% 35%;
-  background: radial-gradient(ellipse at 50% 85%, #fff3c4 0%, #ffb547 28%, #ff6a1a 55%, rgba(180, 40, 10, 0) 75%); filter: blur(1px); transform-origin: 50% 100%; animation: bfFlame 1.1s ease-in-out infinite alternate; mix-blend-mode: screen; }
-.scene-souls .bonfire i:nth-child(2) { width: 32px; height: 70px; margin-left: -34px; animation-duration: .8s; animation-delay: -.3s; }
-.scene-souls .bonfire i:nth-child(3) { width: 30px; height: 64px; margin-left: 4px; animation-duration: .95s; animation-delay: -.6s; }
-.scene-souls .bonfire::after { content: ''; position: absolute; left: 50%; bottom: -20px; width: 420px; height: 220px; transform: translateX(-50%); background: radial-gradient(ellipse at 50% 80%, rgba(255, 130, 40, .28), transparent 65%); animation: bfGlow 2.4s ease-in-out infinite alternate; }
-@keyframes bfFlame { from { transform: scaleY(.88) skewX(-3deg); } to { transform: scaleY(1.08) skewX(3deg); } }
-@keyframes bfGlow { to { opacity: .65; } }
+
 /* cyberpunk: flying cars (two tail lights) crossing between the towers, the ad screen flickers */
-.scene-cyber .car { left: -60px; width: 34px; height: 5px; border-radius: 3px; background: linear-gradient(90deg, #ff2a6d 0 30%, transparent 30% 70%, #ff2a6d 70%); box-shadow: 0 0 10px 2px rgba(255, 42, 109, .7); animation: carFly linear infinite; }
-.scene-cyber .car:nth-child(2n) { background: linear-gradient(90deg, #05d9e8 0 30%, transparent 30% 70%, #05d9e8 70%); box-shadow: 0 0 10px 2px rgba(5, 217, 232, .7); animation-direction: reverse; }
-@keyframes carFly { to { transform: translateX(calc(100vw + 120px)) translateY(-3vh); } }
-.scene-cyber .cy-ad { animation: cyAd 3s steps(2) infinite; }
-@keyframes cyAd { 50% { opacity: .5; } }
+
+
 /* Windows 95: desktop icons down the side */
-.scene-classic .w95-icons { position: absolute; left: 22px; bottom: 120px; display: grid; gap: 22px; font-family: Tahoma, 'MS Sans Serif', sans-serif; }
-.scene-classic .w95-icons span { display: grid; justify-items: center; gap: 4px; width: 84px; color: #fff; text-align: center; }
-.scene-classic .w95-icons b { font-size: 32px; filter: drop-shadow(1px 1px 0 rgba(0,0,0,.6)); }
-.scene-classic .w95-icons small { font-size: 11px; padding: 0 3px; background: rgba(0, 0, 0, 0); }
-.scene-arcade .crt-lines { position: absolute; inset: 0; background: repeating-linear-gradient(0deg, rgba(0,0,0,.22) 0 2px, transparent 2px 4px); mix-blend-mode: multiply; }
-.scene-arcade .coin { position: absolute; left: 50%; bottom: 4vh; transform: translateX(-50%); font-family: 'Press Start 2P', monospace; font-size: 14px; color: #ffe14d; text-shadow: 0 0 8px rgba(255, 225, 77, .8); animation: coinBlink 1.2s steps(1) infinite; letter-spacing: 2px; }
-@keyframes coinBlink { 50% { opacity: 0; } }
+
 /* the suns sat behind the greeting at the top: moved to open sky */
-.scene-farm .farm-sun { right: 34vw; top: 9vh; }
-.scene-blocks .mc-sun { right: 34vw; top: 10vh; }
 
 /* ================= Home rows: take a card off, or drag it into your order (19 Dec) ================= */
 :is(.recent, .resume)[draggable="true"] { cursor: pointer; }
@@ -568,94 +268,22 @@ dialog .actions > .btn:not(.icon) { min-width: 108px; padding-inline: 22px; }
 /* =====================================================================================================
    19 Dec (v3): the redrawn scenes' moving parts
    ===================================================================================================== */
-.scene-souls .sl-sign { position: absolute; top: 9vh; left: 13vw; width: 130px; height: 130px; border-radius: 50%; background: radial-gradient(circle, #050403 58%, #2a0d02 64%, transparent 70%);
-  box-shadow: 0 0 0 3px rgba(255, 110, 30, .85), 0 0 26px 8px rgba(255, 90, 20, .45), 0 0 120px 40px rgba(255, 70, 10, .12); animation: slSign 6s ease-in-out infinite alternate; }
-@keyframes slSign { to { box-shadow: 0 0 0 4px rgba(255, 140, 50, .95), 0 0 40px 12px rgba(255, 100, 20, .55), 0 0 160px 60px rgba(255, 70, 10, .16); } }
-.scene-souls .sl-flames path { transform-box: fill-box; transform-origin: 50% 100%; animation: slFlame .9s ease-in-out infinite alternate; }
-.scene-souls .sl-flames .sl-f2 { animation-duration: .7s; animation-delay: -.3s; }
-.scene-souls .sl-flames .sl-f3 { animation-duration: 1.1s; animation-delay: -.5s; }
-@keyframes slFlame { from { transform: scale(.92, .86) skewX(-3deg); opacity: .9; } to { transform: scale(1.06, 1.1) skewX(3deg); opacity: 1; } }
-.scene-souls .sl-glow { animation: slGlow 2.6s ease-in-out infinite alternate; }
-@keyframes slGlow { from { opacity: .75; } to { opacity: 1; } }
-.scene-souls .sl-coil, .scene-souls .sl-embers { animation: slGlow 1.6s ease-in-out infinite alternate; }
-.scene-souls .ember { bottom: 6vh; }
 
-.scene-blocks .mc-torch { animation: slGlow .5s steps(2) infinite alternate; }
 
-.scene-glass .gl-aur { animation: glAur 14s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: 50% 50%; }
-.scene-glass .gl-aur.a2 { animation-duration: 19s; animation-direction: alternate-reverse; }
-@keyframes glAur { from { transform: translateX(-3%) scaleY(.85); opacity: .7; } to { transform: translateX(3%) scaleY(1.15); opacity: 1; } }
-.scene-glass .gl-pane { animation: glPane 16s ease-in-out infinite alternate; }
-.scene-glass .gl-pane.p1 { animation-duration: 21s; animation-delay: -6s; } .scene-glass .gl-pane.p2 { animation-duration: 18s; animation-delay: -11s; }
-.scene-glass .gl-pane.p3 { animation-duration: 24s; animation-delay: -3s; } .scene-glass .gl-pane.p4 { animation-duration: 19s; animation-delay: -9s; }
-@keyframes glPane { to { translate: 0 -26px; } }
 
-.scene-aero .ae-flare { position: absolute; top: 4vh; right: 14vw; width: 420px; height: 420px; border-radius: 50%; pointer-events: none;
-  background: repeating-conic-gradient(from 0deg, rgba(255,255,255,.22) 0 4deg, transparent 4deg 18deg); -webkit-mask: radial-gradient(circle, #000 10%, transparent 68%); animation: aeSpin 80s linear infinite; }
-@keyframes aeSpin { to { transform: rotate(360deg); } }
-.scene-aero .ae-sw { animation: aeSw 12s ease-in-out infinite alternate; }
-.scene-aero .ae-sw.s2 { animation-duration: 16s; }
-@keyframes aeSw { to { transform: translateY(-18px); } }
-.scene-aero .ae-ripple { animation: slGlow 3s ease-in-out infinite alternate; }
-.scene-aero .ae-leaf { top: -30px; width: 22px; height: 12px; border-radius: 0 14px 0 14px; background: linear-gradient(135deg, #c8ff7a, #2f9a1c); box-shadow: inset 0 1px 2px rgba(255,255,255,.7); animation: leafFall linear infinite; }
 
-.scene-wood .wd-bulb { animation: slGlow 4s ease-in-out infinite alternate; }
-.scene-calm .ca-shim { animation: slGlow 4s ease-in-out infinite alternate; }
-.scene-calm .ca-shim:nth-of-type(3n) { animation-duration: 6s; animation-delay: -2s; }
-.scene-calm .ca-lantern { animation: slGlow 2s ease-in-out infinite alternate; }
-.scene-calm .cloud { background: rgba(255, 248, 240, .7); }
 
-.scene-arcade .ar-bulb { animation: slGlow 1.2s steps(1) infinite alternate; }
-.scene-arcade .ar-bulb.b1 { animation-delay: -.4s; } .scene-arcade .ar-bulb.b2 { animation-delay: -.8s; }
-.scene-arcade .ar-scr { animation: slGlow 1.8s ease-in-out infinite alternate; }
-.scene-arcade .ar-coin { animation: slGlow 1s ease-in-out infinite alternate; }
-.scene-arcade .star { background: #c9b8ff; }
 
-.scene-vintage .vt-shade { animation: slGlow 5s ease-in-out infinite alternate; }
-.scene-jazz .jz-flame, .scene-jazz .jz-bulb { animation: slGlow 1.4s ease-in-out infinite alternate; }
-.scene-jazz .jz-bulb:nth-of-type(2n) { animation-delay: -.7s; }
 
-.scene-pirate .pr-ship { animation: prBob 5s ease-in-out infinite alternate; transform-box: view-box; transform-origin: 0 60px; }
-@keyframes prBob { from { transform: rotate(-1.6deg) translateY(0); } to { transform: rotate(1.6deg) translateY(8px); } }
-.scene-pirate .pr-flag { transform-box: fill-box; transform-origin: 0 50%; animation: prFlag 1.4s ease-in-out infinite alternate; }
-@keyframes prFlag { to { transform: skewY(5deg) scaleX(.94); } }
-.scene-pirate .pr-glint { animation: slGlow 2.2s ease-in-out infinite alternate; }
 
-.scene-night .nt-fan { transform-box: view-box; transform-origin: 0 -8px; animation: aeSpin .35s linear infinite; }
-.scene-night .nt-btn { animation: slGlow 1.6s steps(1) infinite alternate; }
-.scene-farm .fm-mill { transform-box: view-box; transform-origin: 0 -124px; animation: aeSpin 14s linear infinite; }
-.scene-farm .fm-chick { animation: fmPeck 2.4s steps(1) infinite; }
-.scene-farm .fm-chick:nth-of-type(2n) { animation-delay: -1.1s; }
-@keyframes fmPeck { 50% { translate: 0 3px; } }
-.scene-cyber .cy-koi { animation: cyKoi 9s ease-in-out infinite alternate; }
-@keyframes cyKoi { from { transform: translate(-30px, 8px); opacity: .7; } to { transform: translate(30px, -8px); opacity: 1; } }
+
+
+
 
 /* ---------- easy on the eyes: nothing in a scene blinks hard or flickers; lights breathe slowly instead ---------- */
-.scene-svg { direction: ltr; }
-#scene .flicker, #scene .f2, .scene-arcade .ar-sign, .scene-jazz .jz-neon { animation: eyeGlow 6s ease-in-out infinite alternate !important; }
 @keyframes eyeGlow { from { opacity: .82; } to { opacity: 1; } }
-.scene-arcade .ar-bulb { animation: eyeGlow 3s ease-in-out infinite alternate !important; }
-.scene-arcade .ar-bulb.b1 { animation-delay: -1s !important; } .scene-arcade .ar-bulb.b2 { animation-delay: -2s !important; }
-.scene-arcade .ar-scr, .scene-arcade .ar-coin { animation: eyeGlow 4s ease-in-out infinite alternate !important; }
-.scene-arcade .coin { animation: eyeGlow 3s ease-in-out infinite alternate !important; }
-.scene-arcade .crt-lines { opacity: .45; }
-.scene-cyber .cy-ad { animation: none !important; }
-.scene-cyber .rain { opacity: .25 !important; }
-.scene-night .nt-btn { animation: eyeGlow 3s ease-in-out infinite alternate !important; }
-.scene-night .nt-static { opacity: .025 !important; animation: none !important; }
-.scene-night .nt-screen, .scene-night .nt-rec { animation: eyeGlow 3s ease-in-out infinite alternate !important; }
-.scene-night .nt-lamp { animation: eyeGlow 7s ease-in-out infinite alternate !important; }
-.scene-vintage .grain { animation: none !important; opacity: .3; }
-.scene-blocks .mc-torch, .scene-jazz .jz-flame, .scene-souls .sl-coil, .scene-souls .sl-embers { animation-duration: 3s !important; }
-.scene-souls .sl-flames path { animation-duration: 1.6s !important; }
-.scene-souls .sl-flames .sl-f2 { animation-duration: 1.3s !important; } .scene-souls .sl-flames .sl-f3 { animation-duration: 1.9s !important; }
-.scene-night .nt-fan { animation-duration: 1.2s !important; }
-.scene-wizard .wz-shoot { animation-duration: 18s !important; }
-.scene-miami::before { display: none; }
-.scene-aero .scene-svg { filter: saturate(.9) brightness(.96); }
-.scene-glass .spark { box-shadow: 0 0 6px rgba(160,190,255,.6); }
+
 body .topbar h1 { animation: none !important; }
-body[data-theme="night"]::before { animation: eyeGlow 2.5s ease-in-out infinite alternate !important; }
 
 /* =====================================================================================================
    20. بدون ثيم (غامق) — the plain theme in dark: flat, quiet, soft greys, nothing moving
@@ -672,15 +300,335 @@ body[data-theme="plaindark"] :is(.tile .cover, .shelf-card, .mini .cover, .recen
 body[data-theme="plaindark"] .tile:hover .cover, body[data-theme="plaindark"] .tile:focus .cover { transform: translateY(-4px); box-shadow: 0 0 0 2px #5b8def, 0 14px 30px rgba(0,0,0,.4); }
 body[data-theme="plaindark"] .topbar h1 { font-weight: 700; }
 body[data-theme="plaindark"] .shelf-card .meta { text-shadow: 0 1px 6px rgba(0,0,0,.6); }
-.scene-najdi .nj-flame { transform-box: fill-box; transform-origin: 50% 100%; animation: slFlame 1.6s ease-in-out infinite alternate; }
-.scene-blocks .mc-float { animation: mcFloat 7s ease-in-out infinite alternate; }
-.scene-blocks .mc-float.f2 { animation-duration: 9s; animation-delay: -3s; } .scene-blocks .mc-float.f3 { animation-duration: 8s; animation-delay: -5s; }
-@keyframes mcFloat { to { transform: translateY(-14px); } }
-.scene-blocks .mc-island { animation: mcFloat 12s ease-in-out infinite alternate; }
-.scene-pirate .pr-front { animation: prSea 6s ease-in-out infinite alternate; }
-@keyframes prSea { to { transform: translateX(-25px); } }
-.scene-pirate .pr-foam { animation: eyeGlow 3s ease-in-out infinite alternate; }
+
+
 
 /* the blurred backdrop sits on its own layer: fading between pictures doesn't redraw the blur over the whole page */
 #bg .bg-layer { will-change: opacity; transform: translateZ(0); backface-visibility: hidden; }
 #bg { contain: strict; }
+
+/* =====================================================================================================
+   The themes (23 Dec 2026). One system for all of them:
+   - a painting of its own behind everything (assets/scene-<id>.svg, put up by scenes.js);
+   - page cards, buttons, covers and windows all take their colours from the lines below, so nothing keeps
+     the same colours from one theme to the next;
+   - one frame for covers (--frame), one for the chosen one (--frame-on), and one small touch nobody else has.
+   --k1..--k4: the four colours of the page cards. --veil: the layer between the painting and an inner page.
+   ===================================================================================================== */
+[data-theme="glass"] {
+  --font: 'Tajawal', 'Segoe UI', sans-serif; --title-font: 'Tajawal', 'Tajawal', sans-serif;
+  --bg: #0a121f; --text: #eef5fb; --muted: color-mix(in srgb, #eef5fb 78%, transparent); --veil: rgba(6,12,20,.35);
+  --card: rgba(190,225,255,.09); --card-hover: rgba(190,225,255,.17); --border: rgba(205,232,255,.2); --panel: #101c2b; --panel-text: #eef5fb;
+  --accent: #9fd4f5; --accent-text: #06202f; --ring: #9fd4f5; --sec-line: #9fd4f5;
+  --radius: 22px; --r-cover: 16px; --r-btn: 999px; --blur: blur(22px) saturate(150%); --gloss: none; --bevel: none;
+  --tint: color-mix(in srgb, #0a121f 78%, transparent); --k1: #28506e; --k2: #24596a; --k3: #2c4a72; --k4: #3a4f6e;
+}
+[data-theme="aero"] {
+  --font: 'Cairo', 'Segoe UI', sans-serif; --title-font: 'Cairo', 'Tajawal', sans-serif;
+  --bg: #bfe6f7; --text: #0a3350; --muted: color-mix(in srgb, #0a3350 78%, transparent); --veil: rgba(236,249,255,.6);
+  --card: rgba(255,255,255,.62); --card-hover: rgba(255,255,255,.86); --border: rgba(255,255,255,.95); --panel: #eef9ff; --panel-text: #0a3350;
+  --accent: #0b78bd; --accent-text: #ffffff; --ring: #0b78bd; --sec-line: #0b78bd;
+  --radius: 16px; --r-cover: 12px; --r-btn: 999px; --blur: blur(12px); --gloss: none; --bevel: none;
+  --tint: color-mix(in srgb, #bfe6f7 78%, transparent); --k1: #1479ba; --k2: #1f9a83; --k3: #2a8fce; --k4: #4c9b34;
+}
+[data-theme="wood"] {
+  --font: 'Almarai', 'Segoe UI', sans-serif; --title-font: 'Mirza', 'Tajawal', sans-serif;
+  --bg: #2a170c; --text: #fbeedb; --muted: color-mix(in srgb, #fbeedb 78%, transparent); --veil: rgba(26,13,6,.5);
+  --card: rgba(58,32,16,.82); --card-hover: rgba(84,48,24,.92); --border: rgba(226,176,100,.42); --panel: #33200f; --panel-text: #fbeedb;
+  --accent: #e9b765; --accent-text: #2a1608; --ring: #e9b765; --sec-line: #e9b765;
+  --radius: 10px; --r-cover: 6px; --r-btn: 8px; --blur: none; --gloss: none; --bevel: none;
+  --tint: color-mix(in srgb, #2a170c 78%, transparent); --k1: #7a4a26; --k2: #6a3b20; --k3: #85552c; --k4: #5d3a24;
+}
+[data-theme="jazz"] {
+  --font: 'Tajawal', 'Segoe UI', sans-serif; --title-font: 'Cinzel','Aref Ruqaa', 'Tajawal', sans-serif;
+  --bg: #1c070c; --text: #fbeadb; --muted: color-mix(in srgb, #fbeadb 78%, transparent); --veil: rgba(20,4,8,.5);
+  --card: rgba(48,12,20,.8); --card-hover: rgba(82,22,34,.9); --border: rgba(224,178,116,.36); --panel: #26090f; --panel-text: #fbeadb;
+  --accent: #e4b36e; --accent-text: #2a0a0f; --ring: #e4b36e; --sec-line: #e4b36e;
+  --radius: 8px; --r-cover: 4px; --r-btn: 999px; --blur: none; --gloss: none; --bevel: none;
+  --tint: color-mix(in srgb, #1c070c 78%, transparent); --k1: #7a1a2c; --k2: #5c1626; --k3: #8a3030; --k4: #4a1a2e;
+}
+[data-theme="neon"] {
+  --font: 'Tajawal', 'Segoe UI', sans-serif; --title-font: 'Orbitron','Cairo', 'Tajawal', sans-serif;
+  --bg: #120828; --text: #fbeffb; --muted: color-mix(in srgb, #fbeffb 78%, transparent); --veil: rgba(12,5,30,.5);
+  --card: rgba(52,22,92,.72); --card-hover: rgba(86,34,130,.85); --border: rgba(255,122,184,.38); --panel: #1c0d3a; --panel-text: #fbeffb;
+  --accent: #ff7ab8; --accent-text: #2a0630; --ring: #ff7ab8; --sec-line: #ff7ab8;
+  --radius: 12px; --r-cover: 8px; --r-btn: 8px; --blur: none; --gloss: none; --bevel: none;
+  --tint: color-mix(in srgb, #120828 78%, transparent); --k1: #7a2583; --k2: #a13277; --k3: #55268f; --k4: #c25a66;
+}
+[data-theme="calm"] {
+  --font: 'Almarai', 'Segoe UI', sans-serif; --title-font: 'Almarai', 'Tajawal', sans-serif;
+  --bg: #e4e6e2; --text: #22393b; --muted: color-mix(in srgb, #22393b 78%, transparent); --veil: rgba(243,243,238,.55);
+  --card: rgba(255,255,255,.66); --card-hover: rgba(255,255,255,.92); --border: rgba(60,98,98,.16); --panel: #f6f5f0; --panel-text: #22393b;
+  --accent: #3b6f70; --accent-text: #ffffff; --ring: #3b6f70; --sec-line: #3b6f70;
+  --radius: 26px; --r-cover: 20px; --r-btn: 999px; --blur: none; --gloss: none; --bevel: none;
+  --tint: color-mix(in srgb, #e4e6e2 78%, transparent); --k1: #4f7d7e; --k2: #6a8b83; --k3: #5b7690; --k4: #8d8370;
+}
+[data-theme="cyber"] {
+  --font: 'Tajawal', 'Segoe UI', sans-serif; --title-font: 'Orbitron','Changa', 'Tajawal', sans-serif;
+  --bg: #071017; --text: #e9f6f3; --muted: color-mix(in srgb, #e9f6f3 78%, transparent); --veil: rgba(4,10,15,.5);
+  --card: rgba(12,34,42,.86); --card-hover: rgba(20,56,66,.94); --border: rgba(92,206,200,.32); --panel: #0b1a22; --panel-text: #e9f6f3;
+  --accent: #f4e02c; --accent-text: #14150a; --ring: #f4e02c; --sec-line: #f4e02c;
+  --radius: 0px; --r-cover: 0px; --r-btn: 0px; --blur: none; --gloss: none; --bevel: none;
+  --tint: color-mix(in srgb, #071017 78%, transparent); --k1: #17505a; --k2: #1c3f4e; --k3: #5a5a1e; --k4: #234a44;
+}
+[data-theme="miami"] {
+  --font: 'Cairo', 'Segoe UI', sans-serif; --title-font: 'Lalezar', 'Tajawal', sans-serif;
+  --bg: #3a1f52; --text: #fff3ea; --muted: color-mix(in srgb, #fff3ea 78%, transparent); --veil: rgba(40,16,58,.45);
+  --card: rgba(70,32,86,.72); --card-hover: rgba(112,48,112,.86); --border: rgba(255,206,160,.36); --panel: #35194a; --panel-text: #fff3ea;
+  --accent: #ffb47a; --accent-text: #3a1440; --ring: #ffb47a; --sec-line: #ffb47a;
+  --radius: 18px; --r-cover: 12px; --r-btn: 999px; --blur: none; --gloss: none; --bevel: none;
+  --tint: color-mix(in srgb, #3a1f52 78%, transparent); --k1: #b04a78; --k2: #c96a5c; --k3: #7d3f88; --k4: #d08a56;
+}
+[data-theme="farm"] {
+  --font: 'Tajawal', 'Segoe UI', sans-serif; --title-font: 'Baloo Bhaijaan 2', 'Tajawal', sans-serif;
+  --bg: #cfe8c4; --text: #3d2411; --muted: color-mix(in srgb, #3d2411 78%, transparent); --veil: rgba(250,243,218,.6);
+  --card: #f6e4b8; --card-hover: #fff2cf; --border: #9a6535; --panel: #f9ebc8; --panel-text: #3d2411;
+  --accent: #b3501f; --accent-text: #fff8e6; --ring: #b3501f; --sec-line: #b3501f;
+  --radius: 8px; --r-cover: 6px; --r-btn: 8px; --blur: none; --gloss: none; --bevel: none;
+  --tint: color-mix(in srgb, #cfe8c4 78%, transparent); --k1: #4f8a3c; --k2: #b3652c; --k3: #3f7f8c; --k4: #a88424;
+}
+[data-theme="blocks"] {
+  --font: 'Tajawal', 'Segoe UI', sans-serif; --title-font: 'Changa', 'Tajawal', sans-serif;
+  --bg: #b9d7f3; --text: #17283a; --muted: color-mix(in srgb, #17283a 78%, transparent); --veil: rgba(226,238,248,.62);
+  --card: #d9dcd6; --card-hover: #eceee9; --border: #6f756d; --panel: #e6e8e2; --panel-text: #17283a;
+  --accent: #3f7a2a; --accent-text: #ffffff; --ring: #3f7a2a; --sec-line: #3f7a2a;
+  --radius: 0px; --r-cover: 0px; --r-btn: 0px; --blur: none; --gloss: none; --bevel: none;
+  --tint: color-mix(in srgb, #b9d7f3 78%, transparent); --k1: #5b9a3a; --k2: #7d5a36; --k3: #3b7fc0; --k4: #7c858a;
+}
+[data-theme="arcade"] {
+  --font: 'Tajawal', 'Segoe UI', sans-serif; --title-font: 'Press Start 2P','Lemonada', 'Tajawal', sans-serif;
+  --bg: #0b0618; --text: #f1ecff; --muted: color-mix(in srgb, #f1ecff 78%, transparent); --veil: rgba(8,4,18,.5);
+  --card: rgba(28,18,56,.88); --card-hover: rgba(48,30,92,.95); --border: rgba(104,224,255,.42); --panel: #140c2a; --panel-text: #f1ecff;
+  --accent: #5fe3ff; --accent-text: #08121c; --ring: #5fe3ff; --sec-line: #5fe3ff;
+  --radius: 6px; --r-cover: 4px; --r-btn: 4px; --blur: none; --gloss: none; --bevel: none;
+  --tint: color-mix(in srgb, #0b0618 78%, transparent); --k1: #4b2a92; --k2: #8c2a72; --k3: #1f6480; --k4: #2c7a58;
+}
+[data-theme="souls"] {
+  --font: 'Tajawal', 'Segoe UI', sans-serif; --title-font: 'Cinzel','Rakkas', 'Tajawal', sans-serif;
+  --bg: #12100f; --text: #efe4d3; --muted: color-mix(in srgb, #efe4d3 78%, transparent); --veil: rgba(8,6,5,.45);
+  --card: rgba(26,21,18,.86); --card-hover: rgba(48,38,30,.94); --border: rgba(196,156,98,.34); --panel: #191412; --panel-text: #efe4d3;
+  --accent: #e59a4c; --accent-text: #1c0f06; --ring: #e59a4c; --sec-line: #e59a4c;
+  --radius: 3px; --r-cover: 2px; --r-btn: 3px; --blur: none; --gloss: none; --bevel: none;
+  --tint: color-mix(in srgb, #12100f 78%, transparent); --k1: #4a3a2c; --k2: #3a322c; --k3: #5a3a24; --k4: #35302f;
+}
+[data-theme="pirate"] {
+  --font: 'Cairo', 'Segoe UI', sans-serif; --title-font: 'Marhey', 'Tajawal', sans-serif;
+  --bg: #0f4863; --text: #fdf6e4; --muted: color-mix(in srgb, #fdf6e4 78%, transparent); --veil: rgba(6,40,60,.5);
+  --card: rgba(12,60,84,.84); --card-hover: rgba(20,86,114,.94); --border: rgba(247,225,176,.5); --panel: #0e3d56; --panel-text: #fdf6e4;
+  --accent: #f6cf7e; --accent-text: #33200c; --ring: #f6cf7e; --sec-line: #f6cf7e;
+  --radius: 12px; --r-cover: 8px; --r-btn: 10px; --blur: none; --gloss: none; --bevel: none;
+  --tint: color-mix(in srgb, #0f4863 78%, transparent); --k1: #1b6f86; --k2: #8a4a30; --k3: #14577a; --k4: #2d7d74;
+}
+[data-theme="najdi"] {
+  --font: 'Tajawal', 'Segoe UI', sans-serif; --title-font: 'El Messiri', 'Tajawal', sans-serif;
+  --bg: #321a26; --text: #fdeedb; --muted: color-mix(in srgb, #fdeedb 78%, transparent); --veil: rgba(30,12,18,.5);
+  --card: rgba(74,36,34,.86); --card-hover: rgba(112,56,44,.94); --border: rgba(240,190,130,.4); --panel: #3a1c22; --panel-text: #fdeedb;
+  --accent: #f2b56b; --accent-text: #33150f; --ring: #f2b56b; --sec-line: #f2b56b;
+  --radius: 6px; --r-cover: 4px; --r-btn: 6px; --blur: none; --gloss: none; --bevel: none;
+  --tint: color-mix(in srgb, #321a26 78%, transparent); --k1: #8f4a36; --k2: #6d3440; --k3: #a8643a; --k4: #57344a;
+}
+[data-theme="vintage"] {
+  --font: 'Tajawal', 'Segoe UI', sans-serif; --title-font: 'Amiri', 'Tajawal', sans-serif;
+  --bg: #1c110a; --text: #f5e8d2; --muted: color-mix(in srgb, #f5e8d2 78%, transparent); --veil: rgba(14,8,4,.5);
+  --card: rgba(40,25,15,.88); --card-hover: rgba(66,42,25,.95); --border: rgba(214,174,112,.34); --panel: #24160d; --panel-text: #f5e8d2;
+  --accent: #dcb06c; --accent-text: #24140a; --ring: #dcb06c; --sec-line: #dcb06c;
+  --radius: 6px; --r-cover: 3px; --r-btn: 999px; --blur: none; --gloss: none; --bevel: none;
+  --tint: color-mix(in srgb, #1c110a 78%, transparent); --k1: #7a3524; --k2: #5a4426; --k3: #3f4a34; --k4: #6a4a30;
+}
+[data-theme="night"] {
+  --font: 'Tajawal', 'Segoe UI', sans-serif; --title-font: 'VT323','Changa', 'Tajawal', sans-serif;
+  --bg: #080b0b; --text: #e3ebe2; --muted: color-mix(in srgb, #e3ebe2 78%, transparent); --veil: rgba(2,4,4,.45);
+  --card: rgba(18,26,24,.88); --card-hover: rgba(34,48,44,.95); --border: rgba(176,206,180,.24); --panel: #0f1514; --panel-text: #e3ebe2;
+  --accent: #ff7566; --accent-text: #220806; --ring: #ff7566; --sec-line: #ff7566;
+  --radius: 2px; --r-cover: 2px; --r-btn: 4px; --blur: none; --gloss: none; --bevel: none;
+  --tint: color-mix(in srgb, #080b0b 78%, transparent); --k1: #2f4640; --k2: #3a4a3e; --k3: #4a302c; --k4: #2c3d44;
+}
+[data-theme="wizard"] {
+  --font: 'Tajawal', 'Segoe UI', sans-serif; --title-font: 'Cinzel','Amiri', 'Tajawal', sans-serif;
+  --bg: #0b1730; --text: #eef3f7; --muted: color-mix(in srgb, #eef3f7 78%, transparent); --veil: rgba(5,12,28,.45);
+  --card: rgba(18,38,72,.82); --card-hover: rgba(30,60,106,.93); --border: rgba(240,208,136,.36); --panel: #0f1f3e; --panel-text: #eef3f7;
+  --accent: #f1cb7c; --accent-text: #1c1604; --ring: #f1cb7c; --sec-line: #f1cb7c;
+  --radius: 14px; --r-cover: 8px; --r-btn: 999px; --blur: none; --gloss: none; --bevel: none;
+  --tint: color-mix(in srgb, #0b1730 78%, transparent); --k1: #27507e; --k2: #3a3f7c; --k3: #1f5f74; --k4: #4d4a72;
+}
+/* light skies: dark ink with a light halo */
+:is([data-theme="blocks"]) { --halo: 0 1px 1px rgba(255,255,255,.9), 0 0 8px rgba(255,255,255,.7); }
+[data-theme="classic"] { --r-btn: 0px; --r-cover: 0px; --bg: #6fb0cc; --veil: rgba(214, 232, 240, .55); --k1: #1f5f86; --k2: #2f6f6a; --k3: #3a4a8c; --k4: #6a5a7a; }
+[data-theme="plain"] { --veil: transparent; --k1: #44546a; --k2: #3d6472; --k3: #51598a; --k4: #6b5a72; }
+[data-theme="plaindark"] { --veil: transparent; --k1: #2c3442; --k2: #2a3a42; --k3: #333850; --k4: #3c3444; --shadow: 0 2px 10px rgba(0,0,0,.25); }
+
+/* the painting */
+#scene { background: var(--art, none) center / cover no-repeat; }
+#scene .pt { position: absolute; border-radius: 50%; pointer-events: none; }
+#veil, body.dark-ink #veil { background: var(--veil, rgba(8, 8, 12, .5)); }
+/* inside a page: a tiny copy of the painting, stretched, is soft by itself. (A blur over the whole screen was worked out again with
+   every scroll and every hover: that was the heaviest thing in the app.) */
+body:not(.home):not(.afk) #scene { opacity: .42; filter: none; background-image: var(--soft, var(--art, none)); }
+/* the art behind a game: blurred at an eighth of the size, then stretched. Same look, a small part of the work */
+#bg .bg-layer { inset: auto; left: -2%; top: -2%; width: 13%; height: 13%; transform: scale(8); transform-origin: 0 0; filter: blur(3px) brightness(.8) saturate(1.1); transition: opacity .35s ease; }
+#scene { contain: strict; }
+.shelf-card .art img.cov { position: absolute; inset: 0; }
+/* an episode from your disk: same as a site, nothing behind it is drawn, and no blur over the video (the bar's buttons had one) */
+body.playing-video :is(#scene, #bg, #view, .topbar, #dock) { visibility: hidden !important; }
+body.playing-video *, body.playing-video *::before, body.playing-video *::after { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+body.playing-video *:not(#player, #player *, #toast) { animation-play-state: paused !important; }
+#player { contain: strict; } .pl-top { will-change: opacity; }
+/* home: a light shade where the words are, so the painting stays clear and the words stay readable */
+body.home:not(.afk) #scene::after { background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 48%, transparent) 0, transparent 20%, transparent 60%, color-mix(in srgb, var(--bg) 28%, transparent) 100%); }
+body.home:not(.art-strong) #bg .bg-layer.on { opacity: .05; } body.home:not(.art-strong) #bg.has-image .bg-tint { opacity: 0; }
+
+/* page cards: the theme's own four colours; the big faint icon stays */
+.shelf-card { --kc: var(--k1); }
+.shelf-card:nth-child(4n+2) { --kc: var(--k2); } .shelf-card:nth-child(4n+3) { --kc: var(--k3); } .shelf-card:nth-child(4n) { --kc: var(--k4); }
+.pg-scene { background: linear-gradient(160deg, color-mix(in srgb, var(--kc) 88%, #fff), var(--kc) 45%, color-mix(in srgb, var(--kc) 72%, #000)); }
+.pg-scene svg { color: rgba(255, 255, 255, .13); }
+.shelf-card .art:has(.pg-scene) { opacity: 1; }
+.shelf-card .shade { background: linear-gradient(180deg, transparent 40%, rgba(0, 0, 0, .45)); }
+.shelf-card .meta, .shelf-card .icon { color: #fff; }
+.shelf-card.add { background: var(--card); color: var(--text); font-size: 28px; }
+
+/* one shape for everything in a theme */
+.shelf-card { border-radius: var(--radius); }
+:is(.tile, .mini, .recent) .cover, .mini.more { border-radius: var(--r-cover, var(--radius)); }
+.resume, .cal-mini { border-radius: var(--radius); }
+body :is(.btn, .chip, .seg, .seg button, .tabs button, .pg-search, .bchip, .temp-chip, #spotifyBar) { border-radius: var(--r-btn, 999px); }
+body :is(.btn.icon.round, .btn.round) { border-radius: min(50%, var(--r-btn, 999px)); }
+
+body:is(.t2) :is(.tile .cover, .mini .cover, .recent .cover, .shelf-card) { border: 0; box-shadow: var(--frame); }
+body:is(.t2) :is(.tile:hover .cover, .tile:focus .cover, .mini:hover .cover, .mini:focus .cover, .recent:hover .cover, .recent:focus .cover, .shelf-card.focus, .shelf-card:hover) { box-shadow: var(--frame-on); }
+body:is(.t2) :is(.resume, .cal-mini) { border: 0; box-shadow: var(--frame); background: var(--card); }
+body:is(.t2) .resume:hover { background: var(--card-hover); }
+body:is(.t2) dialog { border: 1px solid var(--border); }
+.tile.is-new .cover { box-shadow: 0 0 0 2px var(--accent), var(--shadow); animation: none; } .tile.is-new .cover::after { display: none; }
+.tile .new-badge { background: var(--accent); color: var(--accent-text); border-radius: var(--r-btn, 999px); box-shadow: none; text-shadow: none; animation: none; }
+.t2 { --shadow: 0 8px 22px rgba(0, 0, 0, .32); --frame: 0 0 0 1px var(--border), var(--shadow); --frame-on: 0 0 0 3px var(--accent), 0 16px 34px rgba(0, 0, 0, .4); }
+
+/* lists skip what's off screen, which also cuts anything drawn outside a tile: leave room for the frames */
+body.t2 .tiles .tile { padding: 8px; margin: -8px; } body.t2 .tile:focus-visible, body.t2 .shelf-card:focus-visible { outline: none; }
+/* small names on a bright painting get a light plate under them */
+body:is([data-theme="aero"], [data-theme="farm"], [data-theme="blocks"], [data-theme="calm"], [data-theme="classic"]) .recent .label { width: fit-content; max-width: 100%; margin-inline: auto; padding: 1px 8px; border-radius: min(8px, var(--r-btn, 8px)); background: color-mix(in srgb, var(--panel) 82%, transparent); color: var(--panel-text); text-shadow: none; }
+
+/* 1. زجاجي: a lit edge on every pane, brighter along the top */
+.t2[data-theme="glass"] { --frame: inset 0 1px 0 rgba(255,255,255,.42), inset 0 0 0 1px rgba(205,232,255,.16), 0 14px 36px rgba(0,8,20,.4); --frame-on: inset 0 1px 0 #fff, inset 0 0 0 1px rgba(225,243,255,.75), 0 0 0 3px rgba(159,212,245,.35), 0 20px 44px rgba(0,8,20,.5); }
+.t2[data-theme="glass"] .pg-scene { opacity: .72; }
+.t2[data-theme="glass"] :is(.btn:not(.primary), .seg, .pg-search) { box-shadow: inset 0 1px 0 rgba(255,255,255,.28); }
+
+/* 2. Frutiger Aero: a wet shine over the top half, and covers mirrored on the floor */
+.t2[data-theme="aero"] { --shadow: 0 8px 20px rgba(8,66,110,.24); --frame: 0 0 0 2px rgba(255,255,255,.85), var(--shadow); --frame-on: 0 0 0 3px #fff, 0 0 0 6px #1b91d6, 0 16px 32px rgba(8,66,110,.34); }
+.t2[data-theme="aero"] .shelf-card .shade { background: linear-gradient(180deg, rgba(255,255,255,.5), rgba(255,255,255,.1) 46%, transparent 47%, rgba(0,30,60,.3)); }
+.t2[data-theme="aero"] .btn:not(.primary):not(.danger), .t2[data-theme="aero"] .seg { background: linear-gradient(180deg, #fff, #e3f4fd 48%, #c4e6f8 52%, #e6f7ff); border-color: rgba(30,120,180,.4); color: #0a3350; }
+.t2[data-theme="aero"] :is(.btn.primary, .chip.on, .seg button.on) { background: linear-gradient(180deg, #3fa4dd, #1583c6 48%, #0668a8 52%, #1583c6); color: #fff; }
+.t2[data-theme="aero"] .tile .cover { -webkit-box-reflect: below 3px linear-gradient(transparent 82%, rgba(255,255,255,.2)); }
+
+/* 3. كلاسيك خشبي: brass round everything, headings on a brass nail */
+.t2[data-theme="wood"] { --frame: 0 0 0 1px #3a1f0d, 0 0 0 3px #b98743, 0 0 0 4px #3a1f0d, 0 10px 22px rgba(12,5,1,.55); --frame-on: 0 0 0 1px #3a1f0d, 0 0 0 4px #f4cf85, 0 0 0 5px #3a1f0d, 0 16px 30px rgba(12,5,1,.6); }
+.t2[data-theme="wood"] :is(.btn.primary, .chip.on, .seg button.on) { background: linear-gradient(180deg, #f3d08b, #cf9a4c); color: #2a1608; box-shadow: inset 0 1px 0 rgba(255,255,255,.5), 0 2px 0 #7d5420; }
+.t2[data-theme="wood"] .section-title::before { width: 10px; height: 10px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #ffe9b8, #b98743 60%, #6b4719); }
+
+/* 4. جاز: a gold hairline inside the frame, like a ticket */
+.t2[data-theme="jazz"] { --frame: 0 0 0 1px rgba(224,178,116,.5), 0 10px 26px rgba(10,0,4,.55); --frame-on: 0 0 0 2px #f0c888, 0 16px 36px rgba(10,0,4,.65); }
+.t2[data-theme="jazz"] .shelf-card::after { content: ''; position: absolute; inset: 6px; z-index: 1; border: 1px solid rgba(240,200,136,.5); border-radius: 4px; pointer-events: none; }
+.t2[data-theme="jazz"] .section-title::before { width: 22px; height: 1px; border-radius: 0; }
+
+/* 5. نيون: a sunset line under what you land on */
+.t2[data-theme="neon"] { --frame: 0 0 0 1px rgba(255,122,184,.45), 0 10px 26px rgba(6,0,24,.5); --frame-on: 0 0 0 2px #ff7ab8, 0 6px 0 -1px #ffb36b, 0 18px 36px rgba(6,0,24,.6); }
+.t2[data-theme="neon"] :is(.btn.primary, .chip.on, .seg button.on) { background: linear-gradient(180deg, #ffb07c, #ff6fae); color: #2a0630; }
+.t2[data-theme="neon"] .section-title::before { height: 16px; width: 16px; border-radius: 50%; background: repeating-linear-gradient(180deg, #ffc27d 0 3px, #ff6fae 3px 5px, transparent 5px 6px); }
+
+/* 6. هادئ: no lines at all, only soft shade */
+.t2[data-theme="calm"] { --shadow: 0 10px 28px rgba(52,82,84,.18); --frame: var(--shadow); --frame-on: 0 0 0 3px #fff, 0 0 0 5px #3b6f70, 0 18px 40px rgba(52,82,84,.28); }
+.t2[data-theme="calm"] .section-title::before { width: 8px; height: 8px; border-radius: 50%; }
+
+/* 8. سايبربانك: one cut corner, a yellow tag beside headings */
+.t2[data-theme="cyber"] { --cut: polygon(0 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%); --frame: inset 0 0 0 1px rgba(92,206,200,.5); --frame-on: inset 0 0 0 3px #f4e02c; }
+.t2[data-theme="cyber"] :is(.tile .cover, .mini .cover, .recent .cover, .shelf-card, .resume) { clip-path: var(--cut); }
+.t2[data-theme="cyber"] :is(.tile .cover, .mini .cover, .recent .cover, .shelf-card)::after { content: ''; position: absolute; inset: 0; z-index: 3; opacity: 1; box-shadow: inherit; pointer-events: none; }
+.t2[data-theme="cyber"] :is(.btn.primary, .chip.on, .seg button.on) { clip-path: polygon(0 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%); }
+.t2[data-theme="cyber"] .section-title::before { width: 22px; height: 12px; border-radius: 0; background: repeating-linear-gradient(90deg, #f4e02c 0 3px, transparent 3px 5px, #f4e02c 5px 6px, transparent 6px 9px); }
+
+/* 9. غروب ميامي (ستايل GTA 6): cards like prints from the beach */
+.t2[data-theme="miami"] { --frame: 0 0 0 2px rgba(255,240,226,.85), 0 12px 28px rgba(36,10,54,.45); --frame-on: 0 0 0 3px #fff3ea, 0 0 0 6px #ff8f6a, 0 18px 38px rgba(36,10,54,.55); }
+.t2[data-theme="miami"] :is(.btn.primary, .chip.on, .seg button.on) { background: linear-gradient(100deg, #ffc884, #ff9072); color: #3a1440; }
+
+/* 10. مزرعة (ستايل ستاردو): wooden pixel frames with stepped corners */
+.t2[data-theme="farm"] { --frame: 0 -3px 0 #7a4a22, 0 3px 0 #7a4a22, -3px 0 0 #7a4a22, 3px 0 0 #7a4a22, 0 7px 0 rgba(61,36,17,.28); --frame-on: 0 -4px 0 #b3501f, 0 4px 0 #b3501f, -4px 0 0 #b3501f, 4px 0 0 #b3501f, 0 9px 0 rgba(61,36,17,.3); --radius: 0px; --r-cover: 0px; }
+.t2[data-theme="farm"] :is(.btn, .pg-search, #spotifyBar) { border: 2px solid #9a6535; background: #f6e4b8; color: #3d2411; border-radius: 4px; box-shadow: inset 0 -3px 0 rgba(154,101,53,.28); }
+.t2[data-theme="farm"] :is(.btn.primary, .chip.on, .seg button.on) { background: #b3501f; color: #fff8e6; border-color: #7a3210; box-shadow: inset 0 -3px 0 rgba(0,0,0,.18); }
+.t2[data-theme="farm"] .section-title::before { width: 10px; height: 10px; border-radius: 0; background: #b3501f; box-shadow: 0 -4px 0 -2px #4f8a3c, 3px -5px 0 -3px #4f8a3c; }
+
+/* 11. مكعبات (ستايل ماينكرافت): every button and card is a block with a lit top and a dark bottom */
+.t2[data-theme="blocks"] { --frame: inset 3px 3px 0 rgba(255,255,255,.42), inset -3px -3px 0 rgba(0,0,0,.32), 0 6px 14px rgba(20,40,60,.3); --frame-on: 0 0 0 3px #fff, 0 0 0 6px #3f7a2a, 0 14px 26px rgba(20,40,60,.36); }
+.t2[data-theme="blocks"] :is(.shelf-card, .tile .cover, .mini .cover, .recent .cover)::after { content: ''; position: absolute; inset: 0; z-index: 2; opacity: 1; display: block; pointer-events: none; box-shadow: inset 3px 3px 0 rgba(255,255,255,.42), inset -3px -3px 0 rgba(0,0,0,.32); }
+.t2[data-theme="blocks"] :is(.btn, #spotifyBar) { border: 0; background: #d9dcd6; color: #17283a; box-shadow: inset 2px 2px 0 #fff, inset -2px -3px 0 #8d938a; }
+.t2[data-theme="blocks"] :is(.btn.primary, .chip.on, .seg button.on) { background: #3f7a2a; color: #fff; box-shadow: inset 2px 2px 0 #7dbb5a, inset -2px -3px 0 #28541a; }
+.t2[data-theme="blocks"] .section-title::before { width: 14px; height: 14px; border-radius: 0; background: linear-gradient(180deg, #67a83f 0 35%, #7d5a36 35%); }
+
+/* 12. أركيد قديم: a cyan and pink double edge, and an arrow on the one you're choosing */
+.t2[data-theme="arcade"] { --frame: 0 0 0 1px rgba(95,227,255,.55), 0 10px 24px rgba(0,0,0,.5); --frame-on: 0 0 0 2px #5fe3ff, 0 0 0 5px #0b0618, 0 0 0 7px #ff5fae, 0 16px 34px rgba(0,0,0,.6); }
+.t2[data-theme="arcade"] .topbar h1 { font-size: 20px; }
+.t2[data-theme="arcade"] :is(.tile:hover, .tile:focus) .label::before { content: '▶ '; color: #ff7fbe; font-size: .8em; }
+.t2[data-theme="arcade"] .section-title::before { width: 12px; height: 12px; border-radius: 0; background: conic-gradient(#5fe3ff 25%, #ff5fae 0 50%, #ffd15a 0 75%, #7dff9a 0); }
+
+/* 13. ظلام ونار (ستايل سولز): thin bronze, and an ember under what you land on */
+.t2[data-theme="souls"] { --frame: 0 0 0 1px rgba(196,156,98,.42), 0 12px 28px rgba(0,0,0,.6); --frame-on: 0 0 0 1px #f0c48a, 0 14px 30px -8px rgba(255,130,40,.75), 0 18px 40px rgba(0,0,0,.7); }
+.t2[data-theme="souls"] .section-title::before { width: 9px; height: 9px; border-radius: 0; rotate: 45deg; background: none; border: 1px solid #e59a4c; }
+.t2[data-theme="souls"] .btn.primary, .t2[data-theme="souls"] .chip.on, .t2[data-theme="souls"] .seg button.on { background: linear-gradient(180deg, #e9a65c, #b5672a); color: #1c0f06; }
+
+/* 14. بحر القراصنة (ستايل ون بيس): rope round the cards */
+.t2[data-theme="pirate"] { --frame: 0 0 0 3px #d9bd86, 0 12px 26px rgba(2,28,46,.5); --frame-on: 0 0 0 4px #f6cf7e, 0 18px 36px rgba(2,28,46,.6); }
+.t2[data-theme="pirate"] :is(.shelf-card, .tile .cover)::after { content: ''; position: absolute; inset: 5px; z-index: 2; opacity: 1; display: block; border: 1.5px dashed rgba(253,240,208,.6); border-radius: calc(var(--r-cover) - 3px); box-shadow: none; animation: none; pointer-events: none; }
+.t2[data-theme="pirate"] .section-title::before { width: 12px; height: 12px; border-radius: 50%; background: none; border: 3px solid #f6cf7e; }
+
+/* 15. نجدي: the row of triangles cut over a Najdi door */
+.t2[data-theme="najdi"] { --frame: 0 0 0 1px rgba(240,190,130,.55), 0 12px 26px rgba(20,4,10,.5); --frame-on: 0 0 0 3px #f2b56b, 0 18px 36px rgba(20,4,10,.6); --tri: linear-gradient(135deg, var(--tc) 25%, transparent 25.5%) 0 0 / 14px 14px, linear-gradient(225deg, var(--tc) 25%, transparent 25.5%) 0 0 / 14px 14px; --tc: rgba(253,226,186,.85); }
+.t2[data-theme="najdi"] .shelf-card::after { content: ''; position: absolute; inset: 0 0 auto; height: 7px; z-index: 2; background: var(--tri); pointer-events: none; }
+.t2[data-theme="najdi"] .section-title::before { width: 42px; height: 7px; border-radius: 0; background: var(--tri); --tc: #f2b56b; }
+
+/* 16. كلاسيك غامق (فينتج): the record slides out from behind the cover you land on */
+.t2[data-theme="vintage"] { --frame: 0 0 0 1px rgba(214,174,112,.45), 0 12px 26px rgba(6,2,0,.55); --frame-on: 0 0 0 2px #dcb06c, 0 18px 36px rgba(6,2,0,.65); }
+.t2[data-theme="vintage"] .tiles:not(.apps) .tile[data-item]::before { content: ''; position: absolute; z-index: -1; top: 20px; left: 30px; width: calc(100% - 44px); aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, #dcb06c 0 3%, #8d3a28 3.5% 17%, #17110d 17.5%, transparent 18%), repeating-radial-gradient(circle, #1b1511 0 2px, #4a3a2c 2px 3px); box-shadow: 0 0 0 1px rgba(214,174,112,.55); transition: transform .28s cubic-bezier(.2,.8,.2,1); }
+.t2[data-theme="vintage"] .tiles .tile { isolation: isolate; }
+.t2[data-theme="vintage"] .tiles .tile[data-item]:is(:hover, :focus)::before { transform: translateX(-20px) rotate(-40deg); }
+.t2[data-theme="vintage"] .section-title::before { width: 14px; height: 14px; border-radius: 50%; background: radial-gradient(circle, #1c110a 0 12%, #dcb06c 13% 40%, #14100d 41% 62%, #6d5530 63% 66%, #14100d 67%); }
+
+/* 17. المناوبة الليلية (رعب خفيف): camera corners on what you land on */
+.t2[data-theme="night"] { --frame: 0 0 0 1px rgba(176,206,180,.26), 0 12px 26px rgba(0,0,0,.6); --frame-on: 0 0 0 1px rgba(255,117,102,.4), 0 18px 36px rgba(0,0,0,.7); }
+.t2[data-theme="night"] :is(.tile:hover .cover, .tile:focus .cover, .mini:hover .cover, .mini:focus .cover, .recent:hover .cover, .recent:focus .cover, .shelf-card.focus)::after { content: ''; position: absolute; inset: 7px; z-index: 3; opacity: 1; display: block; box-shadow: none; animation: none; border-radius: 0; pointer-events: none; --l: #ff7566;
+  background: linear-gradient(var(--l) 0 0) 0 0 / 18px 2px, linear-gradient(var(--l) 0 0) 0 0 / 2px 18px, linear-gradient(var(--l) 0 0) 100% 0 / 18px 2px, linear-gradient(var(--l) 0 0) 100% 0 / 2px 18px, linear-gradient(var(--l) 0 0) 0 100% / 18px 2px, linear-gradient(var(--l) 0 0) 0 100% / 2px 18px, linear-gradient(var(--l) 0 0) 100% 100% / 18px 2px, linear-gradient(var(--l) 0 0) 100% 100% / 2px 18px; background-repeat: no-repeat; }
+.t2[data-theme="night"] .section-title::before { width: 9px; height: 9px; border-radius: 50%; }
+
+/* 18. مدرسة السحر: gold corners, and lantern light round what you land on */
+.t2[data-theme="wizard"] { --frame: 0 0 0 1px rgba(240,208,136,.42), 0 12px 28px rgba(2,8,24,.5); --frame-on: 0 0 0 2px #f1cb7c, 0 0 26px rgba(255,190,90,.4), 0 18px 36px rgba(2,8,24,.6); }
+.t2[data-theme="wizard"] .shelf-card::after { content: ''; position: absolute; inset: 7px; z-index: 2; pointer-events: none; --l: rgba(241,203,124,.85); background: radial-gradient(circle at 100% 100%, transparent 9px, var(--l) 9.5px 11px, transparent 11.5px) 0 0 / 12px 12px, radial-gradient(circle at 0 100%, transparent 9px, var(--l) 9.5px 11px, transparent 11.5px) 100% 0 / 12px 12px, radial-gradient(circle at 100% 0, transparent 9px, var(--l) 9.5px 11px, transparent 11.5px) 0 100% / 12px 12px, radial-gradient(circle at 0 0, transparent 9px, var(--l) 9.5px 11px, transparent 11.5px) 100% 100% / 12px 12px; background-repeat: no-repeat; }
+.t2[data-theme="wizard"] .section-title::before { width: 12px; height: 12px; border-radius: 0; background: #f1cb7c; clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%); }
+
+/* 7. ويندوز قديم: grey windows over a sky of pixels */
+body[data-theme="classic"] .section-title, body[data-theme="classic"] .tile .label { color: #000; }
+body[data-theme="classic"] .shelf-card { padding: 0; }
+
+body.t2[data-theme="vintage"] .tiles .tile { padding-left: 24px; margin-left: -24px; }
+
+/* what little moves: slow, and only on home */
+.pt.ember { background: #ffb060; animation: ptUp linear infinite; } .pt.mote { background: #ffe2b0; animation: ptFloat ease-in-out infinite alternate; }
+.pt.lamp { background: radial-gradient(circle, rgba(255,214,140,.95), rgba(255,180,80,.25) 45%, transparent 70%); animation: ptBreathe ease-in-out infinite alternate; }
+.pt.star { background: #fff4dc; animation: ptBreathe ease-in-out infinite alternate; }
+.pt.bubble { border: 1px solid rgba(255,255,255,.7); background: radial-gradient(circle at 32% 28%, rgba(255,255,255,.85) 0 8%, transparent 14%), rgba(255,255,255,.1); animation: ptUp linear infinite; }
+.pt.haze { border-radius: 50%; background: radial-gradient(closest-side, rgba(255,250,242,.55), transparent); animation: ptDrift ease-in-out infinite alternate; }
+@keyframes ptUp { from { transform: translateY(0); opacity: 0; } 15%, 70% { opacity: .85; } to { transform: translate(var(--dx, 20px), -46vh); opacity: 0; } }
+@keyframes ptFloat { from { opacity: .15; transform: none; } to { opacity: .6; transform: translate(var(--dx, 20px), -40px); } }
+@keyframes ptBreathe { from { opacity: .3; } to { opacity: 1; } }
+@keyframes ptDrift { from { transform: translateX(-6vw); } to { transform: translateX(6vw); } }
+
+/* the themes window: a real look at each one, its name and a line about it */
+#themePicker { width: min(1080px, 94vw); }
+.theme-grid { grid-template-columns: repeat(auto-fill, minmax(224px, 1fr)); gap: 20px 16px; }
+.theme-card { border: 0; border-radius: 12px; overflow: visible; }
+.theme-card .sw { height: auto; aspect-ratio: 16 / 9; padding: 0 12px 12px; border-radius: 12px; overflow: hidden; background: var(--th, var(--bg)) center / cover; box-shadow: 0 0 0 1px color-mix(in srgb, var(--panel-text) 16%, transparent); transition: box-shadow .16s ease; }
+.theme-card .sw i { display: none; }
+.theme-card .sw:is(.th-plain, .th-plaindark) i { display: block; flex: 0 0 34px; height: 46px; border: 0; border-radius: 6px; background: var(--k1); box-shadow: none; }
+.theme-card .sw:is(.th-plain, .th-plaindark) i:nth-of-type(2) { background: var(--k2); } .theme-card .sw:is(.th-plain, .th-plaindark) i:nth-of-type(3) { background: var(--accent); } .theme-card .sw:is(.th-plain, .th-plaindark) i.acc { display: none; }
+.theme-card:focus-visible { outline: none; } .theme-card:focus-visible .sw { box-shadow: 0 0 0 3px var(--ring); }
+.theme-card:hover .sw { box-shadow: 0 0 0 2px color-mix(in srgb, var(--panel-text) 50%, transparent); }
+.theme-card.on { border: 0; } .theme-card.on .sw { box-shadow: 0 0 0 3px var(--panel), 0 0 0 6px var(--on, currentColor); }
+.theme-card .tn { padding: 10px 2px 0; font-size: 16px; font-weight: 700; line-height: 1.4; }
+.theme-card .td { padding: 0 2px; font-size: 13px; opacity: .72; line-height: 1.5; }

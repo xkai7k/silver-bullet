@@ -180,7 +180,7 @@
   video.onerror = () => { toast('هالملف ما يشتغل داخل البرنامج، بفتحه لك بمشغّل الجهاز'); external(); };
   function external() { if (cur) { remember(); pv.launch(cur.file); close(); } }
   function close() {
-    remember(); clearInterval(saveT);
+    remember(); clearInterval(saveT); setTimeout(() => window.pushRemote?.(), 500);
     video.pause(); video.removeAttribute('src'); video.load();
     pl.hidden = true; document.body.classList.remove('playing-video');
     window.Music?.resumeIfPaused();
@@ -200,6 +200,7 @@
   S.close = close;
   // for the home screen's "continue watching" row
   S.resumeList = () => Object.entries(showState()).map(([dir, file]) => ({ dir, file, p: prog()[file] })).filter((x) => x.p && x.p.t > 30 && x.p.t < x.p.d * 0.95).sort((a, b) => (b.p.at || 0) - (a.p.at || 0)).slice(0, 4);
+  S.posterOf = (dir) => window.showPoster?.(dir) || '';
   S.resume = async (dir) => {
     const w = data.pages.find((p) => p.id === 'watch'); if (!w) return;
     shows = await pv.seriesScan(w.folders || []);
