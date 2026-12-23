@@ -565,6 +565,13 @@ const p2loader=(tok)=>class{constructor(){this.stats={aborted:false,loaded:0,ret
   this.j.p.then((q)=>{if(s.aborted)return;s.loading.first=s.loading.first||T();s.loading.end=Math.max(s.loading.first+1,T());s.loaded=s.total=q.buf.length;cb.onSuccess({url:q.h.url,code:q.h.st,data:c.responseType==='arraybuffer'?q.buf.buffer:new TextDecoder().decode(q.buf)},s,c,null)},
    (e)=>{if(!s.aborted)cb.onError({code:e.st||0,text:String(e.message)},c,null,s)})}
  abort(){this.stats.aborted=true;this.j&&this.j.cut()}destroy(){this.abort()}getCacheAge(){return null}getResponseHeader(){return null}};
+/* one big file through the same line: sw.js turns the player's requests into questions for this page */
+const VF={};let swJob=null;const swOn=()=>swJob||(swJob=(async()=>{const s=navigator.serviceWorker;if(!s)throw new Error('sw');
+ s.addEventListener('message',(e)=>{const m=e.data||{},f=VF[m.sbv],p=e.ports[0];if(!m.sbv||!p)return;if(!f)return p.postMessage({ok:false});
+  const g=(a,b,n)=>p2get(f.tok,f.u,'bytes='+a+'-'+b).p.catch((x)=>{if(n)return new Promise((r)=>setTimeout(r,700)).then(()=>g(a,b,n-1));throw x});
+  if(m.info){if(f.size)return p.postMessage({ok:true,size:f.size});g(0,1,2).then((q)=>{f.size=q.h.tot;p.postMessage({ok:f.size>0,size:f.size})},()=>p.postMessage({ok:false}));return}
+  g(m.a,m.b,3).then((q)=>p.postMessage({ok:true,buf:q.buf.buffer},[q.buf.buffer]),()=>p.postMessage({ok:false}))});
+ await s.register('sw.js');await s.ready;if(!s.controller)await new Promise((y,n)=>{const t=setTimeout(()=>n(new Error('sw')),5000);s.addEventListener('controllerchange',()=>{clearTimeout(t);y()})})})().catch((e)=>{swJob=null;throw e}));
 let hlsJob=null;const hlsLib=()=>window.Hls?Promise.resolve(window.Hls):hlsJob||(hlsJob=new Promise((yes,no)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/hls.js@1.7.5/dist/hls.min.js';s.integrity='sha384-OYXwUsBNRex9vwWB4Qxhv5BJQXmysScivKT6Q/AC3xiCOcczxtUcVMrTZ4DbM7M2';s.crossOrigin='anonymous';s.onload=()=>yes(window.Hls);s.onerror=()=>{hlsJob=null;s.remove();no(new Error('hls'))};document.head.appendChild(s)}));
 
 /* on the PC (what a tap does), and "here" */
@@ -600,7 +607,7 @@ async function wvPick(P,fresh){const L=P.r.servers.map((x,i)=>({i:i,src:x.src,vi
  const m=await ask({type:'webMedia',srcs:L,ref:P.r.url||'',fresh:!!fresh},40000,2);if(WVS!==P||P.gen!==g)return;P.busy=false;
  if(!m.ok){if(m.late)return wvErr(P,t('wvlate'));for(const x of L)P.fail[x.i]=1;wvUi(P);return wvPick(P)}
  P.si=m.i;P.md=m;P.bad={};wvUi(P);wvPlay(P);}
-function wvWays(P){const h=hostOf(P.md.url);if(!RELAY)return ['lan'];if(P.md.kind!=='hls')return ['net'];let k='';try{k=localStorage.getItem('sbWay:'+h)||''}catch(e){}return k==='line'?['line','net']:['net','line']}
+function wvWays(P){const h=hostOf(P.md.url);if(!RELAY)return ['lan'];let k='';try{k=localStorage.getItem('sbWay:'+h)||''}catch(e){}return k==='line'?['line','net']:['net','line']}
 async function wvPlay(P){const way=P.way=wvWays(P).find((x)=>!P.bad[x]);if(!way)return wvNext(P);
  wvDrop(P);P.live=false;P.t0=Date.now();const g=P.gen,v=wvV(),at=P.at||0,hls=P.md.kind==='hls',mine=()=>WVS===P&&P.gen===g;
  wvWait(t(way==='line'?'wvline':'wvstart'));
@@ -613,7 +620,8 @@ async function wvPlay(P){const way=P.way=wvWays(P).find((x)=>!P.bad[x]);if(!way)
    h.on(H.Events.ERROR,(e,d)=>{if(!mine()||!d.fatal)return;if(d.type===H.ErrorTypes.MEDIA_ERROR&&med++<2){h.recoverMediaError();return}wvBad(P,d.details)});
    h.on(H.Events.MANIFEST_PARSED,go);h.loadSource(src);h.attachMedia(v);return}
   if(way==='line'){P.bad.line=1;return wvPlay(P)}}
- v.onloadedmetadata=()=>{if(mine()&&at>1&&at<v.duration-10)v.currentTime=at};v.src=src;v.load();go();}
+ let one=src;if(way==='line'&&!hls){try{await swOn();await p2line()}catch(e){if(mine()){P.bad.line=1;wvPlay(P)}return}if(!mine())return;const k='f'+P.n+'x'+g;VF[k]={tok:P.md.tok,u:P.md.url};one=new URL('sbv/'+k,location.href.split('?')[0]).href}
+ v.onloadedmetadata=()=>{if(mine()&&at>1&&at<v.duration-10)v.currentTime=at};v.src=one;v.load();go();}
 /* it stopped or never came. From the lightest fix to the heaviest: another way in, a new address, the next server */
 function wvBad(P,why){if(WVS!==P||P.busy)return;P.steps++;const v=wvV();if(P.live&&v.currentTime>3)P.at=v.currentTime;
  if(P.live&&P.steps===1&&!P.hls){return wvPlay(P)}

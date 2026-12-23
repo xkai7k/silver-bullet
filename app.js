@@ -3808,7 +3808,7 @@ async function wvLine(ch, q) {
     if (ch._drop.delete(q.id) || ch.readyState !== 'open') return;
     if (!r?.ok) { ch.send(JSON.stringify({ t: 'wve', id: q.id, st: r?.st || 0 })); return; }
     const b = r.buf, MSG = 48 * 1024;
-    ch.send(JSON.stringify({ t: 'wvh', id: q.id, len: b.length, url: r.url, st: r.st }));
+    ch.send(JSON.stringify({ t: 'wvh', id: q.id, tot: r.tot || 0, len: b.length, url: r.url, st: r.st }));
     ch.bufferedAmountLowThreshold = 1 << 20;
     for (let o = 0; o < b.length; o += MSG) {
       while (ch.bufferedAmount > 4 << 20 && ch.readyState === 'open') await new Promise((res) => { const t = setTimeout(res, 1000); ch.addEventListener('bufferedamountlow', () => { clearTimeout(t); res(); }, { once: true }); });

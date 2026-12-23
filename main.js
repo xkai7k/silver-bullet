@@ -3207,6 +3207,7 @@ async function webResolve(url, home) {
 // really answers wins. One after the other, two dead servers meant 40 seconds of black.
 const mediaCache = new Map(), mediaBusy = new Map(), mediaFound = new Map(); // server → its video | the search on its way | hidden window → what it asked for
 const MEDIA_AD = /(doubleclick|googlesyndication|googletagmanager|google-analytics|popads|popcash|propellerads|exoclick|exosrv|juicyads|adsterra|a-ads|hilltopads|adcash|onclickads|clickadu|trafficjunky|mgid|revcontent|taboola|outbrain|adnxs|monetag|highperformanceformat|bidgear|yllix|imasdk|pubmatic|rubiconproject|criteo|ads\.|adserver|vast|histats|yandex)/i;
+const mediaDud = new Map(), hostName = (u) => { try { return new URL(u).hostname; } catch { return ''; } }; // servers that gave nothing lately: asked last, not first
 const nap = (ms) => new Promise((r) => setTimeout(r, ms));
 function mediaSession() {
   const ses = session.fromPartition('sbmedia');
@@ -3253,13 +3254,23 @@ async function mediaOne(src, ref, job) {
     wc.on('will-navigate', (e) => { if (lock) e.preventDefault(); }); // once play is pressed, the page sending itself somewhere is an ad
     log('phone video: opening', src.slice(0, 100));
     const t0 = Date.now();
-    await Promise.race([wc.loadURL(src, { httpReferrer: ref || '' }).catch(() => {}), nap(9000), (async () => { while (!found.hits.length && !job.done && Date.now() - t0 < 9000) await nap(200); })()]);
+    const hit = async (till) => { while (!found.hits.length && !job.done && Date.now() - t0 < till) await nap(150); };
+    // inside a page of the site itself, the way the site shows it: many servers refuse to play anywhere else ("restricted for
+    // this domain"). A tiny page of the site (robots.txt) is enough to hold the frame.
+    let framed = false;
+    if (ref) try {
+      await Promise.race([wc.loadURL(new URL('/robots.txt', ref).href).catch(() => {}), nap(4000)]);
+      if (new URL(wc.getURL()).host === new URL(ref).host) framed = await Promise.race([wc.executeJavaScript(`(() => { document.body.innerHTML = ''; document.body.style.margin = 0; const f = document.createElement('iframe'); f.allow = 'autoplay; fullscreen; encrypted-media'; f.referrerPolicy = 'origin'; f.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0'; f.src = ${JSON.stringify(src)}; document.body.append(f); return true; })()`, true), nap(2000)]).catch(() => false) || false;
+    } catch {}
+    const alone = () => { framed = false; lock = false; return Promise.race([wc.loadURL(src, { httpReferrer: ref || '' }).catch(() => {}), nap(9000), hit(Date.now() - t0 + 9000)]); };
+    if (framed) await Promise.race([nap(1500), hit(9000)]); else await alone();
     const PLAY = `(() => { try { for (const v of document.querySelectorAll('video')) { v.muted = true; v.play().catch(() => {}); }
       try { window.jwplayer && jwplayer().play && jwplayer().play(); } catch {}
       const b = document.querySelector('.vjs-big-play-button,.jw-display-icon-container,.plyr__control--overlaid,[class*="play-button"],[class*="playbtn"],[aria-label="Play"],#play,.play,button[title*="Play" i]'); if (b) b.click(); } catch {} })()`;
     lock = true;
     const bad = new Set();
-    for (let i = 0; !job.done && !win.isDestroyed() && Date.now() - t0 < 17000; i++) {
+    for (let i = 0; !job.done && !win.isDestroyed() && Date.now() - t0 < 18000; i++) {
+      if (framed && !found.hits.length && Date.now() - t0 > 9500) { await alone(); lock = true; } // nothing that way: by itself
       const hls = found.hits.find((h) => h.kind === 'hls' && !bad.has(h.url)), mp4 = found.hits.find((h) => h.kind === 'mp4' && !bad.has(h.url));
       const best = hls || (mp4 && Date.now() - mp4.at > 1500 ? mp4 : null); // an .m3u8 often follows a short .mp4: wait a moment for it
       if (best) {
@@ -3276,7 +3287,11 @@ async function mediaOne(src, ref, job) {
       }
       await nap(350);
     }
-    if (!job.done) log('phone video: no video found on', src.slice(0, 80));
+    if (!job.done) { // what the page said instead ("file deleted", a check…), so the log tells a dead server from a missed one
+      let says = ''; try { for (const fr of wc.mainFrame.framesInSubtree.slice(0, 4)) says += (await Promise.race([fr.executeJavaScript(`location.host + ': ' + (document.title + ' ' + (document.body ? document.body.innerText : '')).replace(/\\s+/g, ' ').slice(0, 90) + ' (video ' + document.querySelectorAll('video').length + ')'`), nap(1000)]).catch(() => '')) + ' | '; } catch {}
+      log('phone video: no video found on', src.slice(0, 80), '→', says || '');
+      mediaDud.set(hostName(src), Date.now());
+    }
     return { ok: false };
   } catch (e) { return { ok: false, msg: e.message }; }
   finally { mediaFound.delete(id); try { win.destroy(); } catch {} }
@@ -3288,6 +3303,7 @@ async function webMedia(list, ref, fresh) {
   if (!list.length) return { ok: false };
   if (fresh) for (const x of list) mediaCache.delete(x.src);
   for (const x of list) { const hit = mediaCache.get(x.src); if (hit && Date.now() - hit.at < 20 * 60000) return { ...hit.r, i: x.i }; }
+  const dud = (x) => (Date.now() - (mediaDud.get(hostName(x.src)) || 0) < 6 * 3600000 ? 1 : 0); list.sort((x, y) => dud(x) - dud(y));
   const key = list.map((x) => x.src).join('|');
   const same = mediaBusy.get(key); if (same) return same;
   const job = { done: false };
@@ -3297,7 +3313,7 @@ async function webMedia(list, ref, fresh) {
       if (job.done || started >= list.length) return;
       const x = list[started++];
       mediaOne(x.src, ref, job).then((r) => {
-        if (r?.ok) { mediaCache.set(x.src, { at: Date.now(), r }); if (mediaCache.size > 40) mediaCache.delete(mediaCache.keys().next().value); if (!job.done) { job.done = true; resolve({ ...r, i: x.i }); } return; }
+        if (r?.ok) { mediaDud.delete(hostName(x.src)); mediaCache.set(x.src, { at: Date.now(), r }); if (mediaCache.size > 40) mediaCache.delete(mediaCache.keys().next().value); if (!job.done) { job.done = true; resolve({ ...r, i: x.i }); } return; }
         if (--left === 0 && !job.done) { job.done = true; resolve({ ok: false }); } else next();
       });
       setTimeout(next, 2500);
