@@ -467,6 +467,7 @@ body:not(.home):not(.afk) #scene { opacity: .42; filter: none; background-image:
 /* the art behind a game: blurred at an eighth of the size, then stretched. Same look, a small part of the work */
 #bg .bg-layer { inset: auto; left: -2%; top: -2%; width: 13%; height: 13%; transform: scale(8); transform-origin: 0 0; filter: blur(3px) brightness(.8) saturate(1.1); transition: opacity .35s ease; }
 #scene { contain: strict; }
+img.pic-wait { opacity: 0 !important; } .cover:has(img.pic-wait) .initial { opacity: 1 !important; }
 .shelf-card .art img.cov { position: absolute; inset: 0; }
 /* an episode from your disk: same as a site, nothing behind it is drawn, and no blur over the video (the bar's buttons had one) */
 body.playing-video :is(#scene, #bg, #view, .topbar, #dock) { visibility: hidden !important; }

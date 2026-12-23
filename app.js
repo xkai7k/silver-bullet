@@ -171,8 +171,9 @@ const triedArt = (v) => typeof v === 'number' && Date.now() - v < 7 * 864e5; // 
 function picAgain(img) {
   const src = img.getAttribute('src') || ''; if (!/^(https?|file):/i.test(src)) return false;
   const again = () => { if (!img.isConnected || img.getAttribute('src') !== src) return; img.removeAttribute('src'); img.src = src; };
-  if (/^http/i.test(src) && !navigator.onLine) { window.addEventListener('online', () => setTimeout(again, 1500), { once: true }); return true; }
+  if (/^http/i.test(src) && !navigator.onLine) { img.classList.add('pic-wait'); img.addEventListener('load', () => img.classList.remove('pic-wait'), { once: true }); window.addEventListener('online', () => setTimeout(again, 1500), { once: true }); return true; }
   if ((img._again || 0) >= (/^file/i.test(src) ? 1 : 2)) return false;
+  img.classList.add('pic-wait'); img.addEventListener('load', () => img.classList.remove('pic-wait'), { once: true }); // no broken-picture sign meanwhile
   img._again = (img._again || 0) + 1; setTimeout(again, img._again * 1500); return true;
 }
 // every other picture in the app (lists, windows, icons) gets the same second chance
@@ -3917,7 +3918,7 @@ async function pushRemote() {
   // the battery of the controllers and headsets (shown fixed at the top of the phone page) and your Spotify playlists (playable on the phone itself)
   const bat = window.Pad?.chips?.() || [];
   const spl = (data.spLists || []).map((x) => ({ name: x.name, icon: x.icon || '🎵', uri: String(x.uri || ''), url: String(x.uri || '').replace(/^spotify:collection:tracks$/, 'https://open.spotify.com/collection/tracks').replace(/^spotify:(playlist|album|artist|track|show|episode):(\w+).*$/, 'https://open.spotify.com/$1/$2') })).filter((x) => /^https:/.test(x.url));
-  pv.remoteState({ games, lib, watch, shows, shots, torrents, bat, spl, spWeb: !!data.settings.spWeb, ytl: data.ytLists || [], ytStats: ytLite(), name: data.user?.name || '', lang: data.settings.lang || 'ar' });
+  pv.remoteState({ acc: getComputedStyle(document.body).getPropertyValue('--accent').trim(), games, lib, watch, shows, shots, torrents, bat, spl, spWeb: !!data.settings.spWeb, ytl: data.ytLists || [], ytStats: ytLite(), name: data.user?.name || '', lang: data.settings.lang || 'ar' });
 }
 setInterval(() => pushRemote(), 15000); setTimeout(pushRemote, 4000); setTimeout(() => { if (data?.settings?.ytKey) pv.remoteYtKey?.(data.settings.ytKey); }, 2500);
 // keep each stored track tiny
