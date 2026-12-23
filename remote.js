@@ -77,7 +77,7 @@ module.exports = function setupRemote({ ipcMain, app, net, log, wakeHelper, webR
   const pinHash = (pin) => crypto.createHash('sha256').update((cfg.pinSalt || '') + ':' + pinNorm(pin)).digest('hex');
   let pinFails = 0, pinLockUntil = 0;
   function pinOk(pin) {
-    if (!cfg.pinHash) return { ok: false, needPin: 'unset', msg: '🔒 حط رمز للتحكم من الكمبيوتر أول (الإعدادات ← الجوال)' };
+    if (!cfg.pinHash) return { ok: false, needPin: 'unset', msg: '🔒 حط رمز للتحكم من الكمبيوتر أول (الإعدادات ← التحكم من الجوال)' };
     if (Date.now() < pinLockUntil) return { ok: false, needPin: 'locked', msg: `🔒 غلطت كثير، جرّب بعد ${Math.ceil((pinLockUntil - Date.now()) / 60000)} دقيقة` };
     if (!pinNorm(pin)) return { ok: false, needPin: 'ask', msg: '🔒 اكتب رمز التحكم' }; // not a wrong try: the phone just hasn't got it yet
     if (pinHash(pin) !== cfg.pinHash) {
@@ -139,7 +139,7 @@ module.exports = function setupRemote({ ipcMain, app, net, log, wakeHelper, webR
     if (!d) {
       cfg.devices[dev.id] = { name, first: now, last: now, via, ip: ip || '' }; saveCfg();
       log('phone remote: new device', name, via, ip || '');
-      notifyPhone('📱 جهاز جديد دخل', `${name} (${via === 'net' ? 'من برا البيت' : 'من واي فاي البيت'}) الساعة ${new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}. لو مو أنت: الإعدادات ← الجوال ← اطرد كل الأجهزة`);
+      notifyPhone('📱 جهاز جديد دخل', `${name} (${via === 'net' ? 'من برا البيت' : 'من واي فاي البيت'}) الساعة ${new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}. لو مو أنت: الإعدادات ← التحكم من الجوال ← اطرد كل الأجهزة`);
       return;
     }
     if (now - d.last > 60000 || d.via !== via) { d.last = now; d.via = via; d.name = name; if (ip) d.ip = ip; saveCfg(); } else d.last = now;
@@ -369,7 +369,7 @@ module.exports = function setupRemote({ ipcMain, app, net, log, wakeHelper, webR
         // "is the PC there?" (also asked across addresses, so the phone can move to the fixed name)
         if (u.pathname === '/api/ping') return json(res, { ok: u.searchParams.get('k') === cfg.key, host: host() }, 200, { 'Access-Control-Allow-Origin': '*' });
         if (u.pathname === '/manifest.json') { res.writeHead(200, { 'Content-Type': 'application/manifest+json' }); return res.end(JSON.stringify({ name: 'Silver Bullet', short_name: 'Silver Bullet', start_url: '/?k=' + cfg.key, display: 'standalone', background_color: '#0d0f14', theme_color: '#0d0f14' })); }
-        if (u.searchParams.get('k') !== cfg.key) { res.writeHead(403, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end('<meta name="viewport" content="width=device-width"><body style="font-family:system-ui;background:#0d0f14;color:#eee;padding:24px;text-align:center" dir="rtl"><h2>🔒 الرابط قديم</h2><p>صوّر الباركود من جديد: الإعدادات ← الجوال</p><p dir="ltr">Old link: scan the QR again (Settings → Phone)</p></body>'); }
+        if (u.searchParams.get('k') !== cfg.key) { res.writeHead(403, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end('<meta name="viewport" content="width=device-width"><body style="font-family:system-ui;background:#0d0f14;color:#eee;padding:24px;text-align:center" dir="rtl"><h2>🔒 الرابط قديم</h2><p>صوّر الباركود من جديد: الإعدادات ← التحكم من الجوال</p><p dir="ltr">Old link: scan the QR again (Settings → Phone)</p></body>'); }
         // معرّب (Muarrib): يحوّلك لنسخة الجوال حقته (الخرائط والدليل) — لو مو شغال يقول لك
         if (u.pathname === '/muarrib') {
           try {

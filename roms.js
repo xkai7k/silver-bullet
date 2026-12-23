@@ -1354,7 +1354,7 @@ function setupRoms(ctx) {
   }
   setTimeout(() => { try { placeBios('ps1'); placeOthers(); } catch {} }, 15000);
   ipcMain.handle('bios:status', () => ({ ps3: ps3Fw(), vita: vitaFw(), ps1: placeBios('ps1'), ps2: placeBios('ps2'), switchKeys: placeSwitchKeys(), switchFw: switchFirmware(), dir: BIOS, games: GAMES }));
-  // Settings → "المفاتيح والبايوس": drop keys / firmware / BIOS files and they go where every emulator looks
+  // Settings → "ملفات المحاكيات": drop keys / firmware / BIOS files and they go where every emulator looks
   ipcMain.handle('bios:add', async (_e, files) => {
     const dir = (ctx.extraBios || []).find((d) => fs.existsSync(d)) || BIOS;
     fs.mkdirSync(dir, { recursive: true });

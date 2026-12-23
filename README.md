@@ -50,3 +50,4 @@ Licensed MIT (see the `qr/` folder for the QR code library's own license).
 - Resizing scales the page once at the end; animations and the background video rest while minimised.
 - Settings → keys: PS3 / Vita system software straight from Sony's update servers. Pads set up for RPCS3 and Cemu.
 - Ctrl + mouse wheel (or Ctrl and + / - / 0) sizes the whole app, 60% to 160%. Home reads from the right in Arabic like every other page; decorative fonts are for big titles only.
+- 23 Dec: smaller cards on home, a short ☰ menu (games, devices, more), and settings reworded: a short name with one line of explanation. Emulator mods/keys/logs live in their own pages and Settings, not in the menu.
