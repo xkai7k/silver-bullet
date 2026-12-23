@@ -25,12 +25,23 @@
 
   function send(type, dst, payload) { try { party?.ws?.readyState === 1 && party.ws.send(JSON.stringify({ type, dst, payload })); } catch {} }
 
+  // "I'm here" every few seconds or the server forgets us. Kept going during a game and with the window hidden (it used to
+  // stop there: friends were cut off every minute and a half). A note to ourselves now and then tells a dead line from a quiet one.
+  function beat() {
+    const p = party, ws = p?.ws; if (!p || ws?.readyState !== 1) return;
+    try { ws.send('{"type":"HEARTBEAT"}'); } catch {}
+    const now = Date.now();
+    if (p.probed && now - p.probed > 15000 && p.heard < p.probed) { p.probed = 0; api.log?.('party line went quiet, opening it again'); const f = ws.onclose; ws.onclose = null; try { ws.close(); } catch {} f?.(); return; }
+    if (now - (p.probed || 0) > 30000) { p.probed = now; send('CANDIDATE', p.id, { type: 'data', candidate: { candidate: '', sdpMid: '0', sdpMLineIndex: 0 }, sb: { t: 'me' }, connectionId: 'sb' }); }
+  }
+  api.onBeat?.(beat);
   function connectSig() {
     const ws = new WebSocket(`${SIG}&id=${party.id}&token=${Math.random().toString(36).slice(2, 12)}&version=1.5.4`);
     party.ws = ws;
-    ws.onopen = () => { clearInterval(party.hb); party.hb = setInterval(() => { try { ws.send('{"type":"HEARTBEAT"}'); } catch {} }, 5000); };
+    
     ws.onmessage = (e) => {
       let m; try { m = JSON.parse(e.data); } catch { return; }
+      if (!party) return; party.heard = Date.now();
       if (m.type === 'OPEN') { party.online = true; api.log?.('party online ' + party.id); drawViewers(); }
       else if (m.type === 'ID-TAKEN') { // the old session hasn't timed out on the server yet: wait a little, then take it back
         api.log?.('party id busy, retrying'); ws.onclose = null; ws.close();
@@ -40,15 +51,16 @@
       else if (m.type === 'OFFER') { api.log?.('party offer from ' + m.src + ' (' + (m.payload?.name || '?') + ')'); onOffer(m.src, m.payload).catch((e) => api.log?.('party offer failed: ' + e.message)); }
       else if (m.type === 'CANDIDATE' && m.payload?.sb) onRelay(m.src, m.payload.sb);
       else if (m.type === 'CANDIDATE') { const g = party.guests.get(m.src); if (g && m.payload?.c) { if (g.pc.remoteDescription) g.pc.addIceCandidate(m.payload.c).catch(() => {}); else g.early.push(m.payload.c); } }
-      else if (m.type === 'LEAVE' || m.type === 'EXPIRE') dropGuest(m.src);
+      else if (m.type === 'LEAVE') { const g = party.guests.get(m.src); if (g && g.dc?.readyState !== 'open') dropGuest(m.src); } // (their line to the server blinked: the picture goes straight to them and stays)
     };
     ws.onerror = () => api.log?.('party signal error');
-    ws.onclose = () => { clearInterval(party?.hb); if (!party) return; party.online = false; drawPanel(); setTimeout(() => party && connectSig(), 3000); };
+    ws.onclose = () => { ws.onclose = null; if (!party) return; party.online = false; drawPanel(); setTimeout(() => party && connectSig(), 3000); };
   }
   // Backup path through the signal server: works even when the two networks can't connect directly
   // (mobile data, strict routers). Requests, answers and "what's playing" go this way; only the live screen needs the direct link.
   function onRelay(src, m) {
     let g = party.guests.get(src);
+    if (m.t === 'me') return;
     if (m.t === 'hello') {
       if (!g) { g = { id: src, name: String(m.name || 'ضيف').slice(0, 24), pc: null, dc: null, early: [], relay: true, joined: true }; party.guests.set(src, g); api.log?.('party guest joined (relay): ' + g.name); toastP(`👀 ${g.name} دخل يتابع معك`); drawViewers(); }
       if (!g.joined) { g.joined = true; api.log?.('party guest here: ' + g.name); toastP(`👀 ${g.name} دخل يتابع معك`); drawViewers(); }
@@ -70,18 +82,26 @@
     if (!p?.sdp) return;
     const was = party.guests.get(src)?.joined;
     dropGuest(src, true);
+    // the same friend's page opened again (or came back from sleep): its old copy would sit in the list, still being sent the picture
+    for (const o of [...party.guests.values()]) if (p.who && o.who === p.who) dropGuest(o.id, true);
     const pc = new RTCPeerConnection({ iceServers: ICE });
-    const g = { id: src, name: String(p.name || 'ضيف').slice(0, 24), pc, dc: null, early: [], relay: true, seen: Date.now(), joined: was };
+    const g = { id: src, who: p.who || '', n: p.n, name: String(p.name || 'ضيف').slice(0, 24), pc, dc: null, early: [], relay: true, seen: Date.now(), joined: was };
     party.guests.set(src, g); drawViewers();
     pc.onicecandidate = (e) => e.candidate && send('CANDIDATE', src, { type: 'media', candidate: e.candidate, c: e.candidate, connectionId: 'sb' });
-    pc.onconnectionstatechange = () => { api.log?.(`party link to ${g.name}: ${pc.connectionState}`); if (pc.connectionState === 'failed') { try { pc.close(); } catch {} g.pc = null; g.dc = null; /* direct link failed: keep them on the backup path */ } };
+    pc.onconnectionstatechange = () => { api.log?.(`party link to ${g.name}: ${pc.connectionState}`); if (pc.connectionState === 'connected') tuneAll(); if (pc.connectionState === 'failed' && g.pc === pc) { try { pc.close(); } catch {} g.pc = null; g.dc = null; g.relay = true; /* direct link failed: keep them on the backup path */ } };
     pc.ondatachannel = (e) => {
       g.dc = e.channel;
       g.dc.onopen = () => { api.log?.('party guest joined (direct): ' + g.name); if (!g.joined) toastP(`👀 ${g.name} دخل يتابع معك`); g.joined = true; drawViewers(); pushState(); };
       g.dc.onmessage = (ev) => { let m; try { m = JSON.parse(ev.data); } catch { return; } if (m.t === 'chat' || m.t === 'react') { chatIn(g, m); return; } if (m.t === 'req') { api.log?.(`party request from ${g.name}: ${m.what}`); try { ask(g, m.what); } catch (e) { api.log?.('party ask failed: ' + e.message); toastP(`🙋 ${g.name} ${WHAT[m.what] || ''}`); } } };
       g.dc.onclose = () => { if (!g.relay || Date.now() - (g.seen || 0) > 20000) dropGuest(src); };
     };
-    await pc.setRemoteDescription({ type: 'offer', sdp: typeof p.sdp === 'string' ? p.sdp : p.sdp.sdp });
+    // start clear: the line normally begins at a tiny speed and the first half minute is a blur
+    let sdp = typeof p.sdp === 'string' ? p.sdp : p.sdp.sdp; const FAST = 'x-google-start-bitrate=1800;x-google-min-bitrate=300';
+    for (const [line, n] of sdp.matchAll(/^a=rtpmap:(\d+) (?:VP8|VP9|H264|AV1)\/90000/gim)) {
+      const f = new RegExp(`^(a=fmtp:${n} [^\\r\\n]*)`, 'm');
+      sdp = f.test(sdp) ? sdp.replace(f, `$1;${FAST}`) : sdp.replace(line, `${line}\r\na=fmtp:${n} ${FAST}`);
+    }
+    await pc.setRemoteDescription({ type: 'offer', sdp });
     for (const c of g.early.splice(0)) pc.addIceCandidate(c).catch(() => {});
     // the friend's page made room for one picture and one sound: fill them with this window (or leave empty until you share)
     for (const t of pc.getTransceivers()) {
@@ -90,17 +110,17 @@
       const tr = party.stream?.getTracks().find((x) => x.kind === kind);
       if (tr) await t.sender.replaceTrack(tr).catch(() => {});
     }
-    setTimeout(() => pc.getSenders().forEach(tuneSender), 1500); // once the link is up
     const ans = await pc.createAnswer();
     await pc.setLocalDescription(ans);
-    send('ANSWER', src, { type: 'media', sdp: { type: 'answer', sdp: ans.sdp }, connectionId: 'sb' });
+    send('ANSWER', src, { type: 'media', sdp: { type: 'answer', sdp: ans.sdp }, n: p.n, connectionId: 'sb' });
   }
   // the friend gets a smooth picture: keep the frame rate, let sharpness drop a little on a weak connection
+  function tuneAll() { for (const g of party?.guests.values() || []) g.pc?.getSenders().forEach(tuneSender); }
   function tuneSender(sender) {
     try {
       if (sender.track?.kind !== 'video') return;
       const p = sender.getParameters(); p.degradationPreference = 'maintain-framerate';
-      p.encodings = (p.encodings && p.encodings.length ? p.encodings : [{}]).map((e) => ({ ...e, maxBitrate: 2200000, maxFramerate: 30, priority: 'high', networkPriority: 'high' })); // a phone on mobile data can't take more: past this it stutters instead of getting sharper
+      p.encodings = (p.encodings && p.encodings.length ? p.encodings : [{}]).map((e) => ({ ...e, maxBitrate: Math.round(Math.min(2500000, 5500000 / Math.max(1, [...(party?.guests.values() || [])].filter((g) => g.pc?.connectionState === 'connected').length))), /* shared between the friends, so your upload isn't choked (that delayed everyone) */ maxFramerate: 30, priority: 'high', networkPriority: 'high' })); // a phone on mobile data can't take more: past this it stutters instead of getting sharper
       sender.setParameters(p).catch(() => {});
     } catch {}
   }
@@ -109,7 +129,7 @@
     party.guests.delete(id);
     try { g.pc?.close(); } catch {}
     if (!quiet && g.joined) toastP(`${g.name} طلع`);
-    drawViewers();
+    drawViewers(); tuneAll();
   }
 
   async function shareScreen(on) {
@@ -151,10 +171,10 @@
     // the watch page already asks the video where it is every 2 s: use that answer when it's fresh
     const c = window.__wvVideo;
     let st;
-    if (c && c.wcId === id && Date.now() - c.at < 3000) st = c.st;
+    if (c && c.wcId === id && Date.now() - c.at < 3000) st = c.st && c.st.playing ? { ...c.st, t: c.st.t + (Date.now() - c.at) / 1000 } : c.st; // (moved on by the time since it was read: it was up to 3 s old, so friends kept being pulled back)
     else { refreshVideo(id); st = Date.now() - lastStAt < 8000 ? lastSt : null; }
     // a position a little old moves on by itself while the video plays
-    if (st && st.playing && c?.st !== st && lastStAt) st = { ...st, t: st.t + (Date.now() - lastStAt) / 1000 };
+    if (st && st === lastSt && st.playing && lastStAt) st = { ...st, t: st.t + (Date.now() - lastStAt) / 1000 };
     const url = (() => { try { return wv()?.getURL(); } catch { return ''; } })() || '';
     const title = ($('#webWrap')?.hidden ? '' : $('#wvTitle')?.textContent) || '';
     for (const g of [...party.guests.values()]) if (g.relay && !g.dc && Date.now() - (g.seen || 0) > 25000) dropGuest(g.id); // backup-path friends who went quiet
@@ -314,7 +334,7 @@
     party = { id, guests: new Map(), sharing: false, online: false };
     party.link = `${GUEST_PAGE}?r=${party.id}`;
     party.qr = await api.qrSvg?.(party.link).catch(() => '') || '';
-    connectSig();
+    connectSig(); party.hb = setInterval(window.keepAwake ? keepAwake(beat) : beat, 5000);
     party.poll = setInterval(window.keepAwake ? keepAwake(() => pushState()) : () => pushState(), 2000); pushState(true);
     api.throttle?.(false); // while friends watch, the window keeps its pace even in the background (Chrome slows hidden windows down)
     drawViewers(); openPanel();

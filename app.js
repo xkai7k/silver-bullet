@@ -1926,7 +1926,7 @@ function cycleWatchSleep() {
   watchSleep.timer = setTimeout(() => { toast('😴 تصبح على خير'); if (!$('#webWrap').hidden) closeWeb(); }, s.m * 60000);
 }
 function openWeb(item) {
-  openItem = item;
+  openItem = item; item._openAt = Date.now();
   const host = $('#wvHost');
   host.innerHTML = '';
   $('#wvZoom')?.classList.remove('on'); // fresh zoom state each time a show opens
@@ -2149,7 +2149,7 @@ function openWeb(item) {
         lastD = st.d; lastK = st.k;
       }
     }
-    if (st && st.t > 5 && !item._away) {
+    if (st && st.t > 5 && !item._away && (st.playing || !(item._phoneAt > item._openAt))) { // (paused here while you carried on on the phone: the phone's minute stays)
       item.lastTime = st.t; item.lastDuration = st.d;
       note.hidden = false; note.textContent = `⏱ ${fmtClock(st.t)} / ${fmtClock(st.d)}`;
       // the minute is kept every 15 s (and when you leave), not every 2 s: writing all your data that often made videos stutter
@@ -2243,7 +2243,7 @@ async function lastVideoState() { // one last look at the player before the tab 
     const wv = $('#wvHost webview'); const item = openItem;
     if (!wv || !item) return;
     const st = await pv.videoState(wv.getWebContentsId());
-    if (st && st.t > 5) { item.lastTime = st.t; item.lastDuration = st.d; save(); }
+    if (st && st.t > 5 && (st.playing || !(item._phoneAt > item._openAt))) { item.lastTime = st.t; item.lastDuration = st.d; save(); }
   } catch {}
 }
 async function closeWeb() {
@@ -3800,16 +3800,37 @@ $('#remoteNtfy') && ($('#remoteNtfy').onchange = async () => { const r = await p
 const RTC_CFG = { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }] };
 const rtcPeers = new Set();
 const iceDone = (pc) => new Promise((r) => { if (pc.iceGatheringState === 'complete') return r(); const t = setTimeout(r, 4000); pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); r(); } }); });
+// a piece of a video for the phone away from home: a line saying what it is, then its bytes (each packet starts with the piece's number)
+async function wvLine(ch, q) {
+  ch._drop ||= new Set();
+  const r = await pv.remoteBytes({ tok: q.tok, u: q.u, r: q.r }).catch(() => null);
+  try {
+    if (ch._drop.delete(q.id) || ch.readyState !== 'open') return;
+    if (!r?.ok) { ch.send(JSON.stringify({ t: 'wve', id: q.id, st: r?.st || 0 })); return; }
+    const b = r.buf, MSG = 48 * 1024;
+    ch.send(JSON.stringify({ t: 'wvh', id: q.id, len: b.length, url: r.url, st: r.st }));
+    ch.bufferedAmountLowThreshold = 1 << 20;
+    for (let o = 0; o < b.length; o += MSG) {
+      while (ch.bufferedAmount > 4 << 20 && ch.readyState === 'open') await new Promise((res) => { const t = setTimeout(res, 1000); ch.addEventListener('bufferedamountlow', () => { clearTimeout(t); res(); }, { once: true }); });
+      if (ch.readyState !== 'open' || ch._drop.delete(q.id)) return;
+      const p = new Uint8Array(4 + Math.min(MSG, b.length - o)); new DataView(p.buffer).setUint32(0, q.id); p.set(b.subarray(o, o + MSG), 4);
+      ch.send(p);
+    }
+  } catch (e) { pv.log('phone video line: ' + e.message); }
+}
 async function rtcAnswer(body) {
-  if (!body?.sdp || rtcPeers.size > 4) return { ok: false };
+  if (!body?.sdp || rtcPeers.size > 9) return { ok: false };
   const pc = new RTCPeerConnection(RTC_CFG); rtcPeers.add(pc);
   const bye = () => { try { pc.close(); } catch {} rtcPeers.delete(pc); };
   setTimeout(() => { if (pc.connectionState !== 'connected') bye(); }, 30000);
-  pc.onconnectionstatechange = () => { if (/failed|closed|disconnected/.test(pc.connectionState)) bye(); };
+  let shaky = 0; // a short drop comes back by itself: only a long one ends the line
+  pc.onconnectionstatechange = () => { clearTimeout(shaky); if (/failed|closed/.test(pc.connectionState)) bye(); else if (pc.connectionState === 'disconnected') shaky = setTimeout(bye, 12000); };
   pc.ondatachannel = (ev) => {
     const ch = ev.channel; ch.binaryType = 'arraybuffer';
     ch.onmessage = async (m) => {
       let q; try { q = JSON.parse(m.data); } catch { return; }
+      if (q.t === 'wv') { wvLine(ch, q); return; } // a piece of the episode you're watching on the phone
+      if (q.t === 'wvx') { ch._drop?.add(q.id); return; }
       if (q.t !== 'get') return;
       try {
         const info = await pv.remoteCall('cmd', { type: 'fileInfo', id: q.id, small: !!q.small });
@@ -3839,19 +3860,31 @@ async function rtcAnswer(body) {
 }
 // "from anywhere": the phone talks through a free relay; the app here answers it (same key as the Wi-Fi link)
 let rnet = null;
+pv.onBeat?.(() => rnet?.beat()); setInterval(keepAwake(() => rnet?.beat()), 5000); // (during a game too: this used to stop, and the phone lost the PC every minute and a half)
 function remoteNet(on, key) {
   if (!on || !key) { rnet?.close(); rnet = null; return; }
   if (rnet && rnet.key === key) return;
   rnet?.close();
-  const o = { key, ws: null, hb: 0, closed: false, close() { this.closed = true; clearInterval(this.hb); try { this.ws?.close(); } catch {} } };
+  const o = { key, ws: null, closed: false, heard: 0, probed: 0, close() { this.closed = true; try { this.ws?.close(); } catch {} } };
   rnet = o;
+  const me = 'sbr-' + key;
+  const say = (dst, sb) => o.ws?.readyState === 1 && o.ws.send(JSON.stringify({ type: 'CANDIDATE', dst, payload: { type: 'data', candidate: { candidate: '', sdpMid: '0', sdpMLineIndex: 0 }, sb, connectionId: 'sb' } }));
+  // every few seconds: "I'm here"; every half a minute a note to ourselves through the server: when it doesn't come
+  // back the line is dead even if it looks open (the PC slept, the network changed), so it's opened again
+  o.beat = () => {
+    const ws = o.ws; if (o.closed || ws?.readyState !== 1) return;
+    try { ws.send('{"type":"HEARTBEAT"}'); } catch {}
+    const now = Date.now();
+    if (o.probed && now - o.probed > 15000 && o.heard < o.probed) { o.probed = 0; pv.log('phone remote: the line went quiet, opening it again'); try { ws.close(); } catch {} ws.onclose?.(); return; }
+    if (now - o.probed > 30000) { o.probed = now; say(me, { t: 'me' }); }
+  };
   const connect = () => {
     if (o.closed) return;
-    const ws = new WebSocket(`wss://0.peerjs.com/peerjs?key=peerjs&id=sbr-${key}&token=${Math.random().toString(36).slice(2, 12)}&version=1.5.4`);
-    o.ws = ws;
-    ws.onopen = () => { clearInterval(o.hb); o.hb = setInterval(() => { try { ws.send('{"type":"HEARTBEAT"}'); } catch {} }, 5000); };
+    const ws = new WebSocket(`wss://0.peerjs.com/peerjs?key=peerjs&id=${me}&token=${Math.random().toString(36).slice(2, 12)}&version=1.5.4`);
+    o.ws = ws; o.probed = 0;
     ws.onmessage = async (e) => {
       let m; try { m = JSON.parse(e.data); } catch { return; }
+      o.heard = Date.now();
       if (m.type === 'OPEN') pv.log('phone remote: reachable from anywhere');
       else if (m.type === 'ID-TAKEN') { ws.onclose = null; ws.close(); setTimeout(connect, 8000); }
       else if (m.type === 'CANDIDATE' && m.payload?.sb?.t === 'api') {
@@ -3859,10 +3892,10 @@ function remoteNet(on, key) {
         if (!remoteNet.seen) { remoteNet.seen = true; pv.log('phone remote: first call from anywhere (' + q.kind + ')'); }
         const r = q.kind === 'rtc' ? await rtcAnswer(q.body).catch((e) => ({ ok: false, msg: e.message })) : await pv.remoteCall(q.kind, q.body).catch(() => ({ ok: false }));
         const txt = JSON.stringify(r), size = 12000, n = Math.max(1, Math.ceil(txt.length / size));
-        for (let i = 0; i < n; i++) ws.send(JSON.stringify({ type: 'CANDIDATE', dst: m.src, payload: { type: 'data', candidate: { candidate: '', sdpMid: '0', sdpMLineIndex: 0 }, sb: { t: 'res', id: q.id, i, n, d: txt.slice(i * size, (i + 1) * size) }, connectionId: 'sb' } }));
+        for (let i = 0; i < n; i++) say(m.src, { t: 'res', id: q.id, i, n, d: txt.slice(i * size, (i + 1) * size) }); // on the line that is open now (it may have been reopened while the PC was working on the answer)
       }
     };
-    ws.onclose = () => { clearInterval(o.hb); if (!o.closed) setTimeout(connect, 5000); };
+    ws.onclose = () => { ws.onclose = null; if (!o.closed) setTimeout(connect, 3000); };
   };
   connect();
 }
@@ -3945,7 +3978,19 @@ function ytWeekMin() { const st = data.ytStats; if (!st) return 0; let s = 0; fo
 window.ytStats = () => data.ytStats || { days: {}, songs: {}, artists: {} };
 pv.onRemote((c) => {
   // where you got to, from the phone: the PC opens that episode (at that minute) next time
-  if (c.type === 'webProg') { const f = findItem(c.id); if (f && isWeb(c.url)) { const ep = c.url !== f.item.lastUrl; f.item.lastUrl = c.url; if (c.t != null) f.item.lastTime = c.t; else if (ep) delete f.item.lastTime; if (ep) f.item.lastNote = '📱 ' + (c.t != null ? 'من الجوال' : 'حلقة من الجوال'); f.item.lastOpened = Date.now(); save(); clearTimeout(window._wpT); window._wpT = setTimeout(() => { pushRemote(); if (page()?.id === f.page.id) renderPage(); }, 1500); pv.log(`phone: progress ${f.item.name} ${c.t ?? ''}`); } return; }
+  if (c.type === 'webProg') {
+    const f = findItem(c.id); if (!f || !isWeb(c.url)) return;
+    const it = f.item, ep = c.url !== it.lastUrl;
+    it.lastUrl = c.url; if (c.t != null) it.lastTime = c.t; else if (ep) delete it.lastTime;
+    if (c.d) it.lastDuration = c.d; else if (ep) delete it.lastDuration;
+    if (ep) it.lastNote = '📱 ' + (c.t != null ? 'من الجوال' : 'حلقة من الجوال');
+    it.lastOpened = Date.now(); it._phoneAt = Date.now(); save();
+    clearTimeout(window._wpT); window._wpT = setTimeout(() => { pushRemote(); if (ep && page()?.id === f.page.id) renderPage(); }, 1500);
+    if (ep || !(Date.now() - (window._wpL || 0) < 60000)) { window._wpL = Date.now(); pv.log(`phone: progress ${it.name} ${c.t ?? ''}`); }
+    return;
+  }
+  // started on the phone while it was playing here: this one waits
+  if (c.type === 'webPause') { if (openItem?.id === c.id && !$('#webWrap').hidden) { try { pv.videoCtl($('#wvHost webview').getWebContentsId(), 'pause'); } catch {} } return; }
   if (c.type === 'spAdd') { const items = c.items || [{ uri: c.uri, name: c.name, icon: c.icon || '🎵' }]; (data.spLists ||= []).push(...items.map((x) => ({ uri: x.uri, name: x.name, icon: x.icon || '🎵' }))); save(); window.drawSpLists?.(); toast(items.length > 1 ? `📱 🎵 انضافت ${items.length} قوائم` : `📱 🎵 انضافت "${items[0].name}" لقوائمك`); pushRemote(); return; }
   if (c.type === 'spDel') { const x = (data.spLists || [])[c.i]; if (x) { data.spLists.splice(c.i, 1); save(); window.drawSpLists?.(); toast(`📱 🗑 شلت "${x.name}"`); } pushRemote(); return; }
   if (c.type === 'spMove') { const L = data.spLists || []; if (L[c.from] && c.to >= 0 && c.to < L.length) { const [x] = L.splice(c.from, 1); L.splice(c.to, 0, x); save(); window.drawSpLists?.(); pushRemote(); } return; }
@@ -3958,7 +4003,12 @@ pv.onRemote((c) => {
   if (c.type === 'ytRename') { const L = (data.ytLists || [])[c.i]; if (L && c.name) { L.name = c.name; save(); pushRemote(); } return; }
   if (c.type === 'ytPlayed') { ytStat(c); return; }
   if (c.type === 'fav') { const f = findItem(c.id); if (f) { f.item.fav = !!c.on; save(); if (page()?.id === f.page.id) renderPage(); pushRemote(); } return; }
-  if (c.type === 'launch') { const f = findItem(c.id); pv.log('phone: open ' + (f ? f.item.name : 'missing ' + c.id)); if (f) { launchItem(f.item); toast(`📱 ${f.item.name} من الجوال`); } }
+  if (c.type === 'launch') { const f = findItem(c.id); pv.log('phone: open ' + (f ? f.item.name : 'missing ' + c.id)); if (f) {
+    // already on the screen at that episode: it plays, instead of loading all over again (unless you moved on on the phone)
+    if (openItem === f.item && !$('#webWrap').hidden && !(f.item._phoneAt > (f.item._openAt || 0))) { try { pv.videoCtl($('#wvHost webview').getWebContentsId(), 'play'); } catch {} }
+    else launchItem(f.item);
+    toast(`📱 ${f.item.name} من الجوال`);
+  } }
   else if (c.type === 'torAct') { // ⏸ / ▶ / ✕ on a torrent from the phone
     const t = (data.torLib || []).find((x) => x.id === c.id);
     if (t?.gid) pv.torAct(t.gid, c.act).then(() => {

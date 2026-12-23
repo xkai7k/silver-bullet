@@ -23,6 +23,11 @@
   .stage { position:relative; width:100%; aspect-ratio:16/9; background:#000; border-radius:16px; overflow:hidden; border:1px solid var(--line); }
   .stage video, .stage #yt, .stage iframe { position:absolute; inset:0; width:100%; height:100%; border:0; background:#000; }
   .stage .msg { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; padding:20px; text-align:center; color:var(--dim); }
+  .stage .msg { background:#000; }
+  .stage .msg.over { background:#000a; color:#fff; z-index:4; }
+  .spin { width:34px; height:34px; border-radius:50%; border:3px solid #ffffff30; border-top-color:var(--accent); animation:sp .9s linear infinite; } @keyframes sp { to { transform:rotate(1turn); } }
+  .snd { position:absolute; top:12px; left:50%; transform:translateX(-50%); z-index:7; padding:11px 20px; border-radius:999px; font-size:15px; white-space:nowrap; box-shadow:0 4px 18px #000a; }
+  #room { display:flex; flex-direction:column; gap:14px; }
   .now { font-size:18px; font-weight:700; line-height:1.4; word-break:break-word; }
   .meta { color:var(--dim); font-size:14px; display:flex; gap:12px; flex-wrap:wrap; align-items:center; margin-top:6px; }
   .pill { padding:4px 10px; border-radius:999px; background:#222735; font-size:13px; }
@@ -73,6 +78,7 @@
       <video id="vid" playsinline autoplay hidden></video>
       <div id="yt" hidden></div>
       <div class="msg" id="msg"><div>يتصل<span class="dots"></span></div></div>
+      <button class="snd" id="unmute" hidden>🔊 اضغط للصوت</button>
       <div class="cfx" id="cfx"></div><div class="cmsgs" id="cmsgs"></div>
     </div>
 
@@ -97,7 +103,6 @@
       <div class="send"><input id="msgIn" maxlength="200" placeholder="اكتب رسالة…" enterkeyhint="send"><button id="msgGo">إرسال</button></div>
       <label class="chk"><input type="checkbox" id="chatHide"> 🙈 اخفِ الشات من فوق الفيديو</label>
     </div>
-    <button class="ghost" id="unmute" hidden>🔊 شغّل الصوت</button>
     <button class="ghost" id="full">⛶ شاشة كاملة</button>
     <div class="who" id="who"></div>
   </div>
@@ -116,7 +121,7 @@
   if (!host) $('#bad').hidden = false;
   try { $('#name').value = localStorage.getItem('sb-name') || ''; } catch {}
 
-  let ws, hb, pc, dc, me, state = null, mode = null, ytPlayer = null, ytReady = false, early = [], retry = 0, ended = false, prevShare = false, picked = false, lastState = 0;
+  let ws, pc, dc, me, state = null, mode = null, ytPlayer = null, ytReady = false, early = [], ended = false, prevShare = false, picked = false, lastState = 0;
   const fmt = (t) => { t = Math.max(0, Math.floor(t || 0)); const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s = t % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s).padStart(2, '0'); };
   const now = () => state ? state.time + (state.playing ? (Date.now() - state.recv) / 1000 : 0) : 0;
   const setStatus = (t, on) => { $('#status').textContent = t; $('#dot').classList.toggle('on', !!on); };
@@ -127,64 +132,108 @@
     if (!host) return;
     try { localStorage.setItem('sb-name', n); } catch {}
     $('#join').hidden = true; $('#room').hidden = false;
-    connect(n);
+    firstTry = Date.now(); setMsg('net', spin('يتصل فيه…')); connect(n);
+    // inside the tap: lets the picture start with its sound later
+    try { const v = $('#vid'); v.load(); v.play().catch(() => {}); } catch {}
   };
   $('#name').onkeydown = (e) => { if (e.key === 'Enter') $('#go').click(); };
 
+  // One place looks after the connection (keep(), every second). Two lines: the server's (messages, always there) and the
+  // direct one to his PC (the picture). Each is brought back by itself when it drops; the picture is watched too: when it
+  // stops coming, the direct line is made again instead of leaving a black or frozen screen.
+  let who = ''; try { who = localStorage.getItem('sb-who') || ''; } catch {} if (!who) { who = Math.random().toString(36).slice(2, 12); try { localStorage.setItem('sb-who', who); } catch {} }
+  let myNm = '', heard = 0, wsTry = 0, callN = 0, callAt = 0, tries = 0, up = false;
   function connect(name) {
-    me = 'g' + Math.random().toString(36).slice(2, 12);
-    ws = new WebSocket(`${SIG}&id=${me}&token=${Math.random().toString(36).slice(2, 12)}&version=1.5.4`);
-    ws.onopen = () => { clearInterval(hb); hb = setInterval(() => { try { ws.send('{"type":"HEARTBEAT"}'); relay({ t: 'hello', name }); } catch {} }, 5000); };
-    ws.onmessage = async (e) => {
+    myNm = name; me = 'g' + Math.random().toString(36).slice(2, 12); wsTry = Date.now();
+    const s = ws = new WebSocket(`${SIG}&id=${me}&token=${Math.random().toString(36).slice(2, 12)}&version=1.5.4`);
+    s.onmessage = async (e) => {
+      if (s !== ws) return; heard = Date.now();
       let m; try { m = JSON.parse(e.data); } catch { return; }
-      if (m.type === 'OPEN') { relay({ t: 'hello', name }); call(name); }
+      if (m.type === 'OPEN') { relay({ t: 'hello', name: myNm }); call(); }
       else if (m.type === 'CANDIDATE' && m.payload?.sb) onMsg(m.payload.sb); // the backup path through the signal server
-      else if (m.type === 'ANSWER' && pc) { await pc.setRemoteDescription({ type: 'answer', sdp: typeof m.payload.sdp === 'string' ? m.payload.sdp : m.payload.sdp?.sdp }).catch(() => {}); for (const c of early.splice(0)) pc.addIceCandidate(c).catch(() => {}); }
+      else if (m.type === 'ANSWER' && pc && (m.payload?.n == null || m.payload.n === callN)) { const p = pc; await p.setRemoteDescription({ type: 'answer', sdp: typeof m.payload.sdp === 'string' ? m.payload.sdp : m.payload.sdp?.sdp }).catch(() => {}); for (const c of early.splice(0)) p.addIceCandidate(c).catch(() => {}); }
       else if (m.type === 'CANDIDATE' && pc && m.payload?.c) { if (pc.remoteDescription) pc.addIceCandidate(m.payload.c).catch(() => {}); else early.push(m.payload.c); }
-      else if (m.type === 'EXPIRE') { lost('ما لقيته. يمكن قفل "تابع معي" أو البرنامج.'); }
+      else if (m.type === 'EXPIRE' && !fresh(9000)) wait('ما لقيته للحين… أحاول', 'إذا "تابع معي" مقفل عنده، بيدخل لحاله أول ما يفتحه.');
     };
-    ws.onclose = () => clearInterval(hb);
+  }
+  const fresh = (ms) => lastState && Date.now() - lastState < ms;
+
+  async function call() {
+    const n = ++callN, old = pc; callAt = Date.now(); up = false; early = []; F.at = 0;
+    try { if (old) { old.onconnectionstatechange = old.ontrack = null; old.close(); } } catch {}
+    const p = pc = new RTCPeerConnection({ iceServers: ICE });
+    const vt = p.addTransceiver('video', { direction: 'recvonly' });
+    // H.264 first: phones play it with their own chip and his graphics card makes it, so it neither stutters nor heats up. If no picture came that way, the other kind is tried
+    try { const c = RTCRtpReceiver.getCapabilities('video').codecs, h = c.filter((x) => /h264/i.test(x.mimeType)), o = c.filter((x) => !/h264/i.test(x.mimeType)); if (h.length && !(tries % 2)) vt.setCodecPreferences([...h, ...o]); } catch {}
+    p.addTransceiver('audio', { direction: 'recvonly' });
+    const stream = new MediaStream();
+    p.ontrack = (e) => { setBuf(e.receiver); stream.addTrack(e.track); const v = $('#vid'); if (v.srcObject !== stream) v.srcObject = stream; if (mode === 'screen') playVid(); };
+    p.onicecandidate = (e) => { if (e.candidate && ws?.readyState === 1 && n === callN) ws.send(JSON.stringify({ type: 'CANDIDATE', dst: host, payload: { type: 'media', candidate: e.candidate, c: e.candidate, connectionId: 'sb' } })); };
+    p.onconnectionstatechange = () => { if (n !== callN) return; up = p.connectionState === 'connected'; if (up) { F.at = Date.now(); F.n = 0; } };
+    dc = p.createDataChannel('sb');
+    dc.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch { return; } if (n === callN) onMsg(m); };
+    const offer = await p.createOffer();
+    if (n !== callN) return;
+    await p.setLocalDescription(offer);
+    if (ws?.readyState === 1) ws.send(JSON.stringify({ type: 'OFFER', dst: host, payload: { sdp: { type: 'offer', sdp: offer.sdp }, name: myNm, who, n, metadata: { name: myNm }, type: 'media', connectionId: 'sb' } }));
   }
 
-  async function call(name) {
-    try { pc?.close(); } catch {}
-    pc = new RTCPeerConnection({ iceServers: ICE });
-    pc.addTransceiver('video', { direction: 'recvonly' });
-    pc.addTransceiver('audio', { direction: 'recvonly' });
-    const stream = new MediaStream();
-    pc.ontrack = (e) => { try { e.receiver.jitterBufferTarget = 400; } catch {} try { e.receiver.playoutDelayHint = 0.4; } catch {} /* a small buffer: smooth instead of stuttering when the network hiccups */ stream.addTrack(e.track); const v = $('#vid'); if (v.srcObject !== stream) v.srcObject = stream; v.play().catch(() => { $('#unmute').hidden = false; }); };
-    pc.onicecandidate = (e) => e.candidate && ws.send(JSON.stringify({ type: 'CANDIDATE', dst: host, payload: { type: 'media', candidate: e.candidate, c: e.candidate, connectionId: 'sb' } }));
-    pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'connected') { retry = 0; setStatus('متصل', true); if (/مو متصل/.test($('#sent').textContent)) $('#sent').textContent = ''; }
-      if (pc.connectionState === 'failed' && !(lastState && Date.now() - lastState < 7000)) lost('انقطع الاتصال. يمكن الشبكة تمنع الاتصال المباشر.');
-    };
-    dc = pc.createDataChannel('sb');
-    dc.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch { return; } onMsg(m); };
-    dc.onclose = () => {};
-    const offer = await pc.createOffer();
-    await pc.setLocalDescription(offer);
-    ws.send(JSON.stringify({ type: 'OFFER', dst: host, payload: { sdp: { type: 'offer', sdp: offer.sdp }, name, metadata: { name }, type: 'media', connectionId: 'sb' } }));
-    setStatus('ينتظر الرد…');
-    setTimeout(() => { if (!state && !ended) lost('ما رد. تأكد إن "تابع معي" شغّال عنده والبرنامج مفتوح.'); }, 20000);
+  // ---- the picture: how much to hold back before showing (little = closer to him, more = steadier), raised only if it stutters ----
+  let buf = 150; const F = { n: 0, at: 0, fz: 0, seen: false };
+  function setBuf(r) { try { r.jitterBufferTarget = buf; } catch {} try { r.playoutDelayHint = buf / 1000; } catch {} }
+  async function lookAtPicture() {
+    const p = pc; if (!p || !up || mode !== 'screen') { F.at = Date.now(); return; }
+    if (F.seen && state && !state.playing) F.at = Date.now(); // a paused video sends no new pictures: that's not a fault
+    let v = null; try { (await p.getStats()).forEach((x) => { if (x.type === 'inbound-rtp' && x.kind === 'video') v = x; }); } catch {}
+    if (p !== pc) return;
+    const n = v?.framesDecoded || 0;
+    if (n > F.n) { F.n = n; F.at = Date.now(); if (!F.seen || tries) { F.seen = true; tries = 0; } if (!$('#msg').hidden && $('#msg').dataset.k === 'pic') hideMsg(); }
+    const fz = v?.freezeCount || 0;
+    if (fz > F.fz + 1 && buf < 600) { buf += 150; p.getReceivers().forEach(setBuf); F.fz = fz; } else if (fz < F.fz) F.fz = fz;
+  }
+  function setMsg(k, html, over) { const m = $('#msg'); m.dataset.k = k; m.classList.toggle('over', !!over); if (m._h !== html) { m._h = html; m.innerHTML = html; } m.hidden = false; }
+  function hideMsg() { $('#msg').hidden = true; $('#msg').dataset.k = ''; }
+  const spin = (a, b) => `<i class="spin"></i><div>${esc(a)}</div>${b ? `<small>${esc(b)}</small>` : ''}`;
+  function wait(a, b) { setStatus(a, false); setMsg('net', spin(a, b), !!state); }
+  let tick = 0;
+  function keep() {
+    if (!myNm || ended) return; const now = Date.now(); tick++;
+    if (document.hidden) { callAt = Math.max(callAt, now - 8000); F.at = now; }
+    // the server's line
+    if (ws?.readyState === 1) { if (tick % 5 === 0) { try { ws.send('{"type":"HEARTBEAT"}'); } catch {} relay({ t: 'hello', name: myNm }); } if (heard && now - heard > 40000 && dc?.readyState !== 'open') { try { ws.close(); } catch {} } }
+    else if (now - wsTry > 4000) { connect(myNm); return; }
+    // nothing from him by either path
+    if (!fresh(12000)) { wait(state ? 'انقطع الاتصال… أرجّعه' : 'يتصل فيه…', now - firstTry > 20000 ? 'تأكد إن "تابع معي" شغّال عنده والبرنامج مفتوح. أكمّل أحاول لحالي.' : ''); if (now - callAt > 12000 && ws?.readyState === 1) call(); return; }
+    if ($('#msg').dataset.k === 'net') { hideMsg(); show(); }
+    lookAtPicture();
+    // the direct line: made again when it's down, a little more patiently each time
+    const down = !up, stuck = up && mode === 'screen' && now - F.at > 7000;
+    if (mode === 'screen' && (down ? now - callAt > 3000 : now - F.at > 2500)) {
+      if (tries >= 3 && !F.seen) setMsg('pic', `<div>الصورة ما وصلت لجهازك</div><small>شبكتك (غالباً بيانات الجوال) تمنع الاتصال المباشر. جرّب واي فاي ثاني.</small>${state.yt ? '<button id="toSync">شغّله عندي متزامن</button>' : ''}`, false);
+      else setMsg('pic', spin(F.seen ? 'الصورة وقفت، أرجّعها…' : 'يجيب الصورة…'), F.seen);
+      const t = $('#toSync'); if (t) t.onclick = () => { picked = true; mode = 'sync'; hideMsg(); onState(state); };
+    }
+    if ((down || stuck) && ws?.readyState === 1 && now - callAt > Math.min(30000, 9000 + tries * 5000)) { tries++; call(); }
+  }
+  let firstTry = Date.now(); setInterval(keep, 1000);
+  document.addEventListener('visibilitychange', () => { if (document.hidden || !myNm) return; if (Date.now() - heard > 8000 && ws) { try { ws.onmessage = null; ws.close(); } catch {} wsTry = 0; } F.at = Date.now(); if (mode === 'screen') playVid(); });
+  // with sound if the phone allows it, otherwise silent right away with a button for the sound (it used to stay black until you found it)
+  let wantSound = true;
+  function playVid() {
+    const v = $('#vid'); v.muted = !wantSound;
+    v.play().then(() => { $('#unmute').hidden = wantSound; }).catch((e) => { if (e?.name !== 'NotAllowedError') return; wantSound = false; v.muted = true; $('#unmute').hidden = false; v.play().catch(() => {}); });
   }
   function relay(m) { try { ws?.readyState === 1 && ws.send(JSON.stringify({ type: 'CANDIDATE', dst: host, payload: { type: 'data', candidate: { candidate: '', sdpMid: '0', sdpMLineIndex: 0 }, sb: m, connectionId: 'sb' } })); } catch {} }
-  function onMsg(m) { if (!m || !m.t) return; if (m.t === 'state' && !m.at) return; if (m.t === 'state') { lastState = Date.now(); onState(m); } if (m.t === 'restart') { lastState = 0; lost('البرنامج عنده يعيد التشغيل… أرجع أتصل لحالي'); } if (m.t === 'answer') { $('#sent').textContent = m.yes ? '✓ وافق على طلبك' : '✕ ما وافق هالمرة'; setTimeout(() => { $('#sent').textContent = ''; }, 4000); } if (m.t === 'end') { ended = true; lost('خلّص "تابع معي". شكراً إنك تابعت 👋'); } if (m.t === 'chat') showMsg(m.from, m.text, m.host ? 'host' : ''); if (m.t === 'react') floatReact(m.e, m.from); }
-
-  function lost(t) {
-    setStatus(t, false);
-    if (!state) $('#msg').innerHTML = `<div>${esc(t)}</div><button class="ghost" onclick="location.reload()">جرّب مرة ثانية</button>`;
-    $('#msg').hidden = false;
-    if (!ended && state) { retry++; clearTimeout(lost.t); lost.t = setTimeout(() => reconnect(), Math.min(15000, 3000 * retry)); } // keeps trying: the app may just be restarting
+  function onMsg(m) {
+    if (!m || !m.t) return;
+    if (m.t === 'state' && m.at) { lastState = Date.now(); ended = false; onState(m); }
+    if (m.t === 'restart') { lastState = 0; wait('البرنامج عنده يعيد التشغيل…', 'أرجع أتصل لحالي'); }
+    if (m.t === 'answer') { $('#sent').textContent = m.yes ? '✓ وافق على طلبك' : '✕ ما وافق هالمرة'; setTimeout(() => { $('#sent').textContent = ''; }, 4000); }
+    if (m.t === 'end') { ended = true; lastState = 0; setStatus('خلّص', false); try { $('#vid').pause(); ytPlayer?.pauseVideo?.(); } catch {} setMsg('end', '<div>خلّص "تابع معي". شكراً إنك تابعت 👋</div><button class="ghost" onclick="location.reload()">ادخل مرة ثانية</button>'); }
+    if (m.t === 'chat') showMsg(m.from, m.text, m.host ? 'host' : '');
+    if (m.t === 'react') floatReact(m.e, m.from);
   }
 
-  // no news from him for a few seconds = the connection is gone (his app restarted, or the network dropped)
-  setInterval(() => { if (state && !ended && lastState && Date.now() - lastState > 15000) { lastState = 0; lost('انقطع الاتصال… أحاول أرجع'); } }, 2000);
-  function reconnect() {
-    if (ended) return;
-    setStatus('أحاول أرجع أتصل…', false);
-    try { pc?.close(); } catch {}
-    if (!ws || ws.readyState > 1) connect(localStorage.getItem('sb-name') || 'ضيف'); else call(localStorage.getItem('sb-name') || 'ضيف');
-  }
   function onState(m) {
     const first = !state;
     state = { ...m, recv: Date.now() };
@@ -197,6 +246,7 @@
     const can = { screen: m.sharing, sync: !!m.yt };
     $('#tabs').hidden = !(can.screen && can.sync);
     if (m.sharing && !prevShare && !picked) mode = 'screen'; // he just started sharing: show it
+    if (m.sharing && !prevShare && !first && ws?.readyState === 1) { tries = 0; F.seen = false; call(); } // a new line for the picture: the idle one starts it blurry and stays so for a long while
     prevShare = !!m.sharing;
     if (!mode || !can[mode]) mode = can.screen ? 'screen' : (can.sync ? 'sync' : 'none');
     for (const b of document.querySelectorAll('#tabs button')) b.classList.toggle('on', b.dataset.m === mode);
@@ -207,14 +257,14 @@
 
   function show() {
     const v = $('#vid'), y = $('#yt'), msg = $('#msg'), open = $('#openHere');
-    v.hidden = mode !== 'screen'; y.hidden = mode !== 'sync';
-    if (mode !== 'screen') { try { v.muted = true; } catch {} } else { try { v.muted = false; } catch {} v.play().catch(() => { $('#unmute').hidden = false; }); }
-    if (mode === 'sync') syncYT(); else if (ytPlayer?.pauseVideo && ytReady) ytPlayer.pauseVideo();
-    msg.hidden = mode !== 'none';
-    if (mode === 'none') msg.innerHTML = state.title ? `<div>شغّله على حسابك وتابع معه 👇</div>` : '<div>ينتظر يختار شيء…</div>';
+    y.hidden = mode !== 'sync'; v.hidden = mode !== 'screen';
+    if (mode === 'screen') { if (v.srcObject && (v.paused || v.muted === wantSound)) playVid(); } else { v.muted = true; $('#unmute').hidden = true; }
+    if (mode === 'sync') syncYT(); else if (ytPlayer?.pauseVideo && ytReady && ytPlayer.getPlayerState?.() === 1) ytPlayer.pauseVideo();
+    if (mode === 'none') setMsg('none', state.title ? (state.url && !/^about:/.test(state.url) ? '<div>شغّله على حسابك وتابع معه 👇</div>' : '<div>ما يشارك شاشته الحين</div>') : '<div>ينتظر يختار شيء…</div>');
+    else if (msg.dataset.k === 'none' || (msg.dataset.k === 'pic' && mode !== 'screen')) hideMsg();
     // something he watches on a site: open it on your side, at the same minute
     const ext = state.url && !state.yt && !/^about:/.test(state.url);
-    open.hidden = !ext;
+    open.hidden = !ext && !(ytBad && state.yt);
     if (ext) open.innerHTML = `<a class="open" target="_blank" rel="noopener" href="${esc(state.url)}">↗ افتحه عندك</a> <span class="who">وروح للدقيقة <b>${fmt(now())}</b></span>`;
   }
 
@@ -223,21 +273,26 @@
     if (!window.YT) { if (!document.querySelector('#ytapi')) { const s = document.createElement('script'); s.id = 'ytapi'; s.src = 'https://www.youtube.com/iframe_api'; document.head.appendChild(s); } window.onYouTubeIframeAPIReady = syncYT; return; }
     if (!window.YT.Player) return;
     if (!ytPlayer) {
-      ytPlayer = new YT.Player('yt', { videoId: state.yt, playerVars: { playsinline: 1, rel: 0, start: Math.floor(now()) }, events: { onReady: () => { ytReady = true; syncYT(); } } });
+      ytPlayer = new YT.Player('yt', { videoId: state.yt, playerVars: { playsinline: 1, rel: 0, start: Math.floor(now()) }, events: { onReady: () => { ytReady = true; syncYT(); }, onError: () => { ytBad = true; $('#openHere').hidden = false; $('#openHere').innerHTML = `<a class="open" target="_blank" rel="noopener" href="${esc(state.url)}">↗ هالمقطع ما يشتغل هنا، افتحه في يوتيوب</a>`; } } });
       ytPlayer._vid = state.yt; return;
     }
     if (!ytReady) return;
-    if (ytPlayer._vid !== state.yt) { ytPlayer._vid = state.yt; ytPlayer.loadVideoById(state.yt, now()); return; }
-    const t = now(), cur = ytPlayer.getCurrentTime?.() || 0;
-    if (Math.abs(cur - t) > 2.5) ytPlayer.seekTo(t, true);
-    const ps = ytPlayer.getPlayerState?.();
+    if (ytPlayer._vid !== state.yt) { ytPlayer._vid = state.yt; ytBad = false; jumpAt = Date.now(); ytPlayer.loadVideoById(state.yt, now()); return; }
+    const ps = ytPlayer.getPlayerState?.(), t = now(), cur = ytPlayer.getCurrentTime?.() || 0, off = t - cur;
     if (state.playing && ps !== 1 && ps !== 3) ytPlayer.playVideo();
     if (!state.playing && ps === 1) ytPlayer.pauseVideo();
+    // still loading: let it (jumping again and again while it loads kept it loading forever)
+    if (ps === 3 || ps === -1) return;
+    // a big gap: one jump, then time to settle. A small one: play a touch faster or slower until it closes, unnoticed
+    if (Math.abs(off) > (state.playing ? 4 : 1.5)) { if (Date.now() - jumpAt > 6000) { jumpAt = Date.now(); ytPlayer.setPlaybackRate?.(1); ytPlayer.seekTo(t + (state.playing ? 0.8 : 0), true); } return; }
+    const rate = !state.playing || Math.abs(off) < 0.7 ? 1 : off > 0 ? 1.25 : 0.75;
+    if (ytPlayer.getPlaybackRate?.() !== rate) ytPlayer.setPlaybackRate?.(rate);
   }
+  let jumpAt = 0, ytBad = false;
 
   let lastReq = 0;
   function req(what, label) {
-    if (!lastState || Date.now() - lastState > 7000 || !(dc?.readyState === 'open' || ws?.readyState === 1)) { $('#sent').textContent = '⚠️ مو متصل الحين، أحاول أرجع أتصل… جرّب بعد ثواني'; reconnect(); return; }
+    if (!lastState || Date.now() - lastState > 7000 || !(dc?.readyState === 'open' || ws?.readyState === 1)) { $('#sent').textContent = 'مو متصل الحين، أرجّع الاتصال… جرّب بعد ثواني'; return; }
     if (Date.now() - lastReq < 3000) { $('#sent').textContent = 'انتظر شوي قبل طلب ثاني'; return; }
     lastReq = Date.now();
     if (dc?.readyState === 'open') dc.send(JSON.stringify({ t: 'req', what })); else relay({ t: 'req', what });
@@ -246,7 +301,7 @@
   $('#rToggle').onclick = () => req('toggle', 'إيقاف / تشغيل');
   $('#rBack').onclick = () => req('back', 'يرجّع شوي');
   $('#full').onclick = () => { const v = $('#vid'), st = $('#stage'); if (mode === 'screen' && v.webkitEnterFullscreen && !st.requestFullscreen) return v.webkitEnterFullscreen(); (st.requestFullscreen || st.webkitRequestFullscreen || (() => v.webkitEnterFullscreen?.())).call(st); };
-  $('#unmute').onclick = () => { const v = $('#vid'); v.muted = false; v.play().then(() => { $('#unmute').hidden = true; }).catch(() => {}); };
+  $('#unmute').onclick = () => { wantSound = true; playVid(); };
   // ---- 💬 chat ----
   const QUICK = ['😂', '😭', '❤️', '🔥', '😮', '👏', '💀', '😡'];
   let lastChat = 0;

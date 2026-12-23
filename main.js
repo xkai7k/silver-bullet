@@ -93,6 +93,9 @@ function createWindow() {
   // "Watch with me" → share my screen: friends see this window (with its sound), nothing else on the PC
   try {
     session.defaultSession.setDisplayMediaRequestHandler((_req, cb) => {
+      // the app's own picture, straight from the page (not the window on the desktop): it keeps coming when the window is
+      // covered or minimized, where a window capture turned black or froze
+      try { if (!win.isDestroyed()) return cb({ video: win.webContents.mainFrame, audio: 'loopback' }); } catch {}
       require('electron').desktopCapturer.getSources({ types: ['window', 'screen'] }).then((srcs) => {
         const id = win.isDestroyed() ? '' : win.getMediaSourceId();
         const s = srcs.find((x) => x.id === id) || srcs.find((x) => x.id.startsWith('screen')) || srcs[0];
@@ -2500,6 +2503,9 @@ setInterval(() => {
 }, 60000);
 function setPlayLimit(min) { play.limit = Math.max(0, Math.min(24 * 60, Math.round(Number(min) || 0))); play.warnedAt = 0; savePlay(); log('play limit set', play.limit); return playInfo(); }
 ipcMain.handle('play:info', () => playInfo());
+// the lines to the phone and to friends must say "I'm here" every few seconds or the server drops them; a hidden window's
+// own timers slow down (and stop during a game), so the beat comes from here
+setInterval(() => { try { if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('net:beat'); } catch {} }, 10000);
 ipcMain.on('party:sharing', (_e, on) => { try { mainWin?.webContents.setBackgroundThrottling(!on); log('watch with me: sharing', on ? 'on (window kept at full speed)' : 'off'); } catch {} });
 ipcMain.handle('play:limit', (_e, min) => setPlayLimit(min));
 
@@ -2925,6 +2931,7 @@ ipcMain.handle('video:ctl', (_e, wcId, what, arg) => eachFrame(wcId, (f) => f.ex
   const v = vids.sort((a, b) => b.duration - a.duration)[0];
   const w = ${JSON.stringify(String(what))};
   if (w === 'toggle') { if (v.paused) v.play(); else v.pause(); }
+  else if (w === 'pause') v.pause();
   else if (w === 'play') { const p = v.play(); if (p && p.catch) p.catch(() => { v.muted = true; v.play().catch(() => {}); }); return !v.paused || true; }
   else if (w === 'back') v.currentTime = Math.max(0, v.currentTime - ${Number(arg) || 10});
   return true;
@@ -3117,6 +3124,7 @@ const PEEK_JS = `(async () => {
   return out;
 })()`;
 const peekCache = new Map(); // address → { at, r }
+const peekBusy = new Map(); // address → the answer on its way
 let peekWin = null, peekQ = Promise.resolve(), peekIdle = 0;
 async function webResolve(url, home) {
   if (!/^https?:\/\//i.test(url || '')) return { ok: false };
@@ -3179,84 +3187,125 @@ async function webResolve(url, home) {
     try { wc.loadURL('about:blank'); } catch {} // stop the hidden player
     return r;
   };
+  const same = peekBusy.get(url); if (same) return same; // pressed again (or the phone asking again after a dropped line): one opening, one answer
   const p = peekQ.then(run, run); peekQ = p.catch(() => {});
+  const all = finish(p).finally(() => peekBusy.delete(url)); peekBusy.set(url, all); return all;
+  async function finish(p) {
   let r; try { r = await p; } catch (e) { r = { ok: false, msg: e.message }; }
   if (r?.ok && r.servers?.length) { peekCache.set(url, { at: Date.now(), r }); if (peekCache.size > 60) peekCache.delete(peekCache.keys().next().value); }
   clearTimeout(peekIdle); peekIdle = setTimeout(() => { try { peekWin?.destroy(); } catch {} peekWin = null; }, 3 * 60000); // hand the memory back when the phone stops asking
   log('phone player:', url.slice(0, 90), r?.ok ? `${r.servers?.length || 0} servers, next ${r.next ? 'yes' : 'no'}, ${r.eps?.length || 0} episodes` : 'failed ' + (r?.msg || ''));
   return r || { ok: false };
+  }
 }
 
 // ---------- the video itself, for the phone: no ad can come with it ----------
 // A player site (Doodstream, Streamtape…) refuses to play in a locked box, and unlocked it shows ads. So the PC opens
 // the player in a hidden window of its own (as if from the episode page), presses play, and notes the address the
 // video itself comes from (an .m3u8 list or an .mp4). The phone then plays that in its own player, through the PC.
-let mediaWin = null, mediaQ = Promise.resolve(), mediaIdle = 0;
-const mediaCache = new Map();
+// Several servers are tried side by side (the next one starts 2.5 s after the one before it): the first whose video
+// really answers wins. One after the other, two dead servers meant 40 seconds of black.
+const mediaCache = new Map(), mediaBusy = new Map(), mediaFound = new Map(); // server → its video | the search on its way | hidden window → what it asked for
 const MEDIA_AD = /(doubleclick|googlesyndication|googletagmanager|google-analytics|popads|popcash|propellerads|exoclick|exosrv|juicyads|adsterra|a-ads|hilltopads|adcash|onclickads|clickadu|trafficjunky|mgid|revcontent|taboola|outbrain|adnxs|monetag|highperformanceformat|bidgear|yllix|imasdk|pubmatic|rubiconproject|criteo|ads\.|adserver|vast|histats|yandex)/i;
-async function webMedia(src, ref) {
-  const hit = mediaCache.get(src); if (hit && Date.now() - hit.at < 20 * 60000) return hit.r;
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const run = async () => {
-    const ses = session.fromPartition('sbmedia');
-    if (!ses._sbHooked) {
-      ses._sbHooked = true;
-      try { ses.setUserAgent(session.fromPartition('persist:preview').getUserAgent()); } catch {}
-      ses.webRequest.onBeforeRequest({ urls: ['*://*/*'] }, (d, cb) => { let h = ''; try { h = new URL(d.url).hostname; } catch {} cb({ cancel: d.resourceType !== 'mainFrame' && MEDIA_AD.test(h) }); });
-      // the request for the video carries the headers the video's server wants (Referer, cookies): they're kept
-      ses.webRequest.onBeforeSendHeaders({ urls: ['*://*/*'] }, (d, cb) => { const f = ses._sbFound; if (f && /\.(m3u8|mp4|m4v|mpd)(\?|$)|\/hls\/|master\.txt|playlist/i.test(d.url)) f.req.set(d.url, d.requestHeaders); cb({ requestHeaders: d.requestHeaders }); });
-      ses.webRequest.onHeadersReceived({ urls: ['*://*/*'] }, (d, cb) => {
-        const f = ses._sbFound;
-        if (f && d.resourceType !== 'mainFrame' && d.resourceType !== 'subFrame') {
-          const hv = (k) => { for (const [n, v] of Object.entries(d.responseHeaders || {})) if (n.toLowerCase() === k) return String(v?.[0] || ''); return ''; };
-          const ct = hv('content-type').toLowerCase(), len = Number(hv('content-length')) || 0;
-          const list = /mpegurl/.test(ct) || (/\.m3u8(\?|$)/i.test(d.url) && !/text\/html/.test(ct));
-          const file = !list && (/^video\/(mp4|webm|x-m4v)/.test(ct) || (/\.(mp4|m4v)(\?|$)/i.test(d.url) && !/text\/html/.test(ct))) && (len === 0 || len > 3e6 || d.statusCode === 206);
-          if ((list || file) && d.statusCode < 400) f.hits.push({ url: d.url, kind: list ? 'hls' : 'mp4', at: Date.now() });
-        }
-        cb({ responseHeaders: d.responseHeaders });
-      });
+const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+function mediaSession() {
+  const ses = session.fromPartition('sbmedia');
+  if (ses._sbHooked) return ses;
+  ses._sbHooked = true;
+  try { ses.setUserAgent(session.fromPartition('persist:preview').getUserAgent()); } catch {}
+  const mine = (d) => mediaFound.get(d.webContentsId) || (d.webContentsId == null && mediaFound.size === 1 ? [...mediaFound.values()][0] : null);
+  ses.webRequest.onBeforeRequest({ urls: ['*://*/*'] }, (d, cb) => { let h = ''; try { h = new URL(d.url).hostname; } catch {} cb({ cancel: d.resourceType !== 'mainFrame' && MEDIA_AD.test(h) }); });
+  // the request for the video carries the headers the video's server wants (Referer, cookies): they're kept
+  ses.webRequest.onBeforeSendHeaders({ urls: ['*://*/*'] }, (d, cb) => { const f = mine(d); if (f && /\.(m3u8|mp4|m4v|mpd)(\?|$)|\/hls\/|master\.txt|playlist/i.test(d.url)) f.req.set(d.url, d.requestHeaders); cb({ requestHeaders: d.requestHeaders }); });
+  ses.webRequest.onHeadersReceived({ urls: ['*://*/*'] }, (d, cb) => {
+    const f = mine(d);
+    if (f && d.resourceType !== 'mainFrame' && d.resourceType !== 'subFrame') {
+      const hv = (k) => { for (const [n, v] of Object.entries(d.responseHeaders || {})) if (n.toLowerCase() === k) return String(v?.[0] || ''); return ''; };
+      const ct = hv('content-type').toLowerCase(), len = Number(hv('content-length')) || 0;
+      const list = /mpegurl/.test(ct) || (/\.m3u8(\?|$)/i.test(d.url) && !/text\/html/.test(ct));
+      const file = !list && (/^video\/(mp4|webm|x-m4v)/.test(ct) || (/\.(mp4|m4v)(\?|$)/i.test(d.url) && !/text\/html/.test(ct))) && (len === 0 || len > 3e6 || d.statusCode === 206);
+      if ((list || file) && d.statusCode < 400) f.hits.push({ url: d.url, kind: list ? 'hls' : 'mp4', at: Date.now() });
     }
-    if (!mediaWin || mediaWin.isDestroyed()) {
-      mediaWin = new BrowserWindow({ show: false, width: 1280, height: 720, skipTaskbar: true, focusable: false, webPreferences: { session: ses, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required' } });
-      mediaWin.webContents.setAudioMuted(true);
-      mediaWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-      mediaWin.webContents.on('will-navigate', (e) => { if (mediaWin._lock) e.preventDefault(); }); // once play is pressed, the page sending itself somewhere is an ad
-    }
-    const wc = mediaWin.webContents;
-    const found = ses._sbFound = { hits: [], req: new Map() };
-    mediaWin._lock = false;
+    cb({ responseHeaders: d.responseHeaders });
+  });
+  return ses;
+}
+// does the address really give a video? (a list that is a list, a file that is a file): a dead one is black on the phone
+async function mediaWorks(url, kind, headers) {
+  try {
+    const r = await fetch(url, { headers: { ...headers, 'Accept-Encoding': 'identity', ...(kind === 'hls' ? {} : { Range: 'bytes=0-1' }) }, signal: AbortSignal.timeout(9000) });
+    if (!r.ok) { r.body?.cancel().catch(() => {}); return false; }
+    if (kind === 'hls') return /^\s*#EXTM3U/.test((await r.text()).replace(/^\uFEFF/, ''));
+    const ct = (r.headers.get('content-type') || '').toLowerCase(); r.body?.cancel().catch(() => {});
+    return !/text\/html|json/.test(ct);
+  } catch { return false; }
+}
+// one server: open it hidden (as if from the episode page), press play, note where the video comes from
+async function mediaOne(src, ref, job) {
+  const ses = mediaSession();
+  const win = new BrowserWindow({ show: false, width: 1280, height: 720, skipTaskbar: true, focusable: false, webPreferences: { session: ses, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required' } });
+  const wc = win.webContents, id = wc.id, found = { hits: [], req: new Map() };
+  mediaFound.set(id, found);
+  let lock = false;
+  try {
+    wc.setAudioMuted(true);
+    wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+    wc.on('will-navigate', (e) => { if (lock) e.preventDefault(); }); // once play is pressed, the page sending itself somewhere is an ad
     log('phone video: opening', src.slice(0, 100));
-    try { await Promise.race([wc.loadURL(src, { httpReferrer: ref || '' }), sleep(20000)]); } catch {}
+    const t0 = Date.now();
+    await Promise.race([wc.loadURL(src, { httpReferrer: ref || '' }).catch(() => {}), nap(9000), (async () => { while (!found.hits.length && !job.done && Date.now() - t0 < 9000) await nap(200); })()]);
     const PLAY = `(() => { try { for (const v of document.querySelectorAll('video')) { v.muted = true; v.play().catch(() => {}); }
       try { window.jwplayer && jwplayer().play && jwplayer().play(); } catch {}
       const b = document.querySelector('.vjs-big-play-button,.jw-display-icon-container,.plyr__control--overlaid,[class*="play-button"],[class*="playbtn"],[aria-label="Play"],#play,.play,button[title*="Play" i]'); if (b) b.click(); } catch {} })()`;
-    await sleep(1200); mediaWin._lock = true;
-    let best = null;
-    for (let i = 0; i < 24 && !best; i++) {
-      if (i % 2 === 0) {
-        for (const fr of wc.mainFrame.framesInSubtree) fr.executeJavaScript(PLAY).catch(() => {});
-        if (i % 4 === 0) { try { wc.sendInputEvent({ type: 'mouseDown', x: 640, y: 360, button: 'left', clickCount: 1 }); wc.sendInputEvent({ type: 'mouseUp', x: 640, y: 360, button: 'left', clickCount: 1 }); } catch {} }
+    lock = true;
+    const bad = new Set();
+    for (let i = 0; !job.done && !win.isDestroyed() && Date.now() - t0 < 17000; i++) {
+      const hls = found.hits.find((h) => h.kind === 'hls' && !bad.has(h.url)), mp4 = found.hits.find((h) => h.kind === 'mp4' && !bad.has(h.url));
+      const best = hls || (mp4 && Date.now() - mp4.at > 1500 ? mp4 : null); // an .m3u8 often follows a short .mp4: wait a moment for it
+      if (best) {
+        const raw = found.req.get(best.url) || {}, keep = {};
+        for (const [k, v] of Object.entries(raw)) if (/^(referer|origin|cookie|user-agent|accept-language)$/i.test(k)) keep[k] = v;
+        if (!Object.keys(keep).some((k) => /^referer$/i.test(k))) { try { keep.Referer = new URL(src).origin + '/'; } catch {} }
+        if (!Object.keys(keep).some((k) => /^user-agent$/i.test(k))) keep['User-Agent'] = ses.getUserAgent();
+        if (await mediaWorks(best.url, best.kind, keep)) { log('phone video:', best.kind, best.url.slice(0, 90)); return { ok: true, url: best.url, kind: best.kind, headers: keep }; }
+        log('phone video: address does not answer', best.url.slice(0, 80)); bad.add(best.url); continue;
       }
-      await sleep(800);
-      const hls = found.hits.find((h) => h.kind === 'hls'), mp4 = found.hits.find((h) => h.kind === 'mp4');
-      if (hls) best = hls; else if (mp4 && Date.now() - mp4.at > 1500) best = mp4; // an .m3u8 often follows a short .mp4: wait a moment for it
+      if (i % 4 === 0) {
+        try { for (const fr of wc.mainFrame.framesInSubtree) fr.executeJavaScript(PLAY).catch(() => {}); } catch {}
+        if (i % 8 === 4) { try { wc.sendInputEvent({ type: 'mouseDown', x: 640, y: 360, button: 'left', clickCount: 1 }); wc.sendInputEvent({ type: 'mouseUp', x: 640, y: 360, button: 'left', clickCount: 1 }); } catch {} }
+      }
+      await nap(350);
     }
-    ses._sbFound = null;
-    try { wc.loadURL('about:blank'); } catch {}
-    if (!best) { log('phone video: no video found on', src.slice(0, 80)); return { ok: false }; }
-    const raw = found.req.get(best.url) || {};
-    const keep = {}; for (const [k, v] of Object.entries(raw)) if (/^(referer|origin|cookie|user-agent|accept-language)$/i.test(k)) keep[k] = v;
-    if (!Object.keys(keep).some((k) => /^referer$/i.test(k))) { try { keep.Referer = new URL(src).origin + '/'; } catch {} }
-    if (!Object.keys(keep).some((k) => /^user-agent$/i.test(k))) keep['User-Agent'] = ses.getUserAgent();
-    log('phone video:', best.kind, best.url.slice(0, 90));
-    return { ok: true, url: best.url, kind: best.kind, headers: keep };
-  };
-  const p = mediaQ.then(run, run); mediaQ = p.catch(() => {});
-  let r; try { r = await p; } catch (e) { r = { ok: false, msg: e.message }; }
-  if (r?.ok) { mediaCache.set(src, { at: Date.now(), r }); if (mediaCache.size > 40) mediaCache.delete(mediaCache.keys().next().value); }
-  clearTimeout(mediaIdle); mediaIdle = setTimeout(() => { try { mediaWin?.destroy(); } catch {} mediaWin = null; }, 3 * 60000);
-  return r || { ok: false };
+    if (!job.done) log('phone video: no video found on', src.slice(0, 80));
+    return { ok: false };
+  } catch (e) { return { ok: false, msg: e.message }; }
+  finally { mediaFound.delete(id); try { win.destroy(); } catch {} }
+}
+// list: [{ i, src }] in the order to try. The answer says which one it is (i).
+async function webMedia(list, ref, fresh) {
+  if (!Array.isArray(list)) list = [{ i: 0, src: list }];
+  list = list.filter((x) => /^https?:\/\//i.test(x?.src || '')).slice(0, 4);
+  if (!list.length) return { ok: false };
+  if (fresh) for (const x of list) mediaCache.delete(x.src);
+  for (const x of list) { const hit = mediaCache.get(x.src); if (hit && Date.now() - hit.at < 20 * 60000) return { ...hit.r, i: x.i }; }
+  const key = list.map((x) => x.src).join('|');
+  const same = mediaBusy.get(key); if (same) return same;
+  const job = { done: false };
+  const all = new Promise((resolve) => {
+    let left = list.length, started = 0;
+    const next = () => {
+      if (job.done || started >= list.length) return;
+      const x = list[started++];
+      mediaOne(x.src, ref, job).then((r) => {
+        if (r?.ok) { mediaCache.set(x.src, { at: Date.now(), r }); if (mediaCache.size > 40) mediaCache.delete(mediaCache.keys().next().value); if (!job.done) { job.done = true; resolve({ ...r, i: x.i }); } return; }
+        if (--left === 0 && !job.done) { job.done = true; resolve({ ok: false }); } else next();
+      });
+      setTimeout(next, 2500);
+    };
+    next();
+  }).finally(() => mediaBusy.delete(key));
+  mediaBusy.set(key, all);
+  return all;
 }
 
 // ---------- Backgrounds: your Wallpaper Engine wallpapers, and the picture on your Windows desktop ----------
