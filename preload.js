@@ -165,6 +165,7 @@ contextBridge.exposeInMainWorld('api', {
   sysScan: (fresh) => ipcRenderer.invoke('sys:scan', !!fresh),
   pathsCheck: (items) => ipcRenderer.invoke('paths:check', items),
   retroPrepare: () => ipcRenderer.invoke('retro:prepare'),
+  onRetroNew: (cb) => ipcRenderer.on('retro:new', (_e, dir) => cb(dir)),
   lnkRead: (f) => ipcRenderer.invoke('lnk:read', f),
   ds4Path: () => ipcRenderer.invoke('tools:ds4'),
   ds4On: () => ipcRenderer.invoke('pad:ds4on'),

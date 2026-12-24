@@ -382,6 +382,13 @@ const itemKey = (i) => i.emuId ? 'emu:' + i.emuId : i.rom ? 'rom:' + i.rom.toLow
 // a Retro Project game is the same game whichever of its files it points at ("x.exe", "x.rpsaexe", another copy inside): its folder
 const retroKey = (i) => { const m = /[\\/]Retro Project[\\/]PC Game[\\/]([^\\/]+)/i.exec(i.target || ''); return m ? 'retro:' + m[1].toLowerCase() : ''; };
 const isRemoved = (i) => !!(data.removed && (data.removed[itemKey(i)] || (retroKey(i) && data.removed[retroKey(i)]) || data.removed[itemKey(i).replace(/\.(exe|bin|iso|md)$/, '.rpsa$1')] || data.removed[itemKey(i).replace(/\.rpsa(\w+)$/, '.$1')]));
+// a Retro Project game you want again: its "deleted" mark goes, whichever of the folder's files it was written for
+function retroForgive(i) {
+  const k = retroKey(i); if (!k || !data.removed) return;
+  const dir = '\\retro project\\pc game\\' + k.slice(6) + '\\';
+  for (const x of Object.keys(data.removed)) if (x === k || (x.startsWith('t:') && x.includes(dir))) delete data.removed[x];
+}
+const retroSkipSaid = new Set(); // a Retro game left out is written in the log, once each
 function forgetItem(i) {
   (data.removed ||= {})[itemKey(i)] = Date.now();
   if (retroKey(i)) data.removed[retroKey(i)] = Date.now();
@@ -1362,9 +1369,10 @@ async function runImport(kind, target = null, quiet = false) {
   const p = target || page();
   let added = 0, updated = 0;
   const needCovers = [];
-  for (const g of res.games) {
+  for (const { at = 0, ...g } of res.games) { // "at": when Retro Project downloaded it
     const tk = (t) => String(t || '').toLowerCase().replace(/\.rpsa(\w+)$/, '.$1'); // Retro Project's hidden "x.rpsaexe" is the same game as "x.exe"
-    const existing = allItems().find((i) => tk(i.target) === tk(g.target) && JSON.stringify(i.args || null) === JSON.stringify(g.args || null));
+    const rk = kind === 'retro' ? retroKey(g) : '';
+    const existing = allItems().find((i) => (tk(i.target) === tk(g.target) && JSON.stringify(i.args || null) === JSON.stringify(g.args || null)) || (rk && retroKey(i) === rk));
     if (existing) {
       if (g.steamMinutes !== undefined) {
         const grew = g.steamMinutes - (existing.steamMinutes ?? g.steamMinutes);
@@ -1379,11 +1387,21 @@ async function runImport(kind, target = null, quiet = false) {
       // the same game from two stores (e.g. EA app + Steam) shows once
       const key = (x) => String(x).toLowerCase().replace(/[™®©*]/g, '').replace(/^ea sports\s*/, '').replace(/[^a-z0-9\u0600-\u06ff]/g, '');
       const k = key(g.name);
-      if (k.length > 2 && allItems().some((i) => { const k2 = key(i.name); return k2 && (k2 === k || (k2.length > 3 && k.length > 3 && (k2.endsWith(k) || k.endsWith(k2)))); })) continue;
+      const twins = k.length > 2 ? allItems().filter((i) => { const k2 = key(i.name); return k2 && (k2 === k || (k2.length > 3 && k.length > 3 && (k2.endsWith(k) || k.endsWith(k2)))); }) : [];
+      const leftOut = (why) => { if (kind === 'retro' && !retroSkipSaid.has(g.target)) { retroSkipSaid.add(g.target); pv.log(`retro: ${g.name} left out, ${why} (${g.target})`); } };
+      // a Retro game that only sits in "مكتبتي" (yours, not installed) is installed now. One you moved down yourself stays
+      // there, unless you ask for it from the menu or download it again
+      const inTheWay = twins.find((i) => kind !== 'retro' || !i.owned || (i.down && quiet && at <= i.down));
+      if (inTheWay) { leftOut(`"${inTheWay.name}" is already here`); continue; }
       const it = { id: uid(), categories: [], voice: '', ...g };
-      if (isRemoved(it)) continue;
+      if (isRemoved(it)) { // deleted before: it comes back when you ask from the menu, or when you downloaded it again after that
+        if (!rk || (quiet && at <= (data.removed[rk] || 0))) { leftOut('you deleted it from here'); continue; }
+        retroForgive(it);
+      }
       // a file that isn't there (or a shortcut to nothing) never comes in: every game added by itself opens
       if (isDrivePath(it.target) && pv.pathsCheck) { const bad = await pv.pathsCheck([{ id: it.id, target: it.target }]).catch(() => null); if (bad?.length) { pv.log(`import ${kind}: skipped ${it.name}, its file isn't there (${it.target})`); continue; } }
+      const back = rk && twins.find((i) => i.owned && !i.target && key(i.name) === k); // the same tile, with its play time and rating
+      if (back) { back.target = g.target; back.source = g.source; back.owned = false; delete back.down; if (!back.image) needCovers.push(back); added++; continue; }
       const apps = page('apps');
       if (apps && kind !== 'apps' && APP_LIKE.test(it.name)) { apps.items.push(it); added++; continue; }
       if (kind === 'apps' || /\.lnk$/i.test(it.target) || /^shell:/i.test(it.target)) { if (pv.fileIcon && isDrivePath(it.target)) it.icon = await pv.fileIcon(it.target); }
@@ -1397,6 +1415,14 @@ async function runImport(kind, target = null, quiet = false) {
   for (const it of needCovers) await autoCoverFor(it, false); // Epic games: look their art up
   if (kind === 'steam' && inElectron) fixSteamArt();
   return added;
+}
+
+// "من Retro Project": everything on the disk there, PC and console games, also ones deleted from here before
+async function importRetro() {
+  for (const k of Object.keys(data.removed || {})) if (/^rom:[a-z]:\\retro project\\/.test(k)) delete data.removed[k];
+  const c = await syncRomGames(), n = await runImport('retro', page('games'));
+  if (c) toast(`انضافت ${cnt(c + n, 'لعبة')}`);
+  return c + n;
 }
 
 // First launch: bring in installed games and known programs automatically.
@@ -1437,7 +1463,7 @@ $('#importBtn').onclick = (e) => {
     { label: 'من Epic Games', run: () => runImport('epic') },
     { label: 'من Rockstar Games', run: () => runImport('rockstar') },
     { label: 'من Ubisoft Connect', run: () => runImport('ubisoft') },
-    { label: 'من Retro Project (اللي حمّلتها)', run: () => runImport('retro', page('games')) },
+    { label: 'من Retro Project (اللي حمّلتها)', run: () => importRetro() },
     { label: 'من EA app', run: () => runImport('ea') },
     { label: 'من Battle.net', run: () => runImport('battlenet') },
     { label: 'من GOG Galaxy', run: () => runImport('gog') },
@@ -1494,7 +1520,7 @@ function addRomGame(r, quiet) {
   const nm = cleanRomName(r.raw).toLowerCase();
   const alias = all.find((i) => !i.rom && /\\emulators?\\|playnite/i.test(i.target || '') && /\.exe$/i.test(i.target || '') && i.name.toLowerCase() === nm);
   if (alias) { alias.rom = r.file; alias.target = r.file; alias.console = r.console; alias.platform = r.console; alias.platformLabel = r.label; save(); return false; }
-  if (!quiet && data.removed) delete data.removed['rom:' + r.file.toLowerCase()]; // you added it again yourself: it comes back
+  if (data.removed && (!quiet || r.at > data.removed['rom:' + key])) delete data.removed['rom:' + key]; // you added it yourself, or downloaded it again: it comes back
   if (data.removed?.['rom:' + r.file.toLowerCase()]) return false;
   const name = cleanRomName(r.raw);
   g.items.push({ id: uid(), name, target: r.file, rom: r.file, console: r.console, platform: r.console, platformLabel: r.label,
@@ -1600,6 +1626,7 @@ async function syncRomGames() {
     for (const p of data.pages) { const before = p.items.length; p.items = p.items.filter((i) => !gone(i)); if (p.items.length !== before) save(); }
   }
   if (added) { save(); render(); pv.log(`console games synced: +${added}`); }
+  return added;
 }
 
 // ---------- Emulator programs: download + keep them on the emulators page ----------
@@ -3622,8 +3649,15 @@ window.addEventListener('unhandledrejection', (e) => { if (/ERR_ABORTED|\(-3\)/.
   // Retro Project on this PC: its downloaded PC games come in by themselves, at start and every 20 minutes (its console games
   // already come in through the Retro folder watch). A game you deleted stays deleted.
   if (inElectron) {
-    const autoRetro = async () => { const g = page('games'); if (!g) return; const n = await runImport('retro', g, true).catch(() => 0); if (n) pv.retroPrepare?.(); if (n) { pv.log('retro auto import added ' + n); toast(`🎮 انضافت ${cnt(n, 'لعبة')} من Retro Project`); pushRemote(); } };
+    const retroRun = async () => { const g = page('games'); if (!g) return; const n = await runImport('retro', g, true).catch(() => 0); if (n) pv.retroPrepare?.(); if (n) { pv.log('retro auto import added ' + n); toast(`🎮 انضافت ${cnt(n, 'لعبة')} من Retro Project`); pushRemote(); } };
+    let retroQ = Promise.resolve(); const autoRetro = () => (retroQ = retroQ.then(retroRun).catch(() => {})); // one at a time: two together could add a game twice
     setTimeout(autoRetro, 40000); setInterval(autoRetro, 20 * 60 * 1000);
+    // a download there just finished: it comes in now, not at the next round
+    pv.onRetroNew?.(async (dir) => {
+      const m = /[\\/]PC Game[\\/]([^\\/]+)$/i.exec(dir);
+      if (m) { if (!allItems().some((i) => retroKey(i) === 'retro:' + m[1].toLowerCase())) await autoRetro(); return; }
+      const n = await syncRomGames(); if (n) { toast(`🎮 انضافت ${cnt(n, 'لعبة')} من Retro Project`); pushRemote(); }
+    });
   }
   // every start: games still without a picture get one more search (one at a time, in the background)
   // a server page (another site) had replaced where you were in a series: back to the episode and minute

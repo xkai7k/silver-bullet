@@ -1198,10 +1198,35 @@ function setupRoms(ctx) {
     }
     return mainFiles(all);
   }
+  // Something new there (a PC game's folder, or anything in a console's folder): once its size has stopped growing the
+  // download is done, and the app brings it in right away. During a game it waits until you finish playing.
+  const retroWait = new Map();
+  async function treeSize(dir) {
+    let n = 0, left = 40000;
+    await (async function walk(d) {
+      let xs = []; try { xs = await fs.promises.readdir(d, { withFileTypes: true }); } catch { return; }
+      for (const x of xs) { if (--left < 0) return; const f = path.join(d, x.name); if (x.isDirectory()) await walk(f); else try { n += (await fs.promises.stat(f)).size + 1; } catch {} }
+    })(dir);
+    return n;
+  }
+  function retroNews(dir) {
+    const w = retroWait.get(dir) || { size: -1 }; retroWait.set(dir, w);
+    clearTimeout(w.t);
+    w.t = setTimeout(async () => {
+      const size = ctx.isPaused?.() ? -1 : await treeSize(dir);
+      if (size < 0 || size !== w.size) { w.size = size; return retroNews(dir); }
+      retroWait.delete(dir);
+      if (size) send('retro:new', dir);
+    }, 10000);
+  }
   for (const root of RETRO_ROOTS) {
     try {
       fs.watch(root, { recursive: true }, (_ev, name) => {
-        if (!name || RETRO_SKIP.test(String(name).split(/[\\/]/)[0])) return;
+        if (!name) return;
+        const [top, game, ...rest] = String(name).split(/[\\/]/);
+        if (/^PC Game$/i.test(top) && game) { const dir = path.join(root, top, game); if (!rest.length || /\.(exe|rpsaexe)$/i.test(name) || retroWait.has(dir)) retroNews(dir); }
+        else if (game && !RETRO_SKIP.test(top)) retroNews(path.join(root, top));
+        if (RETRO_SKIP.test(String(name).split(/[\\/]/)[0])) return;
         const rp = /\.rpsa([a-z0-9]{1,6})$/i.exec(String(name));
         if (rp) { const f = path.join(root, name), orig = f.slice(0, -rp[0].length) + '.' + rp[1]; // a game Retro just finished downloading
           setTimeout(() => { if (fs.existsSync(f) && !fs.existsSync(orig)) { try { fs.linkSync(f, orig); } catch {} } if (fs.existsSync(orig) && ROM_EXT.test(orig)) settle(orig, false); }, 5000); return; }
@@ -1223,6 +1248,9 @@ function setupRoms(ctx) {
     const known = new Set(list.map((x) => x.file.toLowerCase()));
     for (const x of retroExtras()) if (!known.has(x.file.toLowerCase())) list.push(x);
     for (const x of list) knownRoms.add(x.file.toLowerCase());
+    // when Retro Project downloaded it: one you deleted here and downloaded again there comes back
+    const born = (f) => { try { return fs.statSync(f).birthtimeMs; } catch { return Infinity; } };
+    for (const x of list) if (/[\\/]Retro Project[\\/]/i.test(x.file)) { const at = Math.min(born(x.file), born(x.file.replace(/\.([a-z0-9]{1,6})$/i, '.rpsa$1'))); if (at < Infinity) x.at = at; }
     return { games: GAMES, bios: BIOS, list };
   });
   // "Standard buttons": Wii U games on Cemu use Nintendo's layout (A on the right). Swap A/B and X/Y in its

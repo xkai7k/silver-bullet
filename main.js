@@ -3756,7 +3756,7 @@ ipcMain.handle('import:more', (_e, kind) => new Promise((resolve) => {
       try { const j = JSON.parse(String(stdout || '').trim() || '[]'); list = Array.isArray(j) ? j : [j]; } catch (e) { log('import more parse', kind, e.message, String(stdout).slice(0, 200)); }
       if (err && !list.length) log('import more', kind, err.message);
       log('import more', kind, list.length);
-      resolve({ games: list.filter((x) => x && x.name && x.target).map((x) => ({ name: x.name, target: x.target, args: x.args || undefined, image: x.image || '', source: x.source })) });
+      resolve({ games: list.filter((x) => x && x.name && x.target).map((x) => ({ name: x.name, target: x.target, args: x.args || undefined, image: x.image || '', source: x.source, at: x.at || undefined })) });
     });
 }));
 
