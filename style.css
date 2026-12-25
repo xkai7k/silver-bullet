@@ -1946,3 +1946,8 @@ body.home #view .hl-resume .resume-row { gap: 10px 12px; }
 #drawerNav .nav-sep { margin-top: 16px; font-size: 13px; }
 #settings .st { flex: 1; display: grid; gap: 2px; min-width: 0; } #settings .st b { font-size: 15px; font-weight: 600; } #settings .st small { font-size: 13px; opacity: .65; font-weight: 400; line-height: 1.45; }
 #settings label.check { flex-direction: row; } #settings label.check .st { order: 0; }
+/* the few seconds an update takes */
+.upd-cover { position: fixed; inset: 0; z-index: 2147483647; display: grid; place-items: center; background: #0b0d12; color: #fff; text-align: center; animation: updIn .25s ease; }
+.upd-cover b { display: block; font-size: 26px; margin-bottom: 8px; }
+.upd-cover span { opacity: .75; font-size: 16px; }
+@keyframes updIn { from { opacity: 0; } }

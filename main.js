@@ -140,7 +140,7 @@ function createWindow() {
   // Windows is shutting down or signing out: finish the last save and leave at once (it used to stay up to the end, starting its
   // helpers again and again while Windows was closing them: 300 crashes in 5 seconds)
   win.on('session-end', () => { byeSaid = true; log('Windows is closing'); Promise.race([saveQ, new Promise((r) => setTimeout(r, 1500))]).finally(() => app.exit(0)); });
-  win.once('ready-to-show', () => { win.maximize(); win.show(); });
+  win.once('ready-to-show', () => { if (process.argv.includes('--sb-min')) return win.minimize(); win.maximize(); win.show(); }); // (back from an update it was minimised for: it stays so)
   win.on('page-title-updated', (e) => e.preventDefault());
   // The whole interface scales with the window, so it looks right windowed, borderless or full screen
   // Ctrl + mouse wheel makes everything a little bigger or smaller (a few steps, remembered)
@@ -2221,7 +2221,9 @@ const updFile = () => path.join(app.getPath('userData'), 'update.json');
 let updBusy = false;
 async function checkUpdate(manual) {
   if (TEST_COPY || updBusy || process.platform !== 'win32') return { ok: false };
-  const src = SRC_DIR.replace(/[\\/]+$/, '');
+  // opened from the downloaded folder: the copy it installed is the one that's kept up to date (and opened from then on)
+  const fresh = app.isPackaged && !process.env.SB_INSTALLED; if (fresh && !installDone) return { ok: false, reason: 'installing' };
+  const src = (fresh ? path.join(INSTALL_DIR, 'src') : SRC_DIR).replace(/[\\/]+$/, '');
   // only a copy the app manages itself; never a folder someone is editing (has .git) 
   if (fs.existsSync(path.join(src, '.git')) || !/[\\/](SilverBullet[\\/]src|SilverBullet-src)$/i.test(src)) return { ok: false, reason: 'dev' };
   updBusy = true;
@@ -2242,13 +2244,45 @@ async function checkUpdate(manual) {
     if (!top || !fs.existsSync(path.join(top, 'main.js'))) throw new Error('not the app');
     fs.cpSync(top, src, { recursive: true, force: true, filter: (f) => !/[\\/]\.git(hub)?([\\/]|$)/.test(f) });
     fs.writeFileSync(updFile(), JSON.stringify({ sha, at: Date.now() }));
-    log('updated to', sha.slice(0, 7));
-    mainWin?.webContents.send('update:ready');
+    log('updated to', sha.slice(0, 7)); updReady = Date.now();
     return { ok: true, updated: true };
   } catch (e) { log('update failed', e.message); return { ok: false, reason: e.message }; } finally { updBusy = false; }
 }
-setTimeout(() => checkUpdate(), 40 * 1000);
-setInterval(() => checkUpdate(), 6 * 60 * 60 * 1000);
+for (const t of [4, 60, 600]) setTimeout(() => checkUpdate(), t * 1000); // (asked again: the network may not be up yet when Windows starts)
+setInterval(() => checkUpdate(), 30 * 60 * 1000);
+// The update goes in by itself, nothing to press: right after the app opens, before you've started anything, or later when you
+// aren't using it (nothing playing, no game, no download, no phone on it, and nobody at the keyboard). The app comes back as it
+// was: same page, and still minimised if it was. Whatever happens, it's there the next time the app opens.
+let updReady = 0, installDone = false, applying = false;
+const STARTED_AT = Date.now();
+// a folder someone works on (no updates from GitHub there): new files in it count as an update once they've stopped changing
+const srcStamp = () => { let out = ''; for (const d of [SRC_DIR, path.join(SRC_DIR, 'ps')]) { try { for (const f of fs.readdirSync(d).sort()) if (/\.(js|css|html|ps1|cs)$/i.test(f)) { const st = fs.statSync(path.join(d, f)); out += f + st.size + ':' + Math.round(st.mtimeMs / 1000) + ' '; } } catch {} } return out; };
+let srcFirst = '', srcLast = '', srcAt = 0, srcLook = 0;
+const relaunchArgs = (...more) => { const args = more.filter(Boolean); return fs.existsSync(INSTALLED_EXE) && !TEST_COPY ? { execPath: INSTALLED_EXE, args } : { args: process.argv.slice(1).filter((a) => !/^--sb-/.test(a)).concat(args) }; };
+async function applyWhenFree() {
+  if (applying || byeSaid || !mainWin || mainWin.isDestroyed()) return;
+  if (gamesRunning || restState.game) return;
+  if ((process.env.SB_INSTALLED || TEST_COPY) && Date.now() - srcLook > (TEST_COPY ? 4000 : 30000)) {
+    srcLook = Date.now();
+    const now = srcStamp(); if (now !== srcLast) { srcLast = now; srcAt = Date.now(); } srcFirst ||= now;
+    if (!updReady && now !== srcFirst && Date.now() - srcAt > (TEST_COPY ? 5000 : 3 * 60000)) { updReady = Date.now(); log('new files in the project folder'); }
+  }
+  if (!updReady || emuInstalling || capWin) return;
+  const min = mainWin.isMinimized(), idle = require('electron').powerMonitor.getSystemIdleTime();
+  const opening = Date.now() - STARTED_AT < 90000;
+  if (!opening && !(min ? idle >= 20 : idle >= (mainWin.isFocused() ? 240 : 120))) return;
+  if (Date.now() - (remoteApi?.lastUse?.() || 0) < 120000) return; // the phone page is open
+  applying = true;
+  try {
+    const busy = await Promise.race([mainWin.webContents.executeJavaScript(`window.sbBusy ? window.sbBusy(${opening}) : 'not ready'`).catch((e) => 'error ' + e.message), nap(4000).then(() => 'no answer')]);
+    if (busy) return;
+    log('update goes in now', opening ? '(just opened)' : `(nobody here for ${idle} s${min ? ', minimised' : ''})`);
+    mainWin.webContents.send('update:apply'); await nap(1300); await Promise.race([saveQ, nap(1500)]);
+    byeSaid = true; app.relaunch(relaunchArgs('--sb-updated', min && '--sb-min')); app.exit(0);
+  } finally { applying = false; }
+}
+setInterval(() => applyWhenFree().catch((e) => log('update apply failed', e.message)), 5000);
+ipcMain.handle('update:was', () => process.argv.includes('--sb-updated'));
 ipcMain.handle('update:check', () => checkUpdate(true));
 ipcMain.handle('update:restart', () => { byeSaid = true; app.relaunch(fs.existsSync(INSTALLED_EXE) ? { execPath: INSTALLED_EXE, args: [] } : undefined); app.exit(0); });
 ipcMain.handle('steam:remoteInstall', (_e, id, name) => steamRemoteInstall(id, name));
@@ -4382,7 +4416,7 @@ app.whenReady().then(() => {
     wses.setUserAgent(ua);
     log('web tabs: browser name', ua.slice(0, 140));
   } catch (e) { log('web tab setup failed', e.message); }
-  installApp();
+  installApp().finally(() => { installDone = true; });
   // Downloads from sites opened inside the app go straight to the Downloads folder (with progress),
   // where game files are picked up automatically
   const passThrough = new Set();

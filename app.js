@@ -20,7 +20,7 @@ const pv = {
   consoleArt: async () => null,
   videoState: async () => null,
   videoSeek: async () => null,
-  gameRunning: async () => false, openDataDir: async () => false, remoteSet: async () => ({}), remoteInfo: async () => ({}), remoteNewKey: async () => ({}), remoteState: () => {}, onRemote: () => {}, onUpdate: () => {}, updateRestart: async () => false, setVolume: async () => 'none', notify: async () => true, quitNow: async () => window.close(), onBye: () => {}, biosAdd: async () => ({ got: [] }),
+  gameRunning: async () => false, openDataDir: async () => false, remoteSet: async () => ({}), remoteInfo: async () => ({}), remoteNewKey: async () => ({}), remoteState: () => {}, onRemote: () => {}, onUpdate: () => {}, updateWas: async () => false, updateRestart: async () => false, setVolume: async () => 'none', notify: async () => true, quitNow: async () => window.close(), onBye: () => {}, biosAdd: async () => ({ got: [] }),
   mediaKey: async () => false,
   onPlaytime: () => {},
   onVoiceStart: () => {},
@@ -3575,6 +3575,7 @@ window.addEventListener('unhandledrejection', (e) => { if (/ERR_ABORTED|\(-3\)/.
   });
   save();
   render();
+  backFromUpdate();
   pv.log(`ui ready: ${data.pages.length} pages, ${allItems().length} items, theme ${data.theme}`);
   if (inElectron) setTimeout(() => deviceScan(false), 5000);
   if (inElectron) setTimeout(checkPaths, 25000);
@@ -3896,15 +3897,31 @@ pv.onBye(() => {
   setTimeout(() => pv.quitNow(), 2300);
 });
 
-// ---------- An update arrived from GitHub ----------
+// ---------- Updates go in by themselves (main.js decides when; this says whether you're in the middle of something) ----------
+window.sbBusy = async (opening) => {
+  if (!data) return 'loading';
+  if (!$('#webWrap').hidden) return 'watching';
+  if ([...document.querySelectorAll('video,audio')].some((v) => !v.paused && !v.muted && !v.ended)) return 'playing';
+  if (window.Party?.on) return 'party';
+  if (document.querySelector('dialog[open]')) return 'dialog';
+  if (Object.values(emuRows).some((r) => ['download', 'extract', 'wait'].includes(r.step))) return 'emulators';
+  if (dlBusy > Date.now()) return 'download';
+  if (await pv.torActive?.().catch(() => 0)) return 'torrent';
+  if (opening && (currentPageId || document.activeElement?.matches?.('input,textarea'))) return 'in use';
+  return '';
+};
+let dlBusy = 0; pv.onDownload?.((m) => { dlBusy = m.state === 'done' || m.state === 'fail' ? 0 : Date.now() + 30000; });
 pv.onUpdate(() => {
-  const b = document.createElement('div'); b.className = 'upd-bar';
-  b.innerHTML = '<span>⬆️ نزل تحديث جديد للبرنامج</span><button class="btn primary sm">طبّقه الحين</button><button class="btn ghost sm">بعدين</button>';
-  document.body.appendChild(b);
-  const [now, later] = b.querySelectorAll('button');
-  now.onclick = () => pv.updateRestart();
-  later.onclick = () => { b.remove(); toast('يتطبق لحاله أول ما تفتح البرنامج مرة ثانية'); };
+  try { localStorage.setItem('sb-return', JSON.stringify({ page: currentPageId, at: Date.now() })); } catch {}
+  const b = document.createElement('div'); b.className = 'upd-cover'; b.innerHTML = '<div><b>⬆️ يتحدّث البرنامج</b><span>ثواني ويرجع لحاله</span></div>'; document.body.appendChild(b);
 });
+async function backFromUpdate() { // back on the page you were on
+  let r = null; try { r = JSON.parse(localStorage.getItem('sb-return')); localStorage.removeItem('sb-return'); } catch {}
+  if (!(await pv.updateWas?.().catch(() => false))) return;
+  if (r?.page && Date.now() - r.at < 120000 && page(r.page) && !currentPageId) goPage(r.page);
+  pv.log(`back after an update, page ${currentPageId || 'home'}`);
+  toast('✓ تحدّث البرنامج لآخر نسخة', 4000);
+}
 
 // ---------- Phone remote: settings + what the phone sees + what it asks for ----------
 async function drawRemote(r) {

@@ -1157,6 +1157,7 @@
     "📱 {s} للجوال":"📱 {s} to the phone",
     "جهّز الباركود ({s})":"Make the QR code ({s})",
     "رجعتك للدقيقة {s}":"Took you back to minute {s}",
+    "⬆️ يتحدّث البرنامج":"⬆️ Updating","ثواني ويرجع لحاله":"Back by itself in a few seconds","✓ تحدّث البرنامج لآخر نسخة":"✓ Updated to the newest version",
     "🔑 لقيت بايوس {s} وركّبته في مكانه":"🔑 Found a {s} BIOS and put it in its place","⚠️ {s}: مو بايوس كامل. بايوس PS1 حجمه ٥١٢ كيلو، وPS2 أربعة ميقا":"⚠️ {s}: not a complete BIOS. A PS1 one is 512 KB, a PS2 one 4 MB",
     "ملء الشاشة على أي موقع (F11، وEsc يرجّعك)":"Full screen on any site (F11, Esc to go back)","رجوع من ملء الشاشة (Esc)":"Leave full screen (Esc)","شغّل الفيديو أول، وبعدها اضغط ملء الشاشة":"Start the video first, then press full screen",
     "وقفت عند الدقيقة {s}، وأرجّعك لها أول ما يشتغل الفيديو":"You stopped at minute {s}. I'll take you back there as soon as the video starts",

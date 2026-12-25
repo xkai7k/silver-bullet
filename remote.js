@@ -204,8 +204,9 @@ module.exports = function setupRemote({ ipcMain, app, net, log, wakeHelper, webR
       default: return { ok: false };
     }
   }
+  let lastUse = 0; // the phone page asks every few seconds while it's open
   async function api(kind, c = {}, via = 'net', ip = '') {
-    seen(c?.dev, via, ip);
+    lastUse = Date.now(); seen(c?.dev, via, ip);
     if (kind === 'state') {
       const shared = (sharedList?.() || []).map((x) => { const id = hid(x.file); sharedIds.set(id, { file: x.file, shared: true }); return { id, name: x.name, size: x.size, video: x.video, up: x.up }; });
       return { ...state, deckV: deckGet?.()?.v || 0, shared, host: host(), port: PORT, pc: pcInfo?.() || {}, steam: steamDl?.() || [], updates: steamUpdates?.() || [], play: playInfo?.() || {}, devices: devList().map((d) => ({ name: d.name, last: d.last, via: d.via, me: d.id === c?.dev?.id })), night: { to: 8, ...(cfg.night || { on: false, from: 0 }), q: (cfg.nightQ || []).map((x) => x.name) }, page: pageSha }; // music isn't on the phone page any more: no Spotify lookup on every refresh
@@ -564,7 +565,7 @@ module.exports = function setupRemote({ ipcMain, app, net, log, wakeHelper, webR
   });
   if (cfg.on) { start(); setTimeout(() => { try { wakeHelper?.(true, cfg.key, PORT); } catch {} }, 20000); }
 
-  return { start, stop, notifyPhone };
+  return { start, stop, notifyPhone, lastUse: () => lastUse };
 };
 
 // the page itself (also saved as docs/remote.html for the "from anywhere" link, with relay = true)
