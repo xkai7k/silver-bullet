@@ -57,7 +57,7 @@ const pv = {
   openExternal: async () => {},
   onEmuProgress: () => {},
   discoverEmus: async () => ({ folders: [], emus: [] }),
-  fullscreen: async () => false,
+  fullscreen: async () => false, videoFill: async () => false, onWebFill: () => {},
   autostart: async () => false,
   ds4Path: async () => null,
   onDownload: () => {},
@@ -1585,6 +1585,7 @@ pv.onWebDead?.((h) => {
   setTimeout(() => $('#wvMovedUrl')?.focus(), 50);
 });
 // a server that wanted its own window: a small button over the page opens it here (✕ or 15 s hides it)
+pv.onWebFill?.((w) => { if (!openItem || !wvFill) return; if (w === 'move') return wvFill.move(); wvFill(w === 'on' ? true : w === 'off' ? false : undefined); });
 pv.onWebPopup?.((u) => {
   const host = $('#wvHost'), wv = host?.querySelector('webview'); if (!wv || !/^https?:/i.test(u)) return;
   $('#wvPop')?.remove();
@@ -1936,7 +1937,7 @@ async function launchItemNow(item) {
   if (!err && isGame) { setTimeout(() => pv.restStart?.(item.name), 1500); if (data.settings.discordId) pv.discordSet?.(data.settings.discordId, item.name); }
 }
 
-let videoPoll = null, introPoll = null, wvKeep = null;
+let videoPoll = null, introPoll = null, wvKeep = null, wvFill = null;
 // ---------- Where you stopped, page by page ----------
 // Every page you watch something on keeps its own minute (item.spots), so one site can hold many shows and films, and going
 // to the front page, a search or another title doesn't lose the one you were on.
@@ -2035,8 +2036,35 @@ function openWeb(item) {
   wv.addEventListener('did-finish-load', () => { if (item._away) return; wv.executeJavaScript(`(() => { const m = document.querySelector('meta[property="og:image"],meta[name="twitter:image"]'); return m && m.content ? new URL(m.content, location.href).href : ''; })()`).then((u) => { if (/^https?:/.test(u || '') && !/logo|default|favicon/i.test(u) && !item._away && u !== item.epImg) { item.epImg = u; save(); } }).catch(() => {}); });
   // the site's own full-screen button: the video takes the whole screen, no bar or line above it
   let wasFull = false;
-  wv.addEventListener('enter-html-full-screen', async () => { document.body.classList.add('wv-full'); resetZoom(); wasFull = !!(await pv.isFullscreen?.().catch(() => false)); /* (measuring the window got this wrong on a scaled screen: leaving the video also threw the app out of full screen) */ if (!wasFull) pv.fullscreen?.(true).catch(() => {}); });
-  wv.addEventListener('leave-html-full-screen', () => { document.body.classList.remove('wv-full'); if (!wasFull) pv.fullscreen?.(false).catch(() => {}); });
+  wv.addEventListener('enter-html-full-screen', async () => { if (filled) return; document.body.classList.add('wv-full'); resetZoom(); wasFull = !!(await pv.isFullscreen?.().catch(() => false)); /* (measuring the window got this wrong on a scaled screen: leaving the video also threw the app out of full screen) */ if (!wasFull) pv.fullscreen?.(true).catch(() => {}); });
+  wv.addEventListener('leave-html-full-screen', () => { if (filled) return; document.body.classList.remove('wv-full'); if (!wasFull) pv.fullscreen?.(false).catch(() => {}); });
+
+  // ⛶ the app's own full screen, for sites whose button is missing or does nothing (see videoFill in main.js)
+  let filled = false, fillK = '', fillBusy = false, fillWas = false, xT = 0;
+  const showX = () => { const x = $('#wvFullX'); x.hidden = false; x.classList.add('on'); clearTimeout(xT); xT = setTimeout(() => x.classList.remove('on'), 2500); };
+  wvFill = async (on) => {
+    if (on === undefined) on = !filled;
+    if (on === filled || fillBusy || !wcId) return;
+    fillBusy = true;
+    try {
+      if (on) {
+        resetZoom(); await new Promise((r) => setTimeout(r, 60));
+        if (!(await pv.videoFill(wcId, true).catch(() => false))) { toast('شغّل الفيديو أول، وبعدها اضغط ملء الشاشة'); return; }
+        if (openItem !== item) return;
+        filled = true; fillK = window.__wvVideo?.st?.k || ''; document.body.classList.add('wv-full'); showX();
+        fillWas = !!(await pv.isFullscreen?.().catch(() => false)); if (!fillWas) pv.fullscreen?.(true).catch(() => {});
+      } else {
+        filled = false; clearTimeout(xT); $('#wvFullX').hidden = true; document.body.classList.remove('wv-full');
+        if (!fillWas) pv.fullscreen?.(false).catch(() => {});
+        await pv.videoFill(wcId, false).catch(() => {});
+      }
+    } finally { fillBusy = false; }
+  };
+  wvFill.move = () => { if (filled) showX(); };
+  $('#wvFull').onclick = () => wvFill(); $('#wvFullX').onclick = () => wvFill(false); $('#wvFullX').hidden = true;
+  // the next episode, or another server, while the screen is full: it's stretched again as soon as its video is there
+  const refill = async (st) => { if (!filled || fillBusy || !st || st.k === fillK) return; fillBusy = true; try { if (await pv.videoFill(wcId, true).catch(() => false)) fillK = st.k; } finally { fillBusy = false; } };
+  wv.addEventListener('did-navigate', () => { if (filled) fillK = '?'; });
 
   // Sites change the address while a video plays (time stamps, tracking bits): only a different
   // page/episode starts the minute counter over
@@ -2207,6 +2235,7 @@ function openWeb(item) {
     if (window.SB_PAUSED?.() === 'game') return; // a game with no video open. (Full screen counts as "watch": the minute is kept there too; it used to stop, so the home and the phone showed an old place)
     const st = await pv.videoState(wcId).catch(() => null);
     window.__wvVideo = { st, at: Date.now(), wcId }; // "watch with me" reads this instead of asking the page a second time
+    refill(st);
     // the site changed page without loading a new one: the old video can still be there for a moment, and isn't this page's
     const old = st && before && Date.now() - navAt < 15000 && Math.abs(st.d - before.d) < 0.5 && st.t > 8 && st.t >= before.t - 1;
     if (old) return;
@@ -2343,6 +2372,7 @@ async function lastVideoState() { // one last look at the player before the tab 
   } catch {}
 }
 async function closeWeb() {
+  await wvFill?.(false);
   document.body.classList.remove('wv-full');
   clearWatchSleep();
   await lastVideoState();
@@ -2353,7 +2383,7 @@ async function closeWeb() {
   openItem = null;
   render(); pushRemote();
 }
-function closeWebIfOpen() { if (!$('#webWrap').hidden) { clearWatchSleep(); lastVideoState(); save(); clearInterval(videoPoll); $('#webWrap').hidden = true; $('#wvHost').innerHTML = ''; openItem = null; if (renderWaits) setTimeout(() => { if (renderWaits) render(); }, 0); } }
+function closeWebIfOpen() { if (!$('#webWrap').hidden) { wvFill?.(false); clearWatchSleep(); lastVideoState(); save(); clearInterval(videoPoll); $('#webWrap').hidden = true; $('#wvHost').innerHTML = ''; openItem = null; if (renderWaits) setTimeout(() => { if (renderWaits) render(); }, 0); } }
 $('#wvClose').onclick = closeWeb;
 
 // ---------- Category picker (tap to choose; no typing needed) ----------

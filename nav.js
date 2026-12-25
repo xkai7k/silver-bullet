@@ -237,7 +237,8 @@
   window.navAct = act;
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'F11') { e.preventDefault(); pv.fullscreen(); return; }
+    if (e.key === 'F11') { e.preventDefault(); if (typeof wvFill === 'function' && !$('#webWrap').hidden) wvFill(); else pv.fullscreen(); return; }
+    if (e.key === 'Escape' && document.body.classList.contains('wv-full') && typeof wvFill === 'function') { e.preventDefault(); wvFill(false); return; }
     if (typing() && e.key !== 'Escape') return;
     const map = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Escape: 'back', Backspace: 'back', Enter: 'ok' };
     let a = map[e.key];

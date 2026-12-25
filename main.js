@@ -3033,6 +3033,70 @@ async function eachFrame(wcId, fn, best) {
 }
 app.on('web-contents-created', (_e, c) => { const id = c.id; c.once('destroyed', () => videoFrame_.delete(id)); if (c.getType() === 'webview') c.on('did-navigate', () => videoFrame_.delete(id)); });
 ipcMain.handle('video:state', (_e, wcId) => eachFrame(wcId, (f) => f.executeJavaScript(VIDEO_JS), true));
+// ---------- Full screen on any site ----------
+// Some sites never let their player go full screen (its frame isn't given permission, or there's no button at all). The app
+// gives the permission where it can; where it can't, it does the job itself: the player is stretched over its own frame, and
+// each frame over the page around it, so the video fills the window (and the window fills the screen).
+const FS_PREP = `(() => { if (window.__sbFsP) return; window.__sbFsP = 1;
+  const allow = (f) => { try { if (!f.hasAttribute('allowfullscreen')) f.setAttribute('allowfullscreen', ''); const a = f.getAttribute('allow') || '';
+    if (!/fullscreen \\*/.test(a)) f.setAttribute('allow', (a.split(';').filter((x) => x.trim() && !/^\\s*fullscreen/.test(x)).join(';') + '; fullscreen *').replace(/^; /, '')); } catch {} };
+  document.querySelectorAll('iframe').forEach(allow);
+  try { new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) { if (n.tagName === 'IFRAME') allow(n); else if (n.firstElementChild) n.querySelectorAll('iframe').forEach(allow); } }).observe(document, { childList: true, subtree: true }); } catch {}
+  const say = (x) => console.debug('__sbfs:' + x);
+  document.addEventListener('fullscreenerror', () => say('on'), true);
+  if (document.fullscreenEnabled) return;
+  let cur = null;
+  const set = (el) => { const was = cur; cur = el; window.__sbFsEl = el; for (const t of ['fullscreenchange', 'webkitfullscreenchange']) (el || was || document).dispatchEvent(new Event(t, { bubbles: true })); };
+  const on = function () { set(this); say('on'); return Promise.resolve(); }, off = () => { if (cur) { set(null); say('off'); } return Promise.resolve(); };
+  window.__sbFsOff = () => { if (cur) set(null); };
+  const get = (o, k, f) => { try { Object.defineProperty(o, k, { get: f, configurable: true }); } catch {} };
+  for (const k of ['requestFullscreen', 'webkitRequestFullscreen', 'webkitRequestFullScreen']) Element.prototype[k] = on;
+  HTMLVideoElement.prototype.webkitEnterFullscreen = HTMLVideoElement.prototype.webkitEnterFullScreen = on;
+  for (const k of ['exitFullscreen', 'webkitExitFullscreen', 'webkitCancelFullScreen']) document[k] = off;
+  for (const k of ['fullscreenEnabled', 'webkitFullscreenEnabled']) get(document, k, () => true);
+  for (const k of ['fullscreenElement', 'webkitFullscreenElement', 'webkitCurrentFullScreenElement']) get(document, k, () => cur);
+  get(document, 'webkitIsFullScreen', () => !!cur);
+})()`;
+const FS_CSS = `html,body{overflow:hidden!important}
+.sbFsA{transform:none!important;filter:none!important;backdrop-filter:none!important;perspective:none!important;contain:none!important;container-type:normal!important;will-change:auto!important;clip-path:none!important;mask:none!important;opacity:1!important;isolation:auto!important;mix-blend-mode:normal!important;overflow:visible!important;z-index:2147483646!important;animation:none!important;content-visibility:visible!important}
+.sbFsE{position:fixed!important;left:0!important;top:0!important;right:0!important;bottom:0!important;width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;min-width:0!important;min-height:0!important;margin:0!important;padding:0!important;border:0!important;border-radius:0!important;aspect-ratio:auto!important;transform:none!important;filter:none!important;z-index:2147483647!important;background:#000!important}
+.sbFsW{width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;padding:0!important;margin:0!important;aspect-ratio:auto!important}
+.sbFsV{width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;object-fit:contain!important}`;
+const FS_LIB = `const clear = () => { document.getElementById('sbFsCss')?.remove(); for (const c of ['sbFsA', 'sbFsE', 'sbFsW', 'sbFsV']) document.querySelectorAll('.' + c).forEach((e) => e.classList.remove(c)); };
+  const up = (e) => e.parentElement || (e.getRootNode && e.getRootNode().host) || null;
+  const fill = (el, inner) => { clear(); const st = document.createElement('style'); st.id = 'sbFsCss'; st.textContent = ${JSON.stringify(FS_CSS)}; (document.head || document.documentElement).appendChild(st);
+    el.classList.add('sbFsE'); if (inner && inner !== el) { inner.classList.add('sbFsV'); for (let e = up(inner); e && e !== el; e = up(e)) e.classList.add('sbFsW'); }
+    for (let e = up(el); e && e !== document.documentElement; e = up(e)) e.classList.add('sbFsA');
+    dispatchEvent(new Event('resize')); setTimeout(() => dispatchEvent(new Event('resize')), 300); };`;
+const fillOn = new Set(); // web tabs whose video the app is stretching
+async function videoFill(wcId, on) {
+  const wc = webContents.fromId(wcId); if (!wc || wc.isDestroyed()) return false;
+  const all = () => { try { return wc.mainFrame.framesInSubtree; } catch { return []; } };
+  const js = (f, code) => Promise.race([f.executeJavaScript(code, true).catch(() => null), nap(2500).then(() => null)]);
+  if (!on) { fillOn.delete(wcId); await Promise.all(all().map((f) => js(f, `(() => { ${FS_LIB} clear(); window.__sbFsOff?.(); dispatchEvent(new Event('resize')); return 1; })()`))); return true; }
+  // the frame with the video (the one whose own full-screen button was pressed comes first)
+  const marks = await Promise.all(all().map((f) => js(f, '!!window.__sbFsEl')));
+  let f = all()[marks.indexOf(true)] || null;
+  if (!f) { await eachFrame(wcId, (x) => x.executeJavaScript(VIDEO_JS), true); const k = videoFrame_.get(wcId)?.key; f = k ? all().find((x) => frameKey(x) === k) : null; }
+  if (!f) return false;
+  const ok = await js(f, `(() => { ${FS_LIB} ${PICK_VIDEO}
+    let el = window.__sbFsEl; if (el === document.documentElement || el === document.body) el = null;
+    const box = (e) => e.getBoundingClientRect(); let vid = v || document.querySelector('video');
+    if (!el) { if (!vid) return false; el = vid; const b = box(vid); for (let e = up(vid); e && e !== document.body && e !== document.documentElement; e = up(e)) { const r = box(e); if (r.width > b.width * 1.15 + 4 || r.height > b.height * 1.15 + 4) break; el = e; } }
+    fill(el, vid && (el.contains(vid) || el === vid) ? vid : null); return true; })()`);
+  if (!ok) return false;
+  // each frame around it, up to the page: the frame that holds the video fills it
+  for (let kid = f, dad = f.parent; dad; kid = dad, dad = dad.parent) {
+    const id = 'sbfs' + Math.random().toString(36).slice(2);
+    const wait = js(dad, `new Promise((done) => { ${FS_LIB} const t = setTimeout(() => { removeEventListener('message', on, true); done(false); }, 1500);
+      const on = (e) => { if (e.data !== '${id}') return; e.stopImmediatePropagation(); clearTimeout(t); removeEventListener('message', on, true); const all = (r) => [...r.querySelectorAll('iframe'), ...[...r.querySelectorAll('*')].filter((x) => x.shadowRoot).flatMap((x) => all(x.shadowRoot))]; const fr = all(document).find((x) => x.contentWindow === e.source); if (fr) fill(fr); done(!!fr); };
+      addEventListener('message', on, true); })`);
+    await nap(30); await js(kid, `parent.postMessage('${id}', '*')`);
+    if (!(await wait)) { await videoFill(wcId, false); return false; }
+  }
+  fillOn.add(wcId); return true;
+}
+ipcMain.handle('video:fill', (_e, wcId, on) => videoFill(wcId, on));
 ipcMain.handle('video:seek', (_e, wcId, t) => eachFrame(wcId, (f) => f.executeJavaScript(`(() => {
   ${PICK_VIDEO}
   if (!v) return null;
@@ -3918,6 +3982,19 @@ const lastTap = new Map(); // web tab id → when you last clicked or typed in i
 app.on('web-contents-created', (_e, contents) => {
   if (contents.getType() !== 'webview') return;
   const tabId = contents.id; contents.once('destroyed', () => lastTap.delete(tabId));
+  contents.once('destroyed', () => fillOn.delete(tabId));
+  // full screen: permission for every frame as soon as it opens, and a player whose button is refused is stretched by the app instead
+  const prep = (f) => { try { f?.executeJavaScript(FS_PREP).catch(() => {}); } catch {} };
+  const tell = (w) => { try { contents.hostWebContents?.send('web:fill', w); } catch {} };
+  contents.on('did-frame-navigate', (_e2, _u, _c, _s, _main, pid, rid) => { try { prep(require('electron').webFrameMain.fromId(pid, rid)); } catch {} });
+  contents.on('dom-ready', () => { try { for (const f of contents.mainFrame.framesInSubtree) prep(f); } catch {} });
+  contents.on('did-navigate', () => fillOn.delete(tabId));
+  contents.on('console-message', (_e2, _l, m) => { const k = /^__sbfs:(on|off)$/.exec(m); if (k && Date.now() - lastInput < 4000) tell(k[1]); }); // (only right after you pressed something)
+  contents.on('before-input-event', (e, k) => {
+    if (k.type !== 'keyDown') return;
+    if (k.key === 'F11') { e.preventDefault(); tell('toggle'); } else if (k.key === 'Escape' && fillOn.has(tabId)) { e.preventDefault(); tell('off'); }
+  });
+  let mvAt = 0; contents.on('input-event', (_e2, ie) => { if (ie.type === 'mouseMove' && fillOn.has(tabId) && Date.now() - mvAt > 800) { mvAt = Date.now(); tell('move'); } });
   contents.on('dom-ready', () => { const code = webFix(); if (code) contents.executeJavaScript(code).catch(() => {}); });
   // The page itself sent somewhere else (a full-page ad: "Use VPN to fix…", a betting site…) without you touching
   // anything: stopped, you stay on the episode. A link or button you pressed still works, and so does a site
@@ -4278,6 +4355,12 @@ app.whenReady().then(() => {
       for (let i = 0; i < 6 && h.includes('.'); i++) { if (allowSet.has(h)) return false; if (blockSet.has(h)) return true; h = h.slice(h.indexOf('.') + 1); }
       return false;
     };
+    // a site that forbids full screen in its headers: that line alone is dropped, the rest stays
+    wses.webRequest.onHeadersReceived({ urls: ['*://*/*'], types: ['mainFrame', 'subFrame'] }, (d, cb) => {
+      const h = d.responseHeaders || {}; let hit = false;
+      for (const k of Object.keys(h)) if (/^(permissions|feature)-policy$/i.test(k) && h[k].some((x) => /fullscreen/i.test(x))) { hit = true; const sep = /^p/i.test(k) ? ',' : ';'; h[k] = h[k].map((x) => x.split(sep).filter((y) => !/^\s*fullscreen/i.test(y)).join(sep)).filter((x) => x.trim()); if (!h[k].length) delete h[k]; }
+      cb(hit ? { responseHeaders: h } : {});
+    });
     wses.webRequest.onBeforeRequest({ urls: ['*://*/*'], types: ['script', 'subFrame', 'image', 'ping', 'stylesheet', 'webSocket'] }, (d, cb) => {
       seenTypes[d.resourceType] = (seenTypes[d.resourceType] || 0) + 1;
       let host = ''; try { host = new URL(d.url).hostname; } catch {}

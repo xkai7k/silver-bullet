@@ -196,6 +196,9 @@ body[data-theme="classic"] .chip { border-radius: 0; }
 #wvHost webview { position: absolute; inset: 0; width: 100%; height: 100%; }
 body.wv-full #webWrap { z-index: 2147483000; background: #000; }
 body.wv-full .webbar { display: none !important; }
+#wvFullX { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 9; width: 44px; height: 44px; border: 0; border-radius: 50%; background: #000b; color: #fff; font-size: 18px; cursor: pointer; opacity: 0; pointer-events: none; transition: opacity .25s ease; }
+#wvFullX.on { opacity: .9; pointer-events: auto; }
+#wvFullX[hidden] { display: none; }
 /* zoomed watch: hide the top bar for an immersive view; a small handle pulls it back */
 #webWrap.wv-zoomed .webbar { position: absolute; top: 0; left: 0; right: 0; z-index: 8; border-bottom: 0; transition: transform .18s ease, opacity .18s ease; transform: translateY(-110%); opacity: 0; pointer-events: none; }
 #webWrap.wv-zoomed.wv-bar .webbar { transform: none; opacity: 1; pointer-events: auto; box-shadow: 0 8px 24px #000b; }
