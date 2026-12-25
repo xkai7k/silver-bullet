@@ -183,7 +183,7 @@ function setupRoms(ctx) {
     if (e) return e.exe;
     const fixed = { pcsx2: 'C:\\Program Files\\PCSX2\\pcsx2-qt.exe', ppsspp: 'C:\\Program Files\\PPSSPP\\PPSSPPWindows64.exe' }[id];
     if (fixed && fs.existsSync(fixed)) return fixed;
-    return ctx.foundExe ? ctx.foundExe(new RegExp(`^${id}\\.exe$`, 'i')) : null;
+    return ctx.foundExe ? ctx.foundExe(new RegExp(`^${id}(-qt[\\w-]*)?\\.exe$`, 'i')) : null;
   };
 
   // ---------- One-time setup of each emulator: portable, fullscreen, controller ready, no first-run questions ----------
@@ -225,6 +225,8 @@ function setupRoms(ctx) {
       const pad = { 'Left Stick Left': 'LS X-', 'Left Stick Down': 'LS Y-', 'Left Stick Right': 'LS X+', 'Left Stick Up': 'LS Y+', 'Right Stick Left': 'RS X-', 'Right Stick Down': 'RS Y-', 'Right Stick Right': 'RS X+', 'Right Stick Up': 'RS Y+',
         Start: 'Start', Select: 'Back', 'PS Button': 'Guide', Square: 'X', Cross: 'A', Circle: 'B', Triangle: 'Y', Left: 'Left', Down: 'Down', Right: 'Right', Up: 'Up', R1: 'RB', R2: 'RT', R3: 'RS', L1: 'LB', L2: 'LT', L3: 'LS' };
       writeOnce(path.join(dir, 'config', 'input_configs', 'global', 'Default.yml'), ['Player 1 Input:', '  Handler: XInput', '  Device: "XInput Pad #1"', '  Config:', ...Object.entries(pad).map(([k, v]) => `    ${k}: ${v}`), '  Buddy Device: ""', ''].join('\n'));
+    } else if (id === 'pcsx2') {
+      preparePcsx2(exe);
     } else if (id === 'flycast') {
       writeOnce(path.join(dir, 'emu.cfg'), '[window]\r\nfullscreen = yes\r\n');
     } else if (id === 'ppsspp') {
@@ -235,32 +237,84 @@ function setupRoms(ctx) {
   // ---------- BIOS files: dropped in Emulators\BIOS, copied where each emulator looks ----------
   // BIOS can sit in Emulators\BIOS or in a "bios" folder next to Preview itself (sub-folders are fine)
   const biosDirs = () => [BIOS, ...(ctx.extraBios || [])];
-  function biosFiles() {
-    const out = [];
+  const bk = require('./bioskit');
+  function walkBios(each) {
     const walk = (d, depth) => {
       let ents = []; try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
-      for (const x of ents) { const f = path.join(d, x.name); if (x.isDirectory()) { if (depth < 2) walk(f, depth + 1); } else if (/\.(bin|rom|rom0|mec|nvm|pce)$/i.test(x.name)) out.push(f); }
+      for (const x of ents) { const f = path.join(d, x.name); if (x.isDirectory()) { if (depth < 4) walk(f, depth + 1); } else each(f, x.name, depth); }
     };
     for (const d of biosDirs()) walk(d, 0);
-    return out;
   }
-  const isPs2Bios = (f) => { try { const s = fs.statSync(f).size; return s >= 4 << 20 && s <= 8 << 20; } catch { return false; } };
-  const isPs1Bios = (f) => { try { return fs.statSync(f).size === 512 * 1024; } catch { return false; } };
-  function placeBios(kind) {
-    const list = biosFiles().filter(kind === 'ps2' ? isPs2Bios : isPs1Bios);
-    let dirs = [];
-    if (kind === 'ps1') { const d = emuExe('duckstation'); if (d) dirs.push(path.join(path.dirname(d), 'bios')); const ra = emuExe('retroarch'); if (ra) dirs.push(path.join(path.dirname(ra), 'system')); }
-    if (kind === 'ps2') {
-      const docs = app.getPath('documents');
-      dirs = [path.join(docs, 'PCSX2', 'bios')];
-      const p = emuExe('pcsx2'); if (p) dirs.push(path.join(path.dirname(p), 'bios'));
+  // by name for the other consoles; for PS1 / PS2 any name will do (own dumps: "SCPH-70012", "ps2 bios.BIN", "rom0"…), what's inside decides
+  function biosFiles() { const out = []; walkBios((f, n) => { if (/\.(bin|rom|rom0|mec|nvm|pce)$/i.test(n) || (!ARCHIVE.test(n) && bk.info(f))) out.push(f); }); return out; }
+  async function unpackTo(file, to) {
+    fs.mkdirSync(to, { recursive: true });
+    if (/\.zip$/i.test(file)) { try { await kit.unzip(file, to); return true; } catch (e) { log('bios: unzip here failed, trying tar', e.message); } }
+    let r = { code: 1 }; if (/\.7z$/i.test(file)) { try { r = await run(await sevenZip(), ['x', file, '-o' + to, '-y']); } catch {} }
+    if (r.code !== 0) r = await run('tar', ['-xf', file, '-C', to]); // (Windows' own opens 7z and rar as well)
+    return r.code === 0;
+  }
+  // zipped files left in the BIOS folder: opened there once
+  const unpacked = new Set();
+  async function unpackBios() {
+    const zs = []; walkBios((f, n, depth) => { if (depth < 2 && ARCHIVE.test(n) && !/firm(ware)?/i.test(n)) zs.push(f); });
+    for (const f of zs) {
+      const to = f.replace(ARCHIVE, ''); if (unpacked.has(f) || fs.existsSync(to)) continue; unpacked.add(f);
+      try { if (!bk.archiveLooks(await listArchive(f), path.basename(f))) continue; if (!(await unpackTo(f, to))) { fs.rmSync(to, { recursive: true, force: true }); log('bios: could not open', path.basename(f)); } else log('bios: unpacked', path.basename(f)); } catch (e) { log('bios: unpack failed', path.basename(f), e.message); }
     }
-    let have = false;
+  }
+  const iniGet = (file, sec, key) => { try { let on = false; for (const l of fs.readFileSync(file, 'utf8').split(/\r?\n/)) { const h = /^\s*\[(.+)\]\s*$/.exec(l); if (h) on = h[1].toLowerCase() === sec.toLowerCase(); else if (on) { const m = /^\s*([^=]+?)\s*=\s*(.*?)\s*$/.exec(l); if (m && m[1].toLowerCase() === key.toLowerCase()) return m[2]; } } } catch {} return ''; };
+  // where this PCSX2 keeps its settings: next to it (portable), or in Documents
+  function pcsx2Home(exe) {
+    const dir = path.dirname(exe);
+    if (fs.existsSync(path.join(dir, 'portable.txt')) || fs.existsSync(path.join(dir, 'portable.ini'))) { let sub = ''; try { sub = fs.readFileSync(path.join(dir, 'portable.txt'), 'utf8').trim(); } catch {} return path.resolve(dir, sub); }
+    return path.join(app.getPath('documents'), 'PCSX2');
+  }
+  const pcsx2Bios = (home) => path.resolve(home, iniGet(path.join(home, 'inis', 'PCSX2.ini'), 'Folders', 'Bios') || 'bios');
+  // PCSX2 never looks for a BIOS by itself: it wants its first-run questions answered and the file's name in its settings.
+  // A copy that was never opened gets all of it (pad, keyboard, full screen); one you set up yourself keeps everything it has,
+  // and only a missing BIOS name is filled in.
+  function preparePcsx2(exe) {
+    const home = pcsx2Home(exe), ini = path.join(home, 'inis', 'PCSX2.ini'), dir = pcsx2Bios(home);
+    let have = []; try { have = fs.readdirSync(dir).map((x) => path.join(dir, x)); } catch {}
+    const pick = path.basename(bk.best(have));
+    if (!fs.existsSync(ini)) {
+      const pad = { Up: ['DPadUp', 'Up'], Right: ['DPadRight', 'Right'], Down: ['DPadDown', 'Down'], Left: ['DPadLeft', 'Left'], Triangle: ['FaceNorth', 'I'], Circle: ['FaceEast', 'L'], Cross: ['FaceSouth', 'K'], Square: ['FaceWest', 'J'],
+        Select: ['Back', 'Backspace'], Start: ['Start', 'Return'], L1: ['LeftShoulder', 'Q'], L2: ['+LeftTrigger', '1'], R1: ['RightShoulder', 'E'], R2: ['+RightTrigger', '3'], L3: ['LeftStick', '2'], R3: ['RightStick', '4'],
+        LUp: ['-LeftY', 'W'], LRight: ['+LeftX', 'D'], LDown: ['+LeftY', 'S'], LLeft: ['-LeftX', 'A'], RUp: ['-RightY', 'T'], RRight: ['+RightX', 'H'], RDown: ['+RightY', 'G'], RLeft: ['-RightX', 'F'] };
+      writeOnce(ini, ['[UI]', 'SettingsVersion = 1', 'SetupWizardIncomplete = false', 'StartFullscreen = true', 'ConfirmShutdown = false', '', '[AutoUpdater]', 'CheckAtStartup = false', '',
+        '[Folders]', 'Bios = bios', '', '[Filenames]', `BIOS = ${pick}`, '', '[EmuCore]', 'EnableFastBoot = true', '', '[InputSources]', 'Keyboard = true', 'Mouse = true', 'SDL = true', 'SDLControllerEnhancedMode = true', '',
+        '[Pad1]', 'Type = DualShock2', ...Object.entries(pad).flatMap(([k, [a, b]]) => [`${k} = SDL-0/${a}`, `${k} = Keyboard/${b}`]), 'LargeMotor = SDL-0/LargeMotor', 'SmallMotor = SDL-0/SmallMotor', '',
+        '[Hotkeys]', 'OpenPauseMenu = Keyboard/Escape', 'ToggleFullscreen = Keyboard/F11', 'SaveStateToSlot = Keyboard/F1', 'LoadStateFromSlot = Keyboard/F3', ''].join('\r\n'));
+      log('PCSX2 set up, BIOS', pick || 'none yet'); return;
+    }
+    if (!pick) return;
+    const now = iniGet(ini, 'Filenames', 'BIOS'), fix = {};
+    if (!now || !bk.info(path.resolve(dir, now))) fix.Filenames = { BIOS: pick };
+    if (/^true$/i.test(iniGet(ini, 'UI', 'SetupWizardIncomplete'))) fix.UI = { SetupWizardIncomplete: 'false' };
+    if (Object.keys(fix).length) { setIni(ini, fix); log('PCSX2 settings filled in', JSON.stringify(fix)); }
+  }
+  function placeBios(kind) {
+    const list = biosFiles().filter((f) => bk.info(f)?.kind === kind);
+    let dirs = []; const p2 = kind === 'ps2' ? emuExe('pcsx2') : null;
+    if (kind === 'ps1') { const d = emuExe('duckstation'); if (d) dirs.push(path.join(path.dirname(d), 'bios')); const ra = emuExe('retroarch'); if (ra) dirs.push(path.join(path.dirname(ra), 'system')); }
+    if (kind === 'ps2') dirs = p2 ? [pcsx2Bios(pcsx2Home(p2))] : [];
+    let have = !dirs.length && list.length > 0; // the emulator isn't here yet: the file waits for it
     for (const d of dirs) {
       try { fs.mkdirSync(d, { recursive: true }); } catch { continue; }
-      for (const f of list) { const to = path.join(d, path.basename(f)); try { if (!fs.existsSync(to)) fs.copyFileSync(f, to); } catch {} }
-      try { if (fs.readdirSync(d).some((x) => kind === 'ps2' ? isPs2Bios(path.join(d, x)) : isPs1Bios(path.join(d, x)))) have = true; } catch {}
+      for (const f of list) {
+        const name = /\.\w{1,5}$/.test(f) ? path.basename(f) : path.basename(f) + '.bin', to = path.join(d, name);
+        try { if (!fs.existsSync(to)) fs.copyFileSync(f, to); } catch (e) { log('bios place failed', name, e.message); }
+        // the parts that go with it, when the dump has them (same name, other endings)
+        if (kind === 'ps2') for (const x of ['rom1', 'rom2', 'erom', 'mec', 'nvm']) { const s = f.replace(/\.[^.\\/]+$/, '') + '.' + x, t = to.replace(/\.[^.\\/]+$/, '') + '.' + x; try { if (fs.existsSync(s) && !fs.existsSync(t)) fs.copyFileSync(s, t); } catch {} }
+      }
+      try { if (fs.readdirSync(d).some((x) => bk.info(path.join(d, x))?.kind === kind)) have = true; } catch {}
     }
+    try {
+      if (p2) preparePcsx2(p2);
+      const ds = kind === 'ps1' && have && emuExe('duckstation'), di = ds && path.join(path.dirname(ds), 'settings.ini'); // its first-run questions, left half way
+      if (di && /^true$/i.test(iniGet(di, 'Main', 'SetupWizardIncomplete'))) setIni(di, { Main: { SetupWizardIncomplete: 'false' } });
+    } catch (e) { log('bios settings failed', e.message); }
     return have;
   }
 
@@ -484,7 +538,7 @@ function setupRoms(ctx) {
         ok = setIni(path.join(dir, 'User', 'Config', 'GFX.ini'), { Settings: { InternalResolution: String(scale), ShaderCompilationMode: '2', WaitForShadersBeforeStarting: 'True' } }) || ok;
         setIni(path.join(dir, 'User', 'Config', 'Dolphin.ini'), { Core: { GFXBackend: 'Vulkan' } });
       } else if (id === 'pcsx2') {
-        const f = [path.join(dir, 'inis', 'PCSX2.ini'), path.join(HOME, 'Documents', 'PCSX2', 'inis', 'PCSX2.ini')].find((x) => fs.existsSync(x));
+        const f = [path.join(dir, 'inis', 'PCSX2.ini'), path.join(pcsx2Home(exe), 'inis', 'PCSX2.ini')].find((x) => fs.existsSync(x));
         if (f) ok = setIni(f, { 'EmuCore/GS': { Renderer: '14', upscale_multiplier: String(Math.max(1, scale)) } });
       } else if (id === 'ppsspp') {
         const f = [path.join(dir, 'memstick', 'PSP', 'SYSTEM', 'ppsspp.ini'), path.join(HOME, 'Documents', 'PPSSPP', 'PSP', 'SYSTEM', 'ppsspp.ini')].find((x) => fs.existsSync(x));
@@ -868,9 +922,10 @@ function setupRoms(ctx) {
         const yuzuOk = !/ryujinx/i.test(path.basename(exe)) && yuzuHomes().some((h) => { try { return fs.readdirSync(path.join(h, 'nand', 'system', 'Contents', 'registered')).length > 10; } catch { return false; } });
         if (!switchFirmware() && !yuzuOk) { trackSpawn(e, exe, [], itemId); return 'باقي خطوة وحدة: فتحت لك Ryujinx، اختر من فوق Tools ← Install Firmware ← Install a firmware from XCI or ZIP، واختر ملف الفيرموير حقك. بعدها شغّل اللعبة.'; }
       }
+      if (c.bios) await unpackBios();
       if (c.bios && !placeBios(c.bios)) {
         shell().openPath((ctx.extraBios || []).find((d) => fs.existsSync(d)) || BIOS);
-        return `${c.label} يحتاج ملف BIOS من جهازك. فتحت لك مجلد BIOS: حط الملف فيه وشغّل اللعبة مرة ثانية.`;
+        return `${c.label} يحتاج ملف BIOS من جهازك (${c.bios === 'ps2' ? '٤ ميقا' : '٥١٢ كيلو'}). فتحت لك مجلد BIOS: حط الملف فيه، حتى لو مضغوط، وشغّل اللعبة مرة ثانية.`;
       }
       trackSpawn(e, exe, args.map((a) => (a === '{rom}' ? rom : a)), itemId);
       return '';
@@ -1036,8 +1091,18 @@ function setupRoms(ctx) {
     handled.add(key);
     busy.add(file);
     try {
+      // a BIOS that was downloaded, zipped or not: to the BIOS folder and on to its emulator. It used to be taken for a game
+      if (!ARCHIVE.test(file) && bk.info(file)) {
+        const to = path.join(BIOS, path.basename(file)); fs.mkdirSync(BIOS, { recursive: true }); if (!fs.existsSync(to)) fs.copyFileSync(file, to);
+        const k = bk.info(file).kind; placeBios(k); log('bios found', path.basename(file), k); send('rom:status', { step: 'bios', name: k }); return;
+      }
       if (ARCHIVE.test(file)) {
         const names = await listArchive(file);
+        if (bk.archiveLooks(names, path.basename(file))) {
+          const to = path.join(BIOS, path.basename(file).replace(ARCHIVE, '')); if (!fs.existsSync(to)) await unpackTo(file, to);
+          const kinds = new Set(); (function walk(d) { for (const x of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, x.name); if (x.isDirectory()) walk(f); else { const k = bk.info(f)?.kind; if (k) kinds.add(k); } } })(to);
+          if (kinds.size) { for (const k of kinds) { placeBios(k); send('rom:status', { step: 'bios', name: k }); } placeOthers(); log('bios found in', path.basename(file), [...kinds].join(' ')); return; }
+        }
         const romish = (n) => (ROM_EXT.test(n) || /\.(bin|img)$/i.test(n)) && !/(^|[\\/])(readme|changelog|license|contributing|notes?)[^\\/]*\.md$/i.test(n);
         if (!names.some(romish)) return;
         if (names.some((n) => /(^|[\\/])(package\.json|index\.html|main\.js)$/i.test(n))) return; // source code / a website, not a game
@@ -1382,26 +1447,34 @@ function setupRoms(ctx) {
       try { if (!fs.existsSync(d)) { fs.mkdirSync(path.dirname(d), { recursive: true }); fs.copyFileSync(f, d); log('bios placed', path.basename(f), '->', id); } } catch (e) { log('bios place failed', e.message); }
     }
   }
-  setTimeout(() => { try { placeBios('ps1'); placeOthers(); } catch {} }, 15000);
-  ipcMain.handle('bios:status', () => ({ ps3: ps3Fw(), vita: vitaFw(), ps1: placeBios('ps1'), ps2: placeBios('ps2'), switchKeys: placeSwitchKeys(), switchFw: switchFirmware(), dir: BIOS, games: GAMES }));
+  setTimeout(async () => { try { await unpackBios(); placeBios('ps1'); placeBios('ps2'); placeOthers(); } catch (e) { log('bios check failed', e.message); } }, 15000);
+  ipcMain.handle('bios:status', async () => (await unpackBios().catch(() => {}), { ps3: ps3Fw(), vita: vitaFw(), ps1: placeBios('ps1'), ps2: placeBios('ps2'), switchKeys: placeSwitchKeys(), switchFw: switchFirmware(), dir: BIOS, games: GAMES }));
   // Settings → "ملفات المحاكيات": drop keys / firmware / BIOS files and they go where every emulator looks
   ipcMain.handle('bios:add', async (_e, files) => {
     const dir = (ctx.extraBios || []).find((d) => fs.existsSync(d)) || BIOS;
     fs.mkdirSync(dir, { recursive: true });
-    const got = [];
+    const got = [], bad = [];
     for (const f of files || []) {
       try {
-        const to = path.join(dir, path.basename(f));
-        if (fs.statSync(f).isDirectory()) fs.cpSync(f, to, { recursive: true, force: true }); else fs.copyFileSync(f, to);
-        got.push(path.basename(f));
+        const name = path.basename(f), to = path.join(dir, name), st = fs.statSync(f);
+        if (ARCHIVE.test(name) && !/firm(ware)?/i.test(name) && bk.archiveLooks(await listArchive(f), name)) {
+          const into = path.join(dir, name.replace(ARCHIVE, '')); if (await unpackTo(f, into)) got.push(name); else bad.push(name);
+          continue;
+        }
+        // called a PlayStation BIOS, but it isn't a whole one (half a download, a different part of the console)
+        if (st.isFile() && /scph|ps[-_ ]?[12x]|playstation|bios/i.test(name) && /\.(bin|rom0?|bios)$/i.test(name) && !bk.info(f) && !PLACES.some(([re]) => re.test(name))) bad.push(name);
+        if (path.resolve(f) === path.resolve(to)) { got.push(name); continue; }
+        if (st.isDirectory()) fs.cpSync(f, to, { recursive: true, force: true }); else fs.copyFileSync(f, to);
+        got.push(name);
       } catch (err) { log('bios add failed', f, err.message); }
     }
+    await unpackBios();
     const keys = placeSwitchKeys(); installSwitchFirmware(); placeOthers();
-    log('bios added', got.join(', '));
-    return { got, dir, ps1: placeBios('ps1'), ps2: placeBios('ps2'), switchKeys: keys };
+    log('bios added', got.join(', '), bad.length ? 'not a BIOS: ' + bad.join(', ') : '');
+    return { got, bad, dir, ps1: placeBios('ps1'), ps2: placeBios('ps2'), switchKeys: keys };
   });
   // Is a dropped file a key / BIOS / firmware? (then it goes to the BIOS folder, not into the games)
-  ipcMain.handle('bios:is', (_e, f) => {
+  ipcMain.handle('bios:is', async (_e, f) => {
     try {
       const st = fs.statSync(f); const n = path.basename(f).toLowerCase();
       if (st.isDirectory()) { const xs = fs.readdirSync(f); return xs.filter((x) => /\.nca$/i.test(x)).length >= 20 || (xs.length > 0 && xs.every((x) => /^(prod|title)\.keys$|\.(bin|rom0?|mec|nvm)$/i.test(x)) && xs.some((x) => /scph|bios|ps[12]|\.keys$/i.test(x))); }
@@ -1409,7 +1482,9 @@ function setupRoms(ctx) {
       if (/^(prod\.keys\.txt|keys\.txt|prod\.txt)$/.test(n) && st.size < 200e3) return /header_key|master_key/i.test(fs.readFileSync(f, 'utf8'));
       if (/\.zip$/.test(n) && /firm(ware)?/.test(n)) return true;
       if (/\.(rom0?|mec|nvm)$/.test(n)) return true;
-      if (/\.bin$/.test(n) && (/scph|bios|ps1|ps2|psx|rom1|erom|dc_?boot|dc_?flash|gba_bios|bios7|bios9|firmware/.test(n) || isPs1Bios(f) && !fs.readdirSync(path.dirname(f)).some((x) => /\.cue$/i.test(x)))) return true;
+      if (/\.bin$/.test(n) && (/scph|bios|ps1|ps2|psx|rom1|erom|dc_?boot|dc_?flash|gba_bios|bios7|bios9|firmware/.test(n) ) && st.size <= 16 << 20) return true; // (a game's .bin is far bigger)
+      if (bk.info(f)) return true;
+      if (ARCHIVE.test(n) && st.size < 400e6 && bk.archiveLooks(await listArchive(f), n)) return true;
     } catch {}
     return false;
   });
@@ -1421,7 +1496,8 @@ function setupRoms(ctx) {
   ipcMain.handle('roms:folder', (_e, which) => shell().openPath(which === 'bios' ? ((ctx.extraBios || []).find((d) => fs.existsSync(d)) || BIOS) : GAMES));
   // Get everything ready ahead of time: configs + the RetroArch cores
   ipcMain.handle('emu:prepare', async (ev) => {
-    for (const id of ['duckstation', 'dolphin', 'cemu', 'flycast', 'rpcs3']) prepare(id);
+    for (const id of ['duckstation', 'dolphin', 'cemu', 'flycast', 'rpcs3', 'pcsx2']) prepare(id);
+    try { await unpackBios(); placeBios('ps1'); placeBios('ps2'); placeOthers(); } catch (e) { log('bios check failed', e.message); } // BIOS files that were waiting for their emulator
     const done = [];
     const list = [...new Set(Object.values(CONSOLES).filter((x) => x.core).map((x) => x.core))];
     const send = (m) => { try { ev.sender.send('emu:progress', { id: 'cores', name: 'أجهزة RetroArch', ...m }); } catch {} };

@@ -1598,6 +1598,7 @@ pv.onWebPopup?.((u) => {
 });
 pv.onWebBlocked?.((h) => { if (Date.now() - blockedToastAt > 8000) { blockedToastAt = Date.now(); toast(`🛡 الموقع حاول يحوّلك لإعلان (${h})، وقّفته`, 4000); } });
 pv.onRomStatus((m) => {
+  if (m.step === 'bios') { toast(`🔑 لقيت بايوس ${m.name === 'ps1' ? 'PS1' : 'PS2'} وركّبته في مكانه`, 5000); return; }
   if (m.step === 'extract') toast(`📦 أفك ضغط ${m.name}…`);
   else if (m.step === 'convert') toast(`🔄 أجهّز ${m.name} للسويتش (يحوّل الصيغة، ياخذ كم دقيقة)…`);
   else if (m.step === 'keys') toast(`🔑 ${cnt(m.name, 'لعبة')} سويتش: حط ملف prod.keys من جهازك في مجلد BIOS، وأكمل الباقي لحالي`);
@@ -2747,7 +2748,8 @@ window.addEventListener('drop', async (e) => {
       if (!/\.(exe|lnk|url|torrent)$/i.test(p) && await pv.biosIs?.(p).catch(() => false)) {
         const r = await pv.biosAdd([p]).catch(() => null);
         pv.log('drop: key / BIOS -> ' + p);
-        toast(r?.got?.length ? `🔑 ${info.name}: حطيته في مجلد البايوس، والمحاكيات تلقاه لحالها` : 'ما قدرت أحط الملف في مجلد البايوس'); busyN++; continue;
+        if (r?.bad?.length) toast(`⚠️ ${r.bad[0]}: مو بايوس كامل. بايوس PS1 حجمه ٥١٢ كيلو، وPS2 أربعة ميقا`, 8000);
+        else toast(r?.got?.length ? `🔑 ${info.name}: حطيته في مجلد البايوس، والمحاكيات تلقاه لحالها` : 'ما قدرت أحط الملف في مجلد البايوس'); busyN++; continue;
       }
       // videos: a folder of episodes or movies (or a video inside one) goes to المشاهدة ← مسلسلاتي وأفلامي
       if ((info.dir || VIDEO_FILE.test(p)) && page('watch')) {
@@ -3307,7 +3309,8 @@ async function addKeys(files) {
   if (!files.length) return;
   $('#keysStatus').innerHTML = '<span>أرتّبها<span class="dots"></span></span>';
   const r = await pv.biosAdd(files);
-  toast(r.got?.length ? `🔑 ضفت ${cnt(r.got.length, 'ملف')} وحطيتها في مكانها` : 'ما قدرت أضيفها');
+  if (r.bad?.length) toast(`⚠️ ${r.bad[0]}: مو بايوس كامل. بايوس PS1 حجمه ٥١٢ كيلو، وPS2 أربعة ميقا`, 8000);
+  else toast(r.got?.length ? `🔑 ضفت ${cnt(r.got.length, 'ملف')} وحطيتها في مكانها` : 'ما قدرت أضيفها');
   setTimeout(keysStatus, 1500);
 }
 {

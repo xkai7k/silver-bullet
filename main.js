@@ -4184,7 +4184,7 @@ ipcMain.handle('web:openExternal', (_e, url) => { try { if (/^https?:\/\//i.test
 // Only one Preview window: opening it again just brings the existing one to the front.
 const gotLock = !isSecondCopy;
 if (!gotLock) app.quit();
-const MAIN_FILES = ['main.js', 'preload.js', 'roms.js', 'modkit.js', 'boot.js', 'remote.js', 'torrent.js', 'deals.js', 'webfix.js'];
+const MAIN_FILES = ['main.js', 'preload.js', 'roms.js', 'modkit.js', 'bioskit.js', 'boot.js', 'remote.js', 'torrent.js', 'deals.js', 'webfix.js'];
 const codeStamp = () => MAIN_FILES.map((f) => { try { return fs.statSync(path.join(SRC_DIR, f)).size + ':' + Math.round(fs.statSync(path.join(SRC_DIR, f)).mtimeMs / 1000); } catch { return 0; } }).join();
 function copyPageFiles() { // html / css / js / ps from the project folder into the running app
   if (path.resolve(SRC_DIR) === path.resolve(__dirname)) return;
