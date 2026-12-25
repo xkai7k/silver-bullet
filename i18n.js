@@ -1157,6 +1157,7 @@
     "📱 {s} للجوال":"📱 {s} to the phone",
     "جهّز الباركود ({s})":"Make the QR code ({s})",
     "رجعتك للدقيقة {s}":"Took you back to minute {s}",
+    "وقفت عند الدقيقة {s}، وأرجّعك لها أول ما يشتغل الفيديو":"You stopped at minute {s}. I'll take you back there as soon as the video starts",
     "{s} محدد • {s}":"{s} selected • {s}",
     "أرسل {s} ملف لسلة المحذوفات؟ (تقدر ترجعها من السلة)":"Send {s} files to the Recycle Bin? (you can restore them from the bin)",
     "🗑 راح {s} ملف للسلة":"🗑 {s} files went to the Recycle Bin",

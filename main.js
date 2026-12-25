@@ -2978,10 +2978,17 @@ function qrSvgOf(text) {
 }
 ipcMain.handle('qr:svg', (_e, text) => qrSvgOf(String(text || '')));
 // "Watch with me": the friend asked to pause / play / go back a bit, and you said yes
+// The video you're watching in this frame: also inside a player's own closed-off part (shadow root), and players whose
+// length never comes ("Infinity", but the whole of it can be reached). A long one that's playing wins over one that isn't.
+const PICK_VIDEO = `const len = (v) => { const d = v.duration; if (d && isFinite(d)) return d; try { const s = v.seekable; if (d === Infinity && s.length && s.start(0) < 1 && s.end(s.length - 1) > 300) return s.end(s.length - 1); } catch {} return 0; };
+  let all = [...document.querySelectorAll('video')];
+  if (!all.length && Date.now() - (window.__sbDeep || 0) > 4000) { window.__sbDeep = Date.now(); const walk = (root, n) => { for (const e of root.querySelectorAll('*')) if (e.shadowRoot) { all.push(...e.shadowRoot.querySelectorAll('video')); if (n < 4) walk(e.shadowRoot, n + 1); } }; walk(document, 0); window.__sbShadow = all; }
+  else if (!all.length && window.__sbShadow) all = window.__sbShadow.filter((v) => v.isConnected);
+  const rank = (v) => len(v) + (len(v) > 300 && !v.paused ? 1e6 : 0);
+  const v = all.filter((v) => len(v) > 30).sort((a, b) => rank(b) - rank(a))[0];`;
 ipcMain.handle('video:ctl', (_e, wcId, what, arg) => eachFrame(wcId, (f) => f.executeJavaScript(`(() => {
-  const vids = [...document.querySelectorAll('video')].filter(v => v.duration && isFinite(v.duration) && v.duration > 30);
-  if (!vids.length) return null;
-  const v = vids.sort((a, b) => b.duration - a.duration)[0];
+  ${PICK_VIDEO}
+  if (!v) return null;
   const w = ${JSON.stringify(String(what))};
   if (w === 'toggle') { if (v.paused) v.play(); else v.pause(); }
   else if (w === 'pause') v.pause();
@@ -2990,39 +2997,45 @@ ipcMain.handle('video:ctl', (_e, wcId, what, arg) => eachFrame(wcId, (f) => f.ex
   return true;
 })()`, true))); // userGesture=true so autoplay is allowed in whatever frame holds the player
 const VIDEO_JS = `(() => {
-  const vids = [...document.querySelectorAll('video')].filter(v => v.duration && isFinite(v.duration) && v.duration > 30);
-  if (!vids.length) return null;
-  const v = vids.sort((a, b) => b.duration - a.duration)[0];
-  return { t: v.currentTime, d: v.duration, playing: !v.paused, ended: v.ended, k: location.host + location.pathname };
+  ${PICK_VIDEO}
+  if (!v) return null;
+  return { t: v.currentTime, d: len(v), playing: !v.paused, ended: v.ended, k: location.host + location.pathname };
 })()`;
 // The frame that holds the video is remembered: asked first next time, so a site full of ad frames isn't searched every
 // second or two (that searching is what made pages stutter). When it isn't found, a full look happens at most every 6 s.
 const videoFrame_ = new Map(); // web tab id -> { pid, rid, lastFull }
 const frameKey = (f) => { try { return f.processId + ':' + f.routingId; } catch { return ''; } };
-async function eachFrame(wcId, fn) {
+async function eachFrame(wcId, fn, best) {
   const wc = webContents.fromId(wcId);
   if (!wc || wc.isDestroyed()) return null;
   const memo = videoFrame_.get(wcId);
   let frames = []; try { frames = wc.mainFrame.framesInSubtree; } catch { return null; }
   if (memo?.key) {
     const f = frames.find((x) => frameKey(x) === memo.key);
-    if (f) { try { const r = await fn(f); if (r) return r; } catch {} }
+    // (a short clip or a stopped one: a trailer on the page, an ad. The episode may be in another frame, so the others are asked again now and then)
+    if (f) { try { const r = await fn(f); if (r && !(best && (r.d < 300 || !r.playing) && Date.now() - (memo.lastFull || 0) > 6000)) return r; } catch {} }
     memo.key = ''; memo.lastFull = 0; // the player is gone (another server, another page): look for the new one right away
   }
   // not found: looked for again soon at first (a page still loading its player), then less and less often, up to every 6 s
   if (memo && Date.now() - (memo.lastFull || 0) < Math.min(6000, 700 * (memo.miss || 1))) return null;
   const m = { key: '', lastFull: Date.now(), miss: (memo?.miss || 0) + 1 }; videoFrame_.set(wcId, m);
+  if (best) { // every frame is asked, and the best answer is kept: long and playing, then long
+    const rank = (r) => r.d + (r.d > 300 && r.playing ? 1e6 : 0);
+    const got = await Promise.all(frames.map((f) => Promise.race([Promise.resolve().then(() => fn(f)).catch(() => null), new Promise((z) => setTimeout(() => z(null), 1500))])));
+    let k = -1; got.forEach((r, i) => { if (r && (k < 0 || rank(r) > rank(got[k]))) k = i; });
+    if (k < 0) return null;
+    m.key = frameKey(frames[k]); m.miss = 0; return got[k];
+  }
   for (const f of frames) {
     try { const r = await fn(f); if (r) { m.key = frameKey(f); m.miss = 0; return r; } } catch {}
   }
   return null;
 }
 app.on('web-contents-created', (_e, c) => { const id = c.id; c.once('destroyed', () => videoFrame_.delete(id)); if (c.getType() === 'webview') c.on('did-navigate', () => videoFrame_.delete(id)); });
-ipcMain.handle('video:state', (_e, wcId) => eachFrame(wcId, (f) => f.executeJavaScript(VIDEO_JS)));
+ipcMain.handle('video:state', (_e, wcId) => eachFrame(wcId, (f) => f.executeJavaScript(VIDEO_JS), true));
 ipcMain.handle('video:seek', (_e, wcId, t) => eachFrame(wcId, (f) => f.executeJavaScript(`(() => {
-  const vids = [...document.querySelectorAll('video')].filter(v => v.duration && isFinite(v.duration) && v.duration > 30);
-  if (!vids.length) return null;
-  const v = vids.sort((a, b) => b.duration - a.duration)[0];
+  ${PICK_VIDEO}
+  if (!v) return null;
   v.currentTime = ${Number(t) || 0};
   return true;
 })()`)));
@@ -3031,10 +3044,9 @@ ipcMain.handle('video:seek', (_e, wcId, t) => eachFrame(wcId, (f) => f.executeJa
 // When the site's video can't be read that way (it comes from another site without permission), a picture of the
 // whole tab is used instead (the video fills most of it).
 const HASH_JS = `(() => {
-  const vids = [...document.querySelectorAll('video')].filter(v => v.duration && isFinite(v.duration) && v.duration > 30);
-  if (!vids.length) return null;
-  const v = vids.sort((a, b) => b.duration - a.duration)[0];
-  const out = { t: v.currentTime, d: v.duration, playing: !v.paused && !v.ended && v.readyState >= 2 };
+  ${PICK_VIDEO}
+  if (!v) return null;
+  const out = { t: v.currentTime, d: len(v), playing: !v.paused && !v.ended && v.readyState >= 2 };
   if (Date.now() - (window.__sbMv || 0) < 1500) { out.busy = true; return out; } // the mouse is on the player (its bar is drawing): leave it alone
   if (!out.playing || window.__sbHashBad) return out;
   try {

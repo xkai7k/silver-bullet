@@ -858,7 +858,7 @@ function drawPage() {
       ...(item.rom && /\.(nsp|xci)$/i.test(item.rom) ? [{ label: item.emuPref === 'lichii' ? 'تشغيل بمحاكي Ryujinx' : 'تشغيل بمحاكي Lichii (لو ما اشتغلت)', run: () => { item.emuPref = item.emuPref === 'lichii' ? '' : 'lichii'; save(); toast(item.emuPref ? 'هاللعبة تشتغل الحين بـ Lichii' : 'رجعت تشتغل بـ Ryujinx'); } }] : []),
       ...((item.image || item.icon) && !item.noArt ? [{ label: 'إزالة الصورة', run: () => { item.noArt = true; save(); renderPage(); } }] : []),
       ...(isWeb(item.target) ? [{ label: item.external ? 'فتح داخل البرنامج' : 'فتح في المتصفح', run: () => { item.external = !item.external; save(); toast(item.external ? 'بيفتح في المتصفح' : 'بيفتح داخل البرنامج'); } }] : []),
-      ...(item.lastUrl ? [{ label: 'البدء من أول', run: () => { delete item.lastUrl; delete item.lastNote; delete item.lastTime; save(); launchItem(item); } }] : []),
+      ...(item.lastUrl ? [{ label: 'البدء من أول', run: () => { if (item.spots && item.lastUrl) delete item.spots[pageKey(item.lastUrl)]; delete item.lastUrl; delete item.lastNote; delete item.lastTime; save(); launchItem(item); } }] : []),
       { label: selection.size > 1 && selection.has(item.id) ? `نقل المحدد (${selection.size}) لصفحة ثانية` : 'نقل لصفحة ثانية…', run: () => moveItemMenu(e, item) },
       '-',
       { label: selection.size > 1 && selection.has(item.id) ? `حذف المحدد (${selection.size})` : p.type === 'games' && !item.owned && !item.store ? 'حذف (تنزل لـ "مكتبتي")' : 'حذف', danger: true, run: () => {
@@ -1936,7 +1936,26 @@ async function launchItemNow(item) {
   if (!err && isGame) { setTimeout(() => pv.restStart?.(item.name), 1500); if (data.settings.discordId) pv.discordSet?.(data.settings.discordId, item.name); }
 }
 
-let videoPoll = null, introPoll = null;
+let videoPoll = null, introPoll = null, wvKeep = null;
+// ---------- Where you stopped, page by page ----------
+// Every page you watch something on keeps its own minute (item.spots), so one site can hold many shows and films, and going
+// to the front page, a search or another title doesn't lose the one you were on.
+const PAGE_NOISE = /^(t|time|start|time_continue|ts|pos|position|utm_.*|ref|si|feature|pp|list|index|autoplay|fbclid|gclid)$/i;
+function pageKey(u, withHost) {
+  try {
+    const x = new URL(u), q = [...x.searchParams], ep = q.some(([k]) => /^(e|ep|episode)$/i.test(k));
+    const keep = q.filter(([k, v]) => !PAGE_NOISE.test(k) && !(/^s$/i.test(k) && !ep && /^\d+$/.test(v))).map(([k, v]) => k + '=' + v).sort().join('&'); // ("s" is a second on some sites, a season next to an episode)
+    let p = x.pathname; try { p = decodeURIComponent(p); } catch {}
+    return (withHost ? x.host.replace(/^www\./, '') : '') + (p.replace(/\/+$/, '') || '/') + (keep ? '?' + keep : '') + (/^#!?\//.test(x.hash) ? x.hash : ''); // (sites whose pages live after the #)
+  } catch { return String(u || ''); }
+}
+function keepSpot(item, key, t, d) {
+  if (!key || !(d >= 120)) return;
+  const all = (item.spots ||= {}); all[key] = { t: Math.round(t), d: Math.round(d), at: Date.now() };
+  const ks = Object.keys(all); if (ks.length > 150) for (const k of ks.sort((a, b) => all[a].at - all[b].at).slice(0, ks.length - 120)) delete all[k];
+}
+const OWN_RESUME = /(^|\.)(netflix\.com|disneyplus\.com|primevideo\.com)$/i; // they put you back themselves, and their players break when moved from outside
+const PLAY_PAGE = /\/(watch|video|videos|play|player|movie|movies|film|films|title|embed|episode|episodes)([\/\-_.?]|$)|فيلم|مشاهدة|مسلسل/i;
 // 😴 sleep timer for watching: after the chosen time (or at the end of the current episode) the player closes
 // on its own — it saves where you stopped first — so a late-night binge doesn't run till morning.
 const watchSleep = { timer: null, warn: null, mode: 0, afterEp: false };
@@ -1953,7 +1972,7 @@ function cycleWatchSleep() {
   watchSleep.timer = setTimeout(() => { toast('😴 تصبح على خير'); if (!$('#webWrap').hidden) closeWeb(); }, s.m * 60000);
 }
 function openWeb(item) {
-  openItem = item; item._openAt = Date.now();
+  openItem = item; item._openAt = Date.now(); item._away = false;
   const host = $('#wvHost');
   host.innerHTML = '';
   $('#wvZoom')?.classList.remove('on'); // fresh zoom state each time a show opens
@@ -1984,7 +2003,14 @@ function openWeb(item) {
   // without this it also came up as "صار خلل بسيط"
   const goTo = (u) => { try { wv.loadURL(u)?.catch?.(() => {}); } catch {} };
   const nav = (f) => () => { try { f(); } catch {} }; // the bar's buttons, pressed before the page is ready: nothing happens instead of an error
-  let wcId = null, seeked = resumeAt < 1, waited = 0; // if you had a saved spot in this episode, jump back to it once the video loads
+  let wcId = null;
+  // the place to put you back at. It waits for the video however long that takes (a slow line, an ad first, a server to pick):
+  // it used to give up after 30 seconds, and the new minute was then written over the one you had
+  const noSeek = (u) => { try { return OWN_RESUME.test(new URL(u).hostname); } catch { return false; } };
+  let pend = null, navAt = 0, before = null, looks = 0, strange = 0;
+  const wantSpot = (t, d, u) => { pend = t > 10 && !noSeek(u) && !(d && t > d - 90) ? { t, d: d || 0, tries: 0, ok: 0, told: false, at: Date.now() } : null; strange = 0; };
+  wantSpot(resumeAt, item.lastDuration, url);
+  if (resumeAt && !pend && !noSeek(url)) toast('✓ هالحلقة خلصتها تقريبًا آخر مرة', 4000);
   let watchPos = 0, watchEpKey = '', lastD = 0, lastK = ''; // to put you back where you were when you switch the server
   let zoomOn = false, zoomPick = null; // pick-a-region zoom (works on any site, since it's the webview's own zoom)
   const applyZoomUI = () => { const ww = $('#webWrap'); if (!ww) return; ww.classList.toggle('wv-zoomed', !!zoomOn); if (!zoomOn) ww.classList.remove('wv-bar'); }; // hide the top bar while zoomed
@@ -2014,26 +2040,42 @@ function openWeb(item) {
 
   // Sites change the address while a video plays (time stamps, tracking bits): only a different
   // page/episode starts the minute counter over
-  const samePage = (a, b) => { try { const x = new URL(a), y = new URL(b); const keep = (u) => [...u.searchParams].filter(([k]) => !/^(t|time|start|s|ts|pos|position|utm_.*|ref|si|feature|pp|list|index|autoplay)$/i.test(k)).sort().join('&'); return x.host === y.host && x.pathname.replace(/\/$/, '') === y.pathname.replace(/\/$/, '') && keep(x) === keep(y); } catch { return a === b; } };
+  const samePage = (a, b) => pageKey(a, true) === pageKey(b, true);
   // where you are is kept only for the item's own site: a download or watch server on another site ("mixdrop", "voe"…)
   // doesn't replace the episode and minute you were at
   const siteOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, '').split('.').slice(-2).join('.'); } catch { return ''; } };
   let homeSite = siteOf(url), firstPage = true;
+  const spotKey = (u) => pageKey(u, siteOf(u) !== homeSite);
+  const curUrl = () => { try { return wv.getURL(); } catch { return ''; } };
+  // a page becomes "the one you're on"; the minute you had on it comes with it
+  const settleOn = (u) => {
+    const s = item.spots?.[spotKey(u)];
+    item.lastTime = s?.t || 0; item.lastDuration = s?.d || 0; item.lastUrl = u; item.lastOpened = Date.now();
+    const timed = (() => { try { return [...new URL(u).searchParams.keys()].some((k) => /^(t|time|start|time_continue)$/i.test(k)); } catch { return false; } })(); // the link itself says where to start
+    wantSpot(timed ? 0 : item.lastTime, item.lastDuration, u);
+  };
+  let shown = pageKey(url, true);
   const remember = (e) => {
+    if (e.url && !e.url.startsWith('about:') && pageKey(e.url, true) !== shown) { shown = pageKey(e.url, true); navAt = Date.now(); before = window.__wvVideo?.wcId === wcId ? window.__wvVideo.st : null; if (e.type !== 'did-navigate-in-page') before = null; looks = 0; }
     if (e.url && !e.url.startsWith('about:')) $('#wvUrl').value = e.url;
     if (!e.url || e.url.startsWith('about:')) return;
     // the first page the item's own address lands on is where the site lives now (sites hop between addresses;
     // ad redirects are already stopped before they land), so its episodes still count as "your" site
     if (item._rehome) { delete item._rehome; firstPage = true; }
     if (firstPage) { firstPage = false; const s = siteOf(e.url); if (s && homeSite && s !== homeSite) { pv.log(`web: ${homeSite} lives at ${s} now`); try { (data.siteMoves ||= {})[homeSite] = new URL(e.url).host; save(); } catch {} homeSite = s; } }
-    if (homeSite && siteOf(e.url) !== homeSite && siteOf(item.lastUrl || item.target) !== siteOf(e.url)) { item._away = true; return; }
+    if (homeSite && siteOf(e.url) !== homeSite && siteOf(item.lastUrl || item.target) !== siteOf(e.url)) { // a server on another site: what you watch there counts for the episode you came from
+      item._away = 'site'; const s = item.spots?.[spotKey(e.url)]; if (!pend) { if (s) wantSpot(s.t, s.d, e.url); else wantSpot(item.lastTime, item.lastDuration, e.url); } return;
+    }
+    const was = item._away;
     item._away = false;
-    // looking around (a search, or the site's own front page from 🏠) doesn't lose the episode you're on, its minute or its name
+    // looking around (a search, the front page from 🏠, a sign-in, a list) doesn't lose what you're on, its minute or its name:
+    // a page like that takes over only when something long really plays on it
     const front = !epOf('', e.url) && (() => { try { return new URL(e.url).pathname === '/' || samePage(e.url, siteNow(item.target)); } catch { return false; } })();
-    if ((front || /[?&](s|q|search)=|\/search\b/i.test(e.url)) && item.lastUrl && !samePage(e.url, item.lastUrl) && epOf(item.lastNote, item.lastUrl)) { item._away = true; return; }
-    if (!item.lastUrl || !(samePage(e.url, item.lastUrl) || samePage(e.url, siteNow(item.lastUrl)))) { item.lastTime = 0; item.lastDuration = 0; }
-    item.lastUrl = e.url;
-    item.lastOpened = Date.now();
+    const same = item.lastUrl && (samePage(e.url, item.lastUrl) || samePage(e.url, siteNow(item.lastUrl)));
+    const looking = front || /[?&](s|q|search)=|\/search\b|\/(login|signin|sign-in|account|auth|profiles?)\b/i.test(e.url) || !(epOf('', e.url) || PLAY_PAGE.test(decodeURIComponentSafe(e.url)));
+    if (!same && looking && item.lastUrl && (item.lastTime > 60 || epOf(item.lastNote, item.lastUrl))) { item._away = 'look'; return; }
+    if (!same) settleOn(e.url);
+    else { item.lastUrl = e.url; item.lastOpened = Date.now(); if (was && !pend) wantSpot(item.lastTime, item.lastDuration, e.url); } // back on it: back to its minute
     save();
   };
   let backAt = 0, triedOld = false;
@@ -2048,6 +2090,7 @@ function openWeb(item) {
     backAt = Date.now(); try { if (wv.canGoBack()) wv.goBack(); } catch {}
   });
   wv.addEventListener('did-navigate', remember);
+  wv.addEventListener('did-navigate', () => { if (pend) { pend.ok = 0; pend.tries = 0; } });
   // your saved episode is gone from the site (it moved or renamed its pages): look it up there instead of a "not found" page
   let looked = false;
   wv.addEventListener('did-finish-load', () => {
@@ -2148,48 +2191,67 @@ function openWeb(item) {
     save();
   });
 
+  // writes the minute down, for this episode and in this page's own place. Not while you're still being put back.
+  wvKeep = (st) => {
+    if (!st || !(st.t > 5) || pend || item._away === 'look' || !(st.playing || !(item._phoneAt > item._openAt))) return false; // (paused here while you carried on on the phone: the phone's minute stays)
+    if (item.lastTime > 120 && item.lastDuration >= 600 && st.d < 120) return false; // a short ad isn't the episode
+    item.lastTime = st.t; item.lastDuration = st.d;
+    keepSpot(item, spotKey(item.lastUrl || curUrl()), st.t, st.d);
+    if (item._away === 'site') keepSpot(item, spotKey(curUrl()), st.t, st.d);
+    return true;
+  };
   clearInterval(videoPoll);
   setTimeout(pushRemote, 3000); // the phone hears about it now, not at the next round
   videoPoll = setInterval(async () => {
     if (!wcId || openItem !== item) return;
     if (window.SB_PAUSED?.() === 'game') return; // a game with no video open. (Full screen counts as "watch": the minute is kept there too; it used to stop, so the home and the phone showed an old place)
-    waited += 2;
     const st = await pv.videoState(wcId).catch(() => null);
     window.__wvVideo = { st, at: Date.now(), wcId }; // "watch with me" reads this instead of asking the page a second time
-    if (!seeked) {
-      if (st && st.d > resumeAt - 5) { // (an episode you left at its very end is stopped at, or a hair past, its length)
-        seeked = true;
-        if (resumeAt > st.d - 90) { toast('✓ هالحلقة خلصتها تقريبًا آخر مرة', 4000); return; } // you'd closed it in the credits: no jump to the end
-        if (st.t < resumeAt - 5) {
-          const ok = await pv.videoSeek(wcId, resumeAt).catch(() => null);
-          toast(ok ? `رجعتك للدقيقة ${fmtClock(resumeAt)}` : `وقفت عند الدقيقة ${fmtClock(resumeAt)}`);
-        }
+    // the site changed page without loading a new one: the old video can still be there for a moment, and isn't this page's
+    const old = st && before && Date.now() - navAt < 15000 && Math.abs(st.d - before.d) < 0.5 && st.t > 8 && st.t >= before.t - 1;
+    if (old) return;
+    if (before && st) before = null;
+    if (item._away === 'look') { // something long plays on a page that looked like a list or a front page: that's what you're watching now
+      const u = curUrl(), long = st && st.playing && st.d >= (PLAY_PAGE.test(decodeURIComponentSafe(u)) ? 90 : 600);
+      looks = long ? looks + 1 : 0;
+      if (looks < 4) return;
+      item._away = false; settleOn(u); let ti = ''; try { ti = wv.getTitle(); } catch {} if (ti && !NOT_TITLE.test(ti)) item.lastNote = ti;
+    }
+    if (pend) {
+      const fits = st && st.d > pend.t - 5 && (!pend.d || st.d > pend.d * 0.6); // (an ad or a trailer isn't it)
+      if (!fits) {
+        if (st && st.playing && st.d >= 300 && ++strange > 45) pend = null; // a different long video, watched for a minute and a half: let go
+        if (pend && !pend.told && Date.now() - pend.at > 30000) { pend.told = true; toast(`وقفت عند الدقيقة ${fmtClock(pend.t)}، وأرجّعك لها أول ما يشتغل الفيديو`, 5000); }
         return;
       }
-      if (waited >= 30) { seeked = true; toast(`وقفت عند الدقيقة ${fmtClock(resumeAt)}`); }
-      return;
+      if (st.t >= pend.t - 8) { // there (put back by the site itself, or by us): it has to hold, some players jump to the start once more when they begin
+        if (++pend.ok < (pend.tries ? 3 : 1)) return;
+        if (pend.tries) toast(`رجعتك للدقيقة ${fmtClock(pend.t)}`);
+        pend = null;
+      } else if (pend.tries < 6) { pend.tries++; pend.ok = 0; await pv.videoSeek(wcId, pend.t).catch(() => null); return; }
+      else { toast(`وقفت عند الدقيقة ${fmtClock(pend.t)}`, 6000); pend = null; }
     }
     // you switched the server: the player is another one (its address, or a clearly different length) and it started from
     // the top → back to your minute. Normal buffering and your own seeking keep the same player, so they're never touched.
-    if (!item._away && st && st.d) {
-      const epNow = epKey(wv.getURL());
+    if (st && st.d) {
+      const epNow = item._away ? spotKey(item.lastUrl || '') : spotKey(curUrl());
       if (epNow !== watchEpKey) { watchEpKey = epNow; watchPos = 0; lastD = st.d; lastK = st.k; } // a different episode: start fresh, no jump
-      else if (((lastK && st.k && st.k !== lastK && st.t < 30) || (lastD && Math.abs(st.d - lastD) > 30 && st.t < 8)) && watchPos > 60 && watchPos < st.d - 30 && Date.now() > autoPlayUntil + 4000) {
-        const to = watchPos; lastD = st.d; lastK = st.k;
-        pv.videoSeek(wcId, to).then((ok) => { if (ok) toast(`⏱ رجّعتك لمكانك — ${fmtClock(to)}`); }).catch(() => {});
-        return; // (the minute isn't saved from the new player's first seconds)
+      else if (((lastK && st.k && st.k !== lastK && st.t < 30) || (lastD && Math.abs(st.d - lastD) > 30 && st.t < 8)) && watchPos > 60 && !noSeek(curUrl()) && Date.now() > autoPlayUntil + 4000) {
+        if (watchPos < st.d - 30) wantSpot(watchPos, 0, curUrl()); // (the minute isn't saved from the new player's first seconds)
+        else if (st.d < watchPos) return; // an ad in the middle of the episode: its seconds aren't the episode's
+        lastD = st.d; lastK = st.k;
+        if (pend) return;
       } else {
         if (st.t > 5) watchPos = st.t;
         lastD = st.d; lastK = st.k;
       }
     }
-    if (st && st.t > 5 && !item._away && (st.playing || !(item._phoneAt > item._openAt))) { // (paused here while you carried on on the phone: the phone's minute stays)
-      item.lastTime = st.t; item.lastDuration = st.d;
+    if (wvKeep(st)) {
       note.hidden = false; note.textContent = `⏱ ${fmtClock(st.t)} / ${fmtClock(st.d)}`;
       // the minute is kept every 15 s (and when you leave), not every 2 s: writing all your data that often made videos stutter
       if (!item._savedAt || Date.now() - item._savedAt > 15000 || !st.playing) { item._savedAt = Date.now(); save(); }
     }
-    if (st && st.playing && !item._away) watchAdd(item, 2);
+    if (st && st.playing && item._away !== 'look') watchAdd(item, 2);
     epButtons(st);
   }, 2000);
 
@@ -2277,7 +2339,7 @@ async function lastVideoState() { // one last look at the player before the tab 
     const wv = $('#wvHost webview'); const item = openItem;
     if (!wv || !item) return;
     const st = await pv.videoState(wv.getWebContentsId());
-    if (st && st.t > 5 && (st.playing || !(item._phoneAt > item._openAt))) { item.lastTime = st.t; item.lastDuration = st.d; save(); }
+    if (wvKeep?.(st)) save();
   } catch {}
 }
 async function closeWeb() {
@@ -2453,7 +2515,7 @@ form.onsubmit = async (e) => {
   let item;
   if (editingId) {
     item = findItem(editingId).item;
-    if (item.target !== fields.target) { delete item.lastUrl; delete item.lastNote; delete item.lastTime; delete item.args; }
+    if (item.target !== fields.target) { delete item.lastUrl; delete item.lastNote; delete item.lastTime; delete item.spots; delete item.args; }
     if (item.image !== fields.image) delete item.hero;
     Object.assign(item, fields);
   } else {
@@ -3783,6 +3845,7 @@ window.addEventListener('unhandledrejection', (e) => { if (/ERR_ABORTED|\(-3\)/.
 
 // ---------- Closing: a goodbye, then the app really quits ----------
 pv.onBye(() => {
+  if (openItem) lastVideoState(); // the app closed in the middle of an episode: its last seconds count too
   // a little "boo!" before closing (funny, not a horror film)
   const d = document.createElement('div'); d.id = 'byeScreen'; d.className = 'boo';
   const face = null;
@@ -4026,6 +4089,7 @@ pv.onRemote((c) => {
     it.lastUrl = c.url; if (c.t != null) it.lastTime = c.t; else if (ep) delete it.lastTime;
     if (c.d) it.lastDuration = c.d; else if (ep) delete it.lastDuration;
     if (ep) it.lastNote = '📱 ' + (c.t != null ? 'من الجوال' : 'حلقة من الجوال');
+    if (it.lastTime > 5) keepSpot(it, pageKey(c.url), it.lastTime, it.lastDuration || 0);
     it.lastOpened = Date.now(); it._phoneAt = Date.now(); save();
     clearTimeout(window._wpT); window._wpT = setTimeout(() => { pushRemote(); if (ep && page()?.id === f.page.id) renderPage(); }, 1500);
     if (ep || !(Date.now() - (window._wpL || 0) < 60000)) { window._wpL = Date.now(); pv.log(`phone: progress ${it.name} ${c.t ?? ''}`); }
