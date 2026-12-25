@@ -76,7 +76,7 @@ function setupTorrents(ctx) {
       proc.on('exit', (c) => { log('aria2 exited', c); if (proc === me) { proc = null; clearInterval(poll); poll = 0; } });
       let up = false; for (let i = 0; i < 30 && !up && proc; i++) { try { await rpc('aria2.getVersion'); up = true; } catch { await new Promise((r) => setTimeout(r, 300)); } }
       if (!up) { try { me.kill(); } catch {} proc = null; throw new Error('برنامج التورنت ما اشتغل. سكّر Silver Bullet وافتحه مرة ثانية'); }
-      idleAt = 0;
+      idleAt = 0; slowed = false; if (playing) gameMode(true); // started in the middle of a game: your slow speed holds here too
       if (!poll) poll = setInterval(tick, 1500);
     })().finally(() => { starting = null; });
     return starting;
@@ -133,7 +133,6 @@ function setupTorrents(ctx) {
         const files = (x.files || []).map((f) => f.path).filter((f) => f && fs.existsSync(f));
         log('torrent done', x.bittorrent?.info?.name || '', files.length, 'files');
         for (const f of files) importGame(f, true);
-        if (files.some((f) => /\.(nsp|nsz|xci|xcz)$/i.test(f))) send({ status: 'note', text: `${x.bittorrent?.info?.name || 'الملف'} لعبة سويتش، والبرنامج ما فيه محاكي سويتش، فما قدرت أضيفها للمكتبة. الملفات في مجلد التحميلات.` });
         try { const { Notification, shell } = require('electron'); const n = new Notification({ title: '✅ خلص التحميل', body: `${x.bittorrent?.info?.name || path.basename(files[0] || 'التحميل')}: اضغط وافتح مجلده` }); n.on('click', () => shell.openPath(folderOf(x))); n.show(); } catch {}
         fast.delete(x.gid);
         send({ status: 'done', name: x.bittorrent?.info?.name || path.basename(files[0] || '') });
@@ -225,10 +224,11 @@ function setupTorrents(ctx) {
   // while you play: downloads keep going but slowly (1 MB/s down, 50 KB/s up), so the game's connection and ping stay clean;
   // full speed again when the game closes. Nothing is started if no download is running.
   let gameSpeed = 'normal', slowed = false; // you choose: keep full speed while you play, or slow down for a clean ping
-  ipcMain.handle('tor:gamespeed', (_e, m) => { gameSpeed = m === 'slow' ? 'slow' : 'normal'; if (slowed && gameSpeed === 'normal') gameMode(false); return gameSpeed; });
+  let playing = false; // a game is on right now (a change of mind while playing counts at once)
+  ipcMain.handle('tor:gamespeed', (_e, m) => { gameSpeed = m === 'slow' ? 'slow' : 'normal'; if (slowed && gameSpeed === 'normal') gameMode(false); else if (playing && gameSpeed === 'slow') gameMode(true); return gameSpeed; });
   ipcMain.handle('tor:active', async () => { if (!proc) return 0; try { const r = await rpc('aria2.tellActive', [['gid']]); return Array.isArray(r) ? r.length : 0; } catch { return 0; } });
   async function gameMode(on) {
-    if (!proc) return;
+    playing = !!on; if (!proc) return;
     if (on && gameSpeed !== 'slow') return;
     if (!on && !slowed) return;
     slowed = !!on;

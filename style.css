@@ -1429,6 +1429,7 @@ body.no-blur * { backdrop-filter: none !important; -webkit-backdrop-filter: none
 .feat section { padding: 6px 14px; border-radius: 16px; background: var(--card); }
 .feat h3 { margin: 10px 0; font-size: 20px; } .feat ul { margin: 0; padding-inline-start: 20px; display: flex; flex-direction: column; gap: 10px; line-height: 1.7; }
 #helpDlg { width: min(860px, 94vw); }
+body:has(.upd-bar) > #toast { bottom: 96px; } /* a message and the "restart now" bar used to land on top of each other */
 .upd-bar { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 900; display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-radius: 16px; background: var(--bg); border: 1px solid var(--accent); box-shadow: 0 14px 40px rgba(0,0,0,.5); font-weight: 700; }
 .tor-share { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 4px 0 12px; padding: 10px 14px; border-radius: 14px; background: var(--card); font-size: 14px; }
 .tor-share span { flex: 1; min-width: 220px; }
@@ -1834,9 +1835,12 @@ body.home #view .hl-resume .resume-row { display: grid; grid-template-columns: r
 .rs-go svg { width: 16px; height: 16px; fill: currentColor; margin-left: 2px; }
 .resume:hover .rs-go, .resume:focus .rs-go { background: var(--accent); color: var(--accent-text, #111); border-color: transparent; }
 /* pages: the categories are one row you slide, not a block that pushes the games down */
-.chips { flex-wrap: nowrap; overflow-x: auto; margin: 4px 0 16px; padding: 4px 2px 8px; scrollbar-width: none; mask-image: linear-gradient(to left, #000 calc(100% - 48px), transparent); }
+/* the fade at the end says "there's more": it goes away at the end of the row, and never shows when everything fits (it used to hide the last button) */
+@property --cf { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@keyframes chips-more { from { --cf: 48px; } to { --cf: 0px; } }
+.chips { flex-wrap: nowrap; overflow-x: auto; margin: 4px 0 16px; padding: 4px 2px 8px; scrollbar-width: none; mask-image: linear-gradient(to left, #000 calc(100% - var(--cf)), transparent); animation: chips-more linear both; animation-timeline: scroll(self inline); }
 .chips::-webkit-scrollbar { display: none; } .chips .chip { flex: none; }
-body.lang-en .chips { mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent); }
+body.lang-en .chips { mask-image: linear-gradient(to right, #000 calc(100% - var(--cf)), transparent); }
 .cat-chips { flex-wrap: wrap; mask-image: none; overflow: visible; }
 .pg-tools { margin: 4px 0 10px; }
 /* the message on top of everything (popover: over open windows too) */

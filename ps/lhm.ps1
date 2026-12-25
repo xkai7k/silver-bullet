@@ -12,9 +12,11 @@ try {
   if (-not $exe) {
     try {
       $rel = Invoke-RestMethod -UseBasicParsing -Uri 'https://api.github.com/repos/LibreHardwareMonitor/LibreHardwareMonitor/releases/latest' -Headers @{ 'User-Agent' = 'SilverBullet' } -TimeoutSec 30
-      $zips = @($rel.assets | Where-Object { $_.name -match '\.zip$' -and $_.name -notmatch 'Lib|Avalonia|linux|mac|arm' })
-      $pick = $zips | Where-Object { $_.name -match 'net4|NET4|472|481' } | Select-Object -First 1
-      if (-not $pick) { $pick = $zips | Where-Object { $_.name -notmatch 'net[5-9]|net1\d' } | Select-Object -First 1 }
+      # names so far: LibreHardwareMonitor-net472.zip (older), LibreHardwareMonitor.zip and LibreHardwareMonitor.NET.10.zip (0.9.5 and up).
+      # The plain one runs on what Windows already has; the ".NET.10" one needs a download of its own, so it's the last choice.
+      $zips = @($rel.assets | Where-Object { $_.name -match '^LibreHardwareMonitor[.\-\w]*\.zip$' -and $_.name -notmatch 'MonitorLib|Avalonia|linux|macos|arm64|source' })
+      $pick = $zips | Where-Object { $_.name -match 'net4\d\d' } | Select-Object -First 1
+      if (-not $pick) { $pick = $zips | Where-Object { $_.name -notmatch 'net\.?([5-9]|1\d)' } | Select-Object -First 1 }
       if (-not $pick) { $pick = $zips | Select-Object -First 1 }
       if (-not $pick) { 'NO_DOWNLOAD no zip in ' + $rel.tag_name; exit }
       "release $($rel.tag_name) $($pick.name)"

@@ -659,7 +659,7 @@ function renderHome() {
 function calLeftShort(at) {
   const en = window.I18n?.en?.(), ms = at - Date.now(), h = Math.round(ms / 3600000);
   const d = Math.round((new Date(at).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 86400000);
-  if (d <= 0) return h <= 1 ? (en ? 'within the hour' : 'خلال ساعة') : (en ? `today, in ${h} hours` : `اليوم، بعد ${h} ساعات`);
+  if (d <= 0) return ms <= 0 ? (en ? 'today' : 'اليوم') : h <= 1 ? (en ? 'within the hour' : 'خلال ساعة') : (en ? `today, in ${h} hours` : `اليوم، بعد ${h === 2 ? 'ساعتين' : h <= 10 ? h + ' ساعات' : h + ' ساعة'}`);
   if (d === 1) return en ? 'tomorrow' : 'بكرا';
   if (d === 2) return en ? 'in 2 days' : 'بعد يومين';
   return en ? `in ${d} days` : d <= 10 ? `بعد ${d} أيام` : `بعد ${cnt(d, 'يوم')}`;
@@ -1710,10 +1710,10 @@ async function installEmulators(ids) {
   await addEmulatorTiles(res.filter((r) => r.ok));
   const ok = res.filter((r) => r.ok).length, bad = res.filter((r) => !r.ok);
   pv.log(`emulators: ${ok} ready, failed: ${bad.map((b) => b.name + ' (' + b.error + ')').join(', ') || 'none'}`);
-  if (!ids) { data.emusV1 = true; save(); }
+  if (!ids && (ok || !bad.length)) { data.emusV1 = true; save(); } // (no internet: tried again next time)
   pv.emuPrepare().then((c) => { pv.log('emulators prepared, cores: ' + [].concat(c || []).join(',')); data.emuPrepV1 = true; save(); });
   render();
-  toast(bad.length ? `✓ ${ok} محاكي جاهز، وما نزل: ${bad.map((b) => b.name).join('، ')}` : `✓ كل المحاكيات جاهزة (${ok})`);
+  toast(bad.length && !ok ? '⚠️ ما قدرت أنزّل المحاكيات. تأكد من النت وجرّب من ⚙ المحاكيات' : bad.length ? `✓ ${ok} محاكي جاهز، وما نزل: ${bad.map((b) => b.name).join('، ')}` : `✓ كل المحاكيات جاهزة (${ok})`);
 }
 window.installEmulators = installEmulators;
 
@@ -1980,6 +1980,10 @@ function openWeb(item) {
   wv.setAttribute('src', url);
   host.appendChild(wv);
 
+  // open an address in this tab. A site that's down answers with an error of its own (did-fail-load says it in plain words):
+  // without this it also came up as "صار خلل بسيط"
+  const goTo = (u) => { try { wv.loadURL(u)?.catch?.(() => {}); } catch {} };
+  const nav = (f) => () => { try { f(); } catch {} }; // the bar's buttons, pressed before the page is ready: nothing happens instead of an error
   let wcId = null, seeked = resumeAt < 1, waited = 0; // if you had a saved spot in this episode, jump back to it once the video loads
   let watchPos = 0, watchEpKey = '', lastD = 0, lastK = ''; // to put you back where you were when you switch the server
   let zoomOn = false, zoomPick = null; // pick-a-region zoom (works on any site, since it's the webview's own zoom)
@@ -2024,7 +2028,9 @@ function openWeb(item) {
     if (firstPage) { firstPage = false; const s = siteOf(e.url); if (s && homeSite && s !== homeSite) { pv.log(`web: ${homeSite} lives at ${s} now`); try { (data.siteMoves ||= {})[homeSite] = new URL(e.url).host; save(); } catch {} homeSite = s; } }
     if (homeSite && siteOf(e.url) !== homeSite && siteOf(item.lastUrl || item.target) !== siteOf(e.url)) { item._away = true; return; }
     item._away = false;
-    if (/[?&](s|q|search)=|\/search\b/i.test(e.url) && item.lastUrl && epOf(item.lastNote, item.lastUrl)) return; // looking around (a search) doesn't lose the episode you're on
+    // looking around (a search, or the site's own front page from 🏠) doesn't lose the episode you're on, its minute or its name
+    const front = !epOf('', e.url) && (() => { try { return new URL(e.url).pathname === '/' || samePage(e.url, siteNow(item.target)); } catch { return false; } })();
+    if ((front || /[?&](s|q|search)=|\/search\b/i.test(e.url)) && item.lastUrl && !samePage(e.url, item.lastUrl) && epOf(item.lastNote, item.lastUrl)) { item._away = true; return; }
     if (!item.lastUrl || !(samePage(e.url, item.lastUrl) || samePage(e.url, siteNow(item.lastUrl)))) { item.lastTime = 0; item.lastDuration = 0; }
     item.lastUrl = e.url;
     item.lastOpened = Date.now();
@@ -2036,7 +2042,7 @@ function openWeb(item) {
     if (!e.isMainFrame || e.errorCode === -3) return; // -3 = cancelled by the site itself (a redirect): not a failure
     let host = ''; try { host = new URL(e.validatedURL).host; } catch {}
     pv.log(`web: ${host} did not open (${e.errorCode} ${e.errorDescription})`);
-    if (!triedOld && url !== saved && samePage(e.validatedURL, url)) { triedOld = true; try { wv.loadURL(saved); } catch {} return; } // the address it moved to is down: the old one may know a newer one
+    if (!triedOld && url !== saved && samePage(e.validatedURL, url)) { triedOld = true; goTo(saved); return; } // the address it moved to is down: the old one may know a newer one
     toast(`⚠️ ${host || 'الصفحة'} ما فتح (ممكن السيرفر واقف أو محجوب عندك). جرّب سيرفر ثاني`, 6000);
     if (Date.now() - backAt < 10000) return; // went back once already: no jumping back and forth between two dead pages
     backAt = Date.now(); try { if (wv.canGoBack()) wv.goBack(); } catch {}
@@ -2057,7 +2063,7 @@ function openWeb(item) {
     looked = true;
     pv.log(`web: saved page missing, searching "${words}" on ${host}`); toast('الحلقة تغيّر رابطها هناك — دوّرت لك عليها', 5000);
     pickFrom = words;
-    try { wv.loadURL(`https://${host}/?s=${encodeURIComponent(words)}`); } catch {}
+    goTo(`https://${host}/?s=${encodeURIComponent(words)}`);
   });
   // on that search page: the result that has every word of the episode (and the same number, not 10 for 1) opens by itself
   let pickFrom = '';
@@ -2066,7 +2072,7 @@ function openWeb(item) {
     wv.executeJavaScript(`(() => { const words = ${JSON.stringify(w.toLowerCase().split(/\s+/).filter(Boolean))};
       const has = (t) => words.every((x) => /^\\d+$/.test(x) ? new RegExp('(^|[^0-9])' + x + '([^0-9]|$)').test(t) : t.includes(x));
       const a = [...document.querySelectorAll('a[href]')].find((l) => l.href.startsWith(location.origin) && !/[?&]s=/.test(l.href) && has((l.textContent + ' ' + (l.title || '')).toLowerCase().replace(/\\s+/g, ' ')));
-      return a ? a.href : ''; })()`).then((href) => { if (href) { pv.log(`web: found it again → ${decodeURIComponent(href).slice(0, 120)}`); wv.loadURL(href); } }).catch(() => {});
+      return a ? a.href : ''; })()`).then((href) => { if (href) { pv.log(`web: found it again → ${decodeURIComponent(href).slice(0, 120)}`); goTo(href); } }).catch(() => {});
   });
 
   // ▶ next episode: a button over the video near the end; when the episode ends it counts 10 s and goes on (✕ stops it)
@@ -2077,13 +2083,14 @@ function openWeb(item) {
   wv.addEventListener('dom-ready', markWatched);
   const stopCd = () => { clearTimeout(cdTimer); cdTimer = null; cdLeft = 0; };
   let lastNext = { u: '', t: 0 };
+  const here = () => openItem === item && wv.isConnected; // still open? (the countdown used to go on after you closed the episode, and wiped its minute)
   const goNext = () => {
-    if (!nextUrl) return; stopCd();
+    if (!nextUrl || !here()) return stopCd(); stopCd();
     if (lastNext.u === nextUrl && Date.now() - lastNext.t < 8000) return; // the countdown and the video's end both asked: go once
     lastNext = { u: nextUrl, t: Date.now() };
     pv.log('next episode -> ' + nextUrl); toast('▶ الحلقة التالية…');
     wasZoomed = zoomOn; // carry your zoom over to the next episode
-    item.lastTime = 0; autoPlayUntil = Date.now() + 20000; wv.loadURL(nextUrl);
+    item.lastTime = 0; autoPlayUntil = Date.now() + 20000; goTo(nextUrl);
   };
   // after moving to the next episode: actually start the player — the video sits in a cross-origin iframe, so the
   // top-page __sbAutoplay can't reach it; pv.videoCtl plays it in whatever frame it lives in (with a real gesture).
@@ -2110,7 +2117,7 @@ function openWeb(item) {
       ? `<button class="btn primary" data-ep="next">▶ الحلقة التالية بعد ${cdLeft}</button><button class="btn ghost" data-ep="stop">✕</button>`
       : nextUrl ? '<button class="btn primary" data-ep="next">▶ الحلقة التالية</button>' : '';
   };
-  const tick = () => { if (!cdLeft) return; cdLeft--; if (!cdLeft) return goNext(); drawEp(); cdTimer = setTimeout(tick, 1000); };
+  const tick = () => { if (!cdLeft) return; if (!here()) return stopCd(); cdLeft--; if (!cdLeft) return goNext(); drawEp(); cdTimer = setTimeout(tick, 1000); };
   wv.addEventListener('did-navigate', () => { nextUrl = null; nextFor = ''; stopCd(); cdOff = false; epBox.hidden = true; epShown = ''; resetZoom(); });
   const epButtons = (st) => {
     if (!st || !st.d || st.d < 300 || item._away) { if (!cdLeft && !epBox.hidden) { epBox.hidden = true; epShown = ''; } return; }
@@ -2150,7 +2157,7 @@ function openWeb(item) {
     const st = await pv.videoState(wcId).catch(() => null);
     window.__wvVideo = { st, at: Date.now(), wcId }; // "watch with me" reads this instead of asking the page a second time
     if (!seeked) {
-      if (st && st.d > resumeAt) {
+      if (st && st.d > resumeAt - 5) { // (an episode you left at its very end is stopped at, or a hair past, its length)
         seeked = true;
         if (resumeAt > st.d - 90) { toast('✓ هالحلقة خلصتها تقريبًا آخر مرة', 4000); return; } // you'd closed it in the credits: no jump to the end
         if (st.t < resumeAt - 5) {
@@ -2224,10 +2231,10 @@ function openWeb(item) {
   clearInterval(introPoll); introPoll = setInterval(introTick, 1000);
   introBox.onclick = () => { if (!introBox._end || !wcId) return; pv.videoSeek(wcId, introBox._end).then((ok) => { if (ok) toast('⏭ تخطيت المقدمة'); }).catch(() => {}); introBox.hidden = true; };
 
-  $('#wvBack').onclick = () => wv.canGoBack() && wv.goBack();
-  $('#wvFwd').onclick = () => wv.canGoForward() && wv.goForward();
-  $('#wvReload').onclick = () => wv.reload();
-  $('#wvHome').onclick = () => wv.loadURL(item.target);
+  $('#wvBack').onclick = nav(() => wv.canGoBack() && wv.goBack());
+  $('#wvFwd').onclick = nav(() => wv.canGoForward() && wv.goForward());
+  $('#wvReload').onclick = nav(() => wv.reload());
+  $('#wvHome').onclick = () => goTo(siteNow(item.target));
   $('#wvExternal') && ($('#wvExternal').onclick = () => { let u = ''; try { u = wv.getURL(); } catch {} if (!/^https?:/i.test(u)) return toast('ما فيه صفحة أفتحها'); pv.openExternal(u); toast('🌐 فتحتها في متصفحك — كمّل التحقق هناك'); });
   $('#wvBarToggle') && ($('#wvBarToggle').onclick = () => $('#webWrap').classList.toggle('wv-bar'));
   $('#wvZoom').onclick = () => {
@@ -2284,7 +2291,7 @@ async function closeWeb() {
   openItem = null;
   render(); pushRemote();
 }
-function closeWebIfOpen() { if (!$('#webWrap').hidden) { clearWatchSleep(); lastVideoState(); clearInterval(videoPoll); $('#webWrap').hidden = true; $('#wvHost').innerHTML = ''; openItem = null; if (renderWaits) setTimeout(() => { if (renderWaits) render(); }, 0); } }
+function closeWebIfOpen() { if (!$('#webWrap').hidden) { clearWatchSleep(); lastVideoState(); save(); clearInterval(videoPoll); $('#webWrap').hidden = true; $('#wvHost').innerHTML = ''; openItem = null; if (renderWaits) setTimeout(() => { if (renderWaits) render(); }, 0); } }
 $('#wvClose').onclick = closeWeb;
 
 // ---------- Category picker (tap to choose; no typing needed) ----------

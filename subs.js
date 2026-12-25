@@ -28,7 +28,13 @@
   const today0 = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); };
   const parseDay = (v) => { const [y, m, d] = String(v || '').split('-').map(Number); return y ? new Date(y, m - 1, d).getTime() : 0; };
   const fmtDay = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-  const addCycle = (t, c) => { const d = new Date(t); if (c === 'week') d.setDate(d.getDate() + 7); else if (c === 'quarter') d.setMonth(d.getMonth() + 3); else if (c === 'year') d.setFullYear(d.getFullYear() + 1); else d.setMonth(d.getMonth() + 1); return d.getTime(); };
+  // n renewals after a date. Months are counted from the first date, and a month that's too short takes its last day
+  // (31 Jan → 28 Feb → 31 Mar): one after the other, "31" slipped to the 1st and stayed there
+  const addCycle = (t, c, n = 1, dom = 0) => {
+    const d = new Date(t); if (c === 'week') { d.setDate(d.getDate() + 7 * n); return d.getTime(); }
+    const m = d.getMonth() + n * (c === 'quarter' ? 3 : c === 'year' ? 12 : 1), last = new Date(d.getFullYear(), m + 1, 0).getDate();
+    return new Date(d.getFullYear(), m, Math.min(dom || d.getDate(), last)).getTime();
+  };
   const daysTo = (s) => Math.round((parseDay(s.next) - today0()) / DAY);
   const money = (n, cur) => `${Math.round(n * 100) / 100} ${cur === 'USD' ? '$' : 'ر.س'}`;
   // a renewal date that has passed: it renewed, move to the next one (a cancelled one just ends)
@@ -36,9 +42,10 @@
     let changed = false;
     for (const s of list()) {
       if (!s.next || s.cancelled) continue;
-      let t = parseDay(s.next); let n = 0;
-      while (t && t < today0() && n++ < 60) { t = addCycle(t, s.cycle); changed = true; }
-      if (changed) s.next = fmtDay(t);
+      const from = parseDay(s.next); if (!from || from >= today0()) continue;
+      const day = new Date(from).getDate(); if (!s.dom || (s.dom !== day && day < 28)) s.dom = day; // the day of the month it's really on
+      let t = from; for (let n = 1; t < today0() && n < 600; n++) t = addCycle(from, s.cycle, n, s.dom);
+      s.next = fmtDay(t); changed = true;
     }
     for (const s of list()) if (s.cancelled && s.next && parseDay(s.next) < today0() - 30 * DAY) s.ended = true;
     if (changed) save();
@@ -68,7 +75,7 @@
       if (d > before || s.reminded === key) continue;
       s.reminded = key; save();
       const lu = lastUsed(s), idle = lu ? Math.floor((Date.now() - lu) / DAY) : null;
-      const when = d <= 0 ? 'يتجدد اليوم' : d === 1 ? 'يتجدد بكرا' : `يتجدد بعد ${d} أيام`;
+      const when = d <= 0 ? 'يتجدد اليوم' : d === 1 ? 'يتجدد بكرا' : `يتجدد بعد ${cnt(d, 'يوم')}`;
       const use = idle === null ? '' : idle >= 14 ? ` — ما استخدمته من ${cnt(idle, 'يوم')}` : '';
       const body = `${when} (${money(Number(s.price) || 0, s.cur)})${use}`;
       toast(`💳 ${s.name}: ${body}`, 9000);
@@ -154,7 +161,7 @@
       const name = q('name').value.trim(); if (!name) return toast('اكتب اسم الاشتراك');
       const nextChanged = s.next !== q('next').value;
       Object.assign(s, { name, price: Number(q('price').value) || 0, cur: q('cur').value, cycle: q('cycle').value, next: q('next').value, remind: Number(q('remind').value), url: q('url').value.trim() });
-      if (nextChanged) delete s.reminded;
+      if (nextChanged) { delete s.reminded; delete s.dom; }
       if (isNew) list().push(s);
       save(); f.close(); draw(); check();
       toast(isNew ? `💳 أضفت ${name}${s.next ? '' : ' — حط تاريخ التجديد عشان أنبهك'}` : '✓ انحفظ');

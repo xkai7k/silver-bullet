@@ -303,7 +303,7 @@
     const B = document.body.classList, v0 = own.querySelector('video');
     if (B.contains('win-away') || B.contains('web-on')) { v0?.pause(); return; } // nobody sees it: it rests
     if (B.contains('sb-rest') || document.hidden) return;
-    const f = data.settings?.customBg; if (!f) return;
+    const f = data?.settings?.customBg; if (!f) return; // (no data yet while the app is starting)
     if (own.dataset.src !== f || !own.firstElementChild) { own.dataset.src = ''; SB.applyLook(); return; }
     const v = own.querySelector('video'); if (!v) return;
     if (v.error || (v.readyState === 0 && v.networkState === 3)) { own.dataset.src = ''; SB.applyLook(); return; }

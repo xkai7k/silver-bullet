@@ -103,6 +103,9 @@ function createWindow() {
       }).catch(() => cb({}));
     });
   } catch (e) { log('screen share setup failed', e.message); }
+  // Windows is shutting down or signing out: finish the last save and leave at once (it used to stay up to the end, starting its
+  // helpers again and again while Windows was closing them: 300 crashes in 5 seconds)
+  win.on('session-end', () => { byeSaid = true; log('Windows is closing'); Promise.race([saveQ, new Promise((r) => setTimeout(r, 1500))]).finally(() => app.exit(0)); });
   win.once('ready-to-show', () => { win.maximize(); win.show(); });
   win.on('page-title-updated', (e) => e.preventDefault());
   // The whole interface scales with the window, so it looks right windowed, borderless or full screen
@@ -191,8 +194,23 @@ async function installApp() {
 }
 
 // ---------- Data ----------
-ipcMain.handle('data:load', () => {
-  try { return JSON.parse(fs.readFileSync(dataFile(), 'utf8')); } catch { return null; }
+// If the file is there but can't be read (OneDrive or the antivirus holding it, or it broke), the app must not start empty:
+// it would save that emptiness over your library. It's asked for again for a moment, then the newest daily copy is used.
+ipcMain.handle('data:load', async () => {
+  const f = dataFile(), read = (x) => { const d = JSON.parse(fs.readFileSync(x, 'utf8')); if (!Array.isArray(d?.pages)) throw new Error('no pages in it'); return d; };
+  let why = null;
+  for (let i = 0; i < 8; i++) {
+    try { return read(f); } catch (e) { why = e; if (e.code === 'ENOENT') break; }
+    if (why instanceof SyntaxError && i > 1) break; // broken, not busy: waiting won't help
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  const missing = why?.code === 'ENOENT', tmp = f + '.tmp';
+  if (missing && !fs.existsSync(tmp)) return null; // a new PC: nothing saved yet
+  log('app data could not be read:', why?.message);
+  if (!missing) { try { fs.copyFileSync(f, f.replace(/\.json$/, `-broken-${Date.now()}.json`)); } catch {} } // kept, in case something in it is wanted
+  let days = []; try { const dir = path.join(savesHome(), 'App data'); days = fs.readdirSync(dir).filter((x) => /^preview-data-[\d-]+\.json$/.test(x)).sort().reverse().map((x) => path.join(dir, x)); } catch {}
+  for (const x of [tmp, ...days]) { try { const d = read(x); log('app data taken from', x); return d; } catch {} }
+  return null;
 });
 // Saving never holds the app up: written in the background (to a temp file, then swapped in, so a crash can't leave half a file)
 let saveQ = Promise.resolve(), saveSlowLogged = 0;
@@ -4042,7 +4060,7 @@ ipcMain.handle('web:openExternal', (_e, url) => { try { if (/^https?:\/\//i.test
 // Only one Preview window: opening it again just brings the existing one to the front.
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) app.quit();
-const MAIN_FILES = ['main.js', 'preload.js', 'roms.js', 'modkit.js', 'boot.js', 'remote.js', 'torrent.js'];
+const MAIN_FILES = ['main.js', 'preload.js', 'roms.js', 'modkit.js', 'boot.js', 'remote.js', 'torrent.js', 'deals.js', 'webfix.js'];
 const codeStamp = () => MAIN_FILES.map((f) => { try { return fs.statSync(path.join(SRC_DIR, f)).size + ':' + Math.round(fs.statSync(path.join(SRC_DIR, f)).mtimeMs / 1000); } catch { return 0; } }).join();
 function copyPageFiles() { // html / css / js / ps from the project folder into the running app
   if (path.resolve(SRC_DIR) === path.resolve(__dirname)) return;
@@ -4053,6 +4071,9 @@ function copyPageFiles() { // html / css / js / ps from the project folder into 
   }
 }
 const STARTED_STAMP = codeStamp();
+// the screen's own files, by what's in them (their dates change when they're only copied again)
+const pageStamp = () => { const h = require('crypto').createHash('md5'); for (const d of [__dirname, path.join(__dirname, 'assets'), path.join(__dirname, 'fonts')]) { try { for (const f of fs.readdirSync(d).sort()) if (/\.(html|css|js|svg|png)$/i.test(f)) h.update(f).update(fs.readFileSync(path.join(d, f))); } catch {} } return h.digest('hex'); };
+let shownStamp = ''; setTimeout(() => { shownStamp ||= pageStamp(); }, 6000); // (not while the app is starting)
 app.on('second-instance', () => {
   if (!mainWin) return;
   if (codeStamp() !== STARTED_STAMP) {
@@ -4061,8 +4082,11 @@ app.on('second-instance', () => {
   }
   if (mainWin.isMinimized()) mainWin.restore();
   mainWin.show(); mainWin.focus();
+  // opening the icon again only brings the window up. It's loaded again only when its files really changed: loading it for
+  // nothing closed the episode you were watching and "watch with me"
   copyPageFiles();
-  mainWin.webContents.reload(); // pick up any updated files
+  const now = pageStamp(); if (now === (shownStamp ||= now)) return;
+  shownStamp = now; mainWin.webContents.reload();
 });
 
 // Diagnostics: dropping a "snap-request.txt" next to the project makes Preview save a
@@ -4125,7 +4149,7 @@ function watchSnapRequests() {
       if (/^(sonyfw:(ps3|vita)|emuprepare:.*)$/.test(cmd.trim())) { mainWin.webContents.send('debug:goto', cmd.trim()); cmd = ''; }
       if (/^emuinstall:/.test(cmd)) { const ids = cmd.slice(11).trim().split(','); mainWin.webContents.send('debug:goto', 'emuinstall:' + ids.join(',')); cmd = ''; }
       if (/^reload\b/.test(cmd)) { // copy updated page files from the desktop folder and reload
-        copyPageFiles();
+        copyPageFiles(); shownStamp = pageStamp();
         mainWin.webContents.reload();
         await new Promise((r) => setTimeout(r, 4000));
         cmd = cmd.replace(/^reload\s*/, '');

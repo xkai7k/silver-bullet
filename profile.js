@@ -7,13 +7,16 @@
   const gamesAll = () => data.pages.filter((p) => ['games', 'emu', 'owned'].includes(p.type)).flatMap((p) => p.items).filter((i) => window.isRateable ? window.isRateable(i) : !i.store);
   const hours = () => Math.round(gamesAll().reduce((a, i) => a + (typeof playMinutes === 'function' ? playMinutes(i) : 0), 0) / 60);
   const tierOf = (id) => Object.entries(data.tiers || {}).find(([, ids]) => ids.includes(id))?.[0];
-  const best = () => ['S', 'A'].flatMap((t) => (data.tiers?.[t] || []).map((id) => findItem(id)?.item).filter((i) => i && (!window.isRateable || window.isRateable(i)))).slice(0, 6);
+  // rated either way: put in the S–F rows, or given stars on the game's own page
+  const starred = () => allItems().filter((i) => avgRating(i) != null);
+  const ratedN = () => new Set([...Object.values(data.tiers || {}).flat(), ...starred().map((i) => i.id)]).size;
+  const best = () => [...new Set([...['S', 'A'].flatMap((t) => (data.tiers?.[t] || []).map((id) => findItem(id)?.item).filter((i) => i && (!window.isRateable || window.isRateable(i)))), ...starred().filter((i) => !tierOf(i.id) && avgRating(i) >= 8).sort((x, y) => avgRating(y) - avgRating(x))])].slice(0, 6);
   const favs = () => (user().favs || []).map((id) => findItem(id)?.item).filter(Boolean).slice(0, 5);
 
   function drawBtn() {
     // always there: an empty circle until you pick a picture
     btn.hidden = false;
-    const a = data.settings?.avatar;
+    const a = data?.settings?.avatar;
     btn.classList.toggle('empty', !a);
     btn.innerHTML = a ? `<img alt="" src="${esc(toImageUrl(a))}">` : '<span>👤</span>';
     btn.title = 'ملفك: صورتك واسمك وألعابك المفضلة';
@@ -37,12 +40,12 @@
         <div class="pf-stats">
           <div><b>${gamesAll().length}</b><small>لعبة</small></div>
           <div><b>${hours()}</b><small>ساعة لعب</small></div>
-          <div><b>${Object.values(data.tiers || {}).flat().length}</b><small>قيّمتها</small></div>
+          <div><b>${ratedN()}</b><small>قيّمتها</small></div>
         </div>
         <h3>⭐ ألعابي المفضلة <small>(لين ٥)</small></h3>
         <div class="pf-row" data-favs>${favs().map((i) => `<div class="pf-g" data-rm="${i.id}" title="${esc(i.name)} — اضغط تشيلها">${coverHtml(i)}</div>`).join('')}${favs().length < 5 ? '<button class="pf-add" data-addfav>+</button>' : ''}</div>
         <h3>🏆 أعلى تقييماتي</h3>
-        <div class="pf-row">${best().map((i) => `<div class="pf-g" title="${esc(i.name)}">${coverHtml(i)}<i class="pf-tier">${tierOf(i.id)}</i></div>`).join('') || '<div class="empty small">لسا ما قيّمت. من زر ⭐ فوق حط ألعابك في S و A.</div>'}</div>
+        <div class="pf-row">${best().map((i) => `<div class="pf-g" title="${esc(i.name)}">${coverHtml(i)}<i class="pf-tier">${tierOf(i.id) || Math.round(avgRating(i) * 10) / 10}</i></div>`).join('') || '<div class="empty small">لسا ما قيّمت. من زر ⭐ فوق حط ألعابك في S و A.</div>'}</div>
         <div class="actions"><button class="btn ghost" data-x>إغلاق</button><span class="spacer"></span><button class="btn ghost" data-rate>⭐ قيّم</button><button class="btn primary" data-share>📤 شارك بطاقتي</button></div>`;
       wireImages?.(d);
       d.querySelector('[data-av]').onclick = async () => { const f = await pv.pickFile('image'); if (f) { data.settings.avatar = f; save(); drawBtn(); draw(); } };
@@ -98,7 +101,7 @@
     for (const w of words) { const t = line ? line + ' ' + w : w; if (x.measureText(t).width > 640 && line) { x.fillText(line, W - 320, ly); ly += 40; line = w; if (ly > 290) break; } else line = t; }
     if (line && ly <= 290) x.fillText(line, W - 320, ly);
     // numbers
-    const stats = [[gamesAll().length, 'لعبة'], [hours(), 'ساعة لعب'], [Object.values(data.tiers || {}).flat().length, 'قيّمتها']];
+    const stats = [[gamesAll().length, 'لعبة'], [hours(), 'ساعة لعب'], [ratedN(), 'قيّمتها']];
     stats.forEach(([n, l], k) => { const cx = W - 80 - k * 320 - 140; x.fillStyle = 'rgba(255,255,255,.06)'; x.beginPath(); x.roundRect(cx - 140, 330, 280, 130, 20); x.fill(); x.textAlign = 'center'; x.fillStyle = '#fff'; x.font = `800 54px ${font}`; x.fillText(String(n), cx, 400); x.font = `500 26px ${font}`; x.fillStyle = 'rgba(255,255,255,.6)'; x.fillText(l, cx, 440); });
     // favourites
     const row = async (title, items, y, tierTag) => {

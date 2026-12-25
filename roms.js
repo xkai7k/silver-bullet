@@ -628,7 +628,7 @@ function setupRoms(ctx) {
     return res;
   });
   async function installMod(info, src, tr) {
-    let tmp = null;
+    let tmp = null, keep = null;
     const copyDir = (from, to) => tr.copyDir(from, to);
     try {
       const modName = path.basename(src).replace(/\.(zip|7z|rar)$/i, '').replace(/[<>:"/\\|?*]/g, '').trim() || 'mod';
@@ -776,7 +776,8 @@ function setupRoms(ctx) {
       let root = null, best = 0;
       (function w(d, n) { let ents = []; try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch { return; } const score = ents.filter((x) => gameNames.has(x.name.toLowerCase())).length; if (score > best) { best = score; root = d; } if (n > 0) for (const x of ents) if (x.isDirectory()) w(path.join(d, x.name), n - 1); })(dir, 3);
       if (!root || !best) {
-        if (installer) { require('electron').shell.openPath(installer); log('mod installed', 'installer', path.basename(installer)); return { ok: true, msg: 'فيه برنامج تثبيت داخل المود، فتحته لك: كمّل خطواته واختر مجلد اللعبة. (ما أقدر أتأكد إنه ركب إلا إذا كمّلته)' }; }
+        if (installer) { keep = tmp; tmp = null; require('electron').shell.openPath(installer); // its files stay while it runs (they used to be deleted under it the moment it opened)
+          log('mod installed', 'installer', path.basename(installer)); return { ok: true, msg: 'فيه برنامج تثبيت داخل المود، فتحته لك: كمّل خطواته واختر مجلد اللعبة. (ما أقدر أتأكد إنه ركب إلا إذا كمّلته)' }; }
         return { ok: false, msg: 'ما ركبته: ملفات المود ما تشبه ملفات اللعبة (ولا مجلد ولا ملف بنفس الأسماء)، فما أعرف وين مكانها. اقرأ تعليمات المود أو جرّب لعبة ثانية.' };
       }
       let n = 0;
@@ -784,7 +785,7 @@ function setupRoms(ctx) {
       log('mod installed', 'pc', modName, n, 'files (lined up by', best, 'names)');
       return { ok: true, msg: `انحط (${n} ملف) في مكانها داخل مجلد اللعبة. القديم محفوظ` };
     } catch (err) { log('mod install failed', err.message); return { ok: false, msg: kit.errAr(err) }; }
-    finally { if (tmp) try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} }
+    finally { if (tmp) try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} if (keep) setTimeout(() => fs.rm(keep, { recursive: true, force: true }, () => {}), 2 * 3600e3); }
   }
   // ---------- RetroArch cores (small, fetched the first time a console needs one) ----------
   async function core(name) {
@@ -1047,12 +1048,13 @@ function setupRoms(ctx) {
         fs.mkdirSync(tmp, { recursive: true });
         let r = null; if (/\.zip$/i.test(file)) { try { await kit.unzip(file, tmp); r = { code: 0 }; } catch (e) { log('unzip here failed, trying tar', e.message); } }
         r ||= /\.7z$/i.test(file) ? await run(await sevenZip(), ['x', file, '-o' + tmp, '-y']) : await run('tar', ['-xf', file, '-C', tmp]);
-        if (r.code !== 0) { log('rom extract failed', file, r.err); send('rom:status', { step: 'fail', name: base }); return; }
+        const drop = () => { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} }; // nothing came of it: the unpacked copy doesn't stay on the disk
+        if (r.code !== 0) { drop(); log('rom extract failed', file, r.err); send('rom:status', { step: 'fail', name: base }); return; }
         const all = [];
         (function walk(d) { for (const x of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, x.name); if (x.isDirectory()) walk(f); else all.push(f); } })(tmp);
         const mains = mainFiles(all);
         const first = mains.map(report).find(Boolean);
-        if (!first) { log('archive had no game we know', file); return; }
+        if (!first) { drop(); log('archive had no game we know', file); return; }
         const dest = uniq(path.join(GAMES, CONSOLES[first.console].dir, base));
         fs.mkdirSync(path.dirname(dest), { recursive: true });
         fs.renameSync(tmp, dest);

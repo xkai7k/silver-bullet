@@ -37,23 +37,29 @@
     const today = new Date(from.getFullYear(), from.getMonth(), from.getDate());
     let day = base;
     if (ev.repeat === 'g') {
-      day = new Date(today.getFullYear(), base.getMonth(), base.getDate());
-      if (day < today) day = new Date(today.getFullYear() + 1, base.getMonth(), base.getDate());
+      const inYear = (y) => new Date(y, base.getMonth(), Math.min(base.getDate(), new Date(y, base.getMonth() + 1, 0).getDate())); // 29 Feb: the 28th in a normal year
+      day = inYear(today.getFullYear());
+      if (day < today) day = inYear(today.getFullYear() + 1);
     } else if (ev.repeat === 'h') {
       const t = hParts(base);
       day = null;
-      for (let i = 0; i < 400; i++) { const c = addDays(today, i); const h = hParts(c); if (h.m === t.m && h.d === t.d) { day = c; break; } }
+      for (let i = 0; i < 400; i++) { const c = addDays(today, i); if (sameHijri(t, c)) { day = c; break; } }
       day ||= base;
     }
     const [hh, mm] = (ev.time || '00:00').split(':').map(Number);
     return new Date(day.getFullYear(), day.getMonth(), day.getDate(), hh || 0, mm || 0);
   }
+  // the same Hijri day of the year; the 30th falls on the 29th in a year when that month has only 29 days (the event used to disappear that year)
+  function sameHijri(t, c) { const h = hParts(c); return h.m === t.m && (h.d === t.d || (t.d === 30 && h.d === 29 && hParts(addDays(c, 1)).d === 1)); }
   const occursOn = (ev, d) => {
     const b = parse(ev.date);
-    if (ev.repeat === 'g') return b.getMonth() === d.getMonth() && b.getDate() === d.getDate() && d >= new Date(b.getFullYear(), 0, 1);
-    if (ev.repeat === 'h') { const x = hParts(b), y = hParts(d); return x.m === y.m && x.d === y.d && d >= b; }
+    if (ev.repeat === 'g') return b.getMonth() === d.getMonth() && Math.min(b.getDate(), new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()) === d.getDate() && d >= new Date(b.getFullYear(), 0, 1);
+    if (ev.repeat === 'h') return d >= b && sameHijri(hParts(b), d);
     return sameDay(b, d);
   };
+  // still ahead, or today (an event with no time counts until the day is over: on its own day it used to vanish from the home screen)
+  const ahead = ({ e, at }) => +at > Date.now() || (!e.time && sameDay(at, new Date()));
+  const leftText = (e, at) => { const f = fmtLeft(at - Date.now()); return f.big ? (e.time ? f.big : 'اليوم') : f.parts.filter(([n], i) => n || i >= 2).map(([n, w]) => `${n} ${w}`).join(' • '); };
 
   // ---------- Page ----------
   let anchor = new Date(); // any day inside the month on screen
@@ -96,7 +102,7 @@
     const lead = (first.getDay() - c.weekStart + 7) % 7;
     const order = [...Array(7)].map((_, i) => (c.weekStart + i) % 7);
     const cells = [...Array(lead).fill(null), ...days];
-    const upcoming = events().map((e) => ({ e, at: nextOccur(e) })).filter((x) => x.at > Date.now() - 86400000)
+    const upcoming = events().map((e) => ({ e, at: nextOccur(e) })).filter((x) => ahead(x) || sameDay(x.at, new Date()))
       .sort((a, b) => a.at - b.at);
 
     v.innerHTML = `
@@ -139,7 +145,7 @@
             ${upcoming.length ? upcoming.map(({ e, at }) => `
               <div class="cd" data-ev="${e.id}" style="--c:${e.color || COLORS[0]}">
                 <div class="cd-top"><b>${esc(e.title)}</b><small>${esc(gFullAr.format(at))}${e.time ? ' • ' + esc(e.time) : ''}</small></div>
-                <div class="cd-time" data-at="${+at}"></div>
+                <div class="cd-time" data-at="${+at}"${e.time ? '' : ' data-day="1"'}></div>
                 <small class="cd-meta">${esc(hFullAr.format(at))}${e.remind && e.remind !== 'none' ? ' • 🔔 ' + REMIND[e.remind] : ''}${e.repeat && e.repeat !== 'none' ? ' • 🔁' : ''}</small>
               </div>`).join('') : '<div class="empty small">ما فيه مواعيد. اضغط على أي يوم أو "+ موعد" وأضف شي تنتظره.</div>'}
           </div>
@@ -176,7 +182,7 @@
     if (!els.length || page()?.type !== 'calendar') { clearInterval(tick); return; }
     els.forEach((el) => {
       const r = fmtLeft(Number(el.dataset.at) - Date.now());
-      el.innerHTML = r.parts.length ? r.parts.map(([n, l]) => `<span><b>${String(n).padStart(2, '0')}</b><small>${l}</small></span>`).join('') : `<span class="now">${r.big}</span>`;
+      el.innerHTML = r.parts.length ? r.parts.map(([n, l]) => `<span><b>${String(n).padStart(2, '0')}</b><small>${l}</small></span>`).join('') : `<span class="now">${el.dataset.day ? 'اليوم' : r.big}</span>`;
     });
   }
 
@@ -276,7 +282,7 @@
   // Closest event, for the home screen subtitle
   window.nextEventLine = () => {
     if (cfg().home === false) return '';
-    const up = events().map((e) => ({ e, at: nextOccur(e) })).filter((x) => x.at > Date.now()).sort((a, b) => a.at - b.at)[0];
+    const up = events().map((e) => ({ e, at: nextOccur(e) })).filter(ahead).sort((a, b) => a.at - b.at)[0];
     if (!up) return '';
     const days = Math.ceil((new Date(up.at.getFullYear(), up.at.getMonth(), up.at.getDate()) - new Date(new Date().setHours(0, 0, 0, 0))) / 86400000);
     if (window.I18n?.en?.()) return `📅 ${up.e.title}: ${days <= 0 ? 'today' : days === 1 ? 'tomorrow' : `in ${days} days`}`;
@@ -284,8 +290,8 @@
   };
   window.Calendar = { render: draw, add: (day) => openEvent(null, day),
     // the next few events with their time left (for the little countdown under the calendar card on the home screen)
-    upcoming: (n = 3) => events().map((e) => ({ e, at: nextOccur(e) })).filter((x) => x.at && x.at > Date.now()).sort((a, b) => a.at - b.at).slice(0, n)
-      .map(({ e, at }) => ({ title: e.title, color: e.color, at, left: ((f) => f.big || f.parts.filter(([n], i) => n || i >= 2).map(([n, w]) => `${n} ${w}`).join(' • '))(fmtLeft(at - Date.now())) })) };
+    upcoming: (n = 3) => events().map((e) => ({ e, at: nextOccur(e) })).filter(ahead).sort((a, b) => a.at - b.at).slice(0, n)
+      .map(({ e, at }) => ({ title: e.title, color: e.color, at, left: leftText(e, at) })) };
   setTimeout(checkReminders, 8000);
   setInterval(window.keepAwake ? keepAwake(checkReminders) : checkReminders, 60000); // reminders still come during a game
 })();

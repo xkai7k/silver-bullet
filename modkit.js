@@ -86,6 +86,7 @@ async function match(mod, games, probe = {}) {
 
 // ---------- putting files in place, with a way back ----------
 const stamp = (f) => { const s = fs.statSync(f); return s.size + ':' + Math.round(s.mtimeMs); };
+const copySame = (a, b) => { fs.copyFileSync(a, b); try { const s = fs.statSync(a); fs.utimesSync(b, s.atime, s.mtime); } catch {} }; // with its date, so it's still known as the same file
 function tracker(store, info = {}) {
   const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6), home = path.join(store, id);
   const files = [], dirs = [], seen = new Map();
@@ -93,7 +94,7 @@ function tracker(store, info = {}) {
   const before = (to) => { // remember what was there (once per file)
     if (seen.has(to)) return seen.get(to);
     let old = null;
-    if (fs.existsSync(to)) { fs.mkdirSync(home, { recursive: true }); old = path.join(home, files.length + path.extname(to)); fs.copyFileSync(to, old); }
+    if (fs.existsSync(to)) { fs.mkdirSync(home, { recursive: true }); old = path.join(home, files.length + path.extname(to)); copySame(to, old); }
     else mkdir(path.dirname(to));
     const e = { to, old, now: '' }; files.push(e); seen.set(to, e); return e;
   };
@@ -113,17 +114,35 @@ function undoList(m, home, force) {
     try {
       const here = fs.existsSync(e.to);
       if (here && !force && e.now && stamp(e.to) !== e.now) { kept++; continue; } // changed since (another mod, a game update): left as it is
-      if (e.old) { fs.copyFileSync(e.old, e.to); back++; } else if (here) { fs.unlinkSync(e.to); back++; }
+      if (e.old) { copySame(e.old, e.to); back++; } else if (here) { fs.unlinkSync(e.to); back++; }
     } catch (err) { if (/EBUSY|EPERM|EACCES/.test(err.code || '')) throw err; kept++; }
   }
   for (const d of [...(m.dirs || [])].reverse()) { try { fs.rmdirSync(d); } catch {} } // only the empty ones it made
   try { fs.rmSync(home, { recursive: true, force: true }); } catch {}
   return { back, kept };
 }
+// Two mods on the same file, and the first one is taken out first: the copy the second one kept is the first mod's file, not the
+// game's. The game's own file is handed to it, so taking the second one out brings the real one back (it used to be lost).
+function handOver(store, id, m, home) {
+  let others = []; try { others = fs.readdirSync(store).filter((x) => x !== id && /^[a-z0-9]+$/.test(x)).map((x) => { try { return { home: path.join(store, x), m: JSON.parse(fs.readFileSync(path.join(store, x, 'mod.json'), 'utf8')) }; } catch { return null; } }).filter(Boolean); } catch { return; }
+  others = others.filter((o) => o.m.at >= m.at).sort((a, b) => a.m.at - b.m.at);
+  for (const e of m.files) {
+    const next = others.find((o) => o.m.files.some((x) => x.to === e.to)); if (!next) continue;
+    const x = next.m.files.find((y) => y.to === e.to);
+    try {
+      if (!x.old || !e.now) continue;
+      if (stamp(x.old) !== e.now) continue; // what it kept isn't this mod's file (a game update in between): that copy is the newer real one, it stays
+      if (e.old) copySame(e.old, x.old); else { fs.rmSync(x.old, { force: true }); x.old = null; }
+      next.m.dirs = [...new Set([...(m.dirs || []), ...(next.m.dirs || [])])].sort((a, b) => a.length - b.length);
+      fs.writeFileSync(path.join(next.home, 'mod.json'), JSON.stringify(next.m));
+    } catch (err) { if (/EBUSY|EPERM|EACCES/.test(err.code || '')) throw err; }
+  }
+}
 function uninstall(store, id) {
   if (!/^[a-z0-9]+$/.test(String(id || ''))) return null;
   const home = path.join(store, id);
   let m; try { m = JSON.parse(fs.readFileSync(path.join(home, 'mod.json'), 'utf8')); } catch { return null; }
+  handOver(store, id, m, home);
   return { ...undoList(m, home, false), mod: m.mod, game: m.game };
 }
 const errAr = (e) => /EBUSY|EPERM|EACCES/.test(e?.code || '') ? 'ملفات اللعبة مقفولة. سكّر اللعبة (أو المحاكي) وجرّب مرة ثانية' : e?.code === 'ENOSPC' ? 'المساحة ما تكفي على القرص' : String(e?.message || e);

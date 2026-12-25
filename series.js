@@ -175,6 +175,7 @@
     const near = video.duration && video.duration - video.currentTime < 40;
     const box = pl.querySelector('.pl-next');
     if (n && near && box.hidden) { box.hidden = false; box.querySelector('span').textContent = cleanEp(n.name); }
+    else if (!near && !box.hidden) box.hidden = true; // you went back: the button waits for the end again
   };
   video.onended = () => { remember(); const n = nextEp(); if (n) play(curShow, n); };
   video.onerror = () => { toast('هالملف ما يشتغل داخل البرنامج، بفتحه لك بمشغّل الجهاز'); external(); };
