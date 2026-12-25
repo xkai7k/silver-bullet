@@ -1687,16 +1687,16 @@ pv.onEmuProgress((m) => {
     if (!chip) { chip = document.createElement('button'); chip.id = 'emuChip'; chip.onclick = () => { delete emuProg.dataset.gone; emuProg.hidden = false; chip.remove(); }; document.body.appendChild(chip); }
     chip.textContent = `⬇ ${all}%`; chip.title = head + ' • ' + sub;
   } else chip?.remove();
-  // the very first setup finished: restart once so everything that came down is picked up cleanly
+  // the very first setup finished: offer a restart so everything that came down is picked up cleanly. Never by itself: with
+  // the app behind another window nobody saw the countdown, and it looked like the app had closed on its own
   if (head.startsWith('✓') && !data.emuSetupRestarted && emuPlan?.n) {
     data.emuSetupRestarted = true; save();
     const bar = document.createElement('div'); bar.className = 'upd-bar';
-    bar.innerHTML = '<span>✓ خلص التجهيز. أعيد تشغيل البرنامج بعد <b>8</b> ثواني عشان يشتغل كل شي صح</span><button class="btn primary sm">الحين</button><button class="btn ghost sm">لا، بعدين</button>';
+    bar.innerHTML = '<span>✓ خلص التجهيز. أعد تشغيل البرنامج لما يناسبك عشان يشتغل كل شي صح</span><button class="btn primary sm">الحين</button><button class="btn ghost sm">لا، بعدين</button>';
     document.body.appendChild(bar);
-    let left = 8; const tm = setInterval(() => { left--; const b = bar.querySelector('b'); if (b) b.textContent = left; if (left <= 0) { clearInterval(tm); pv.gameRunning().then((g) => (g ? bar.remove() : pv.updateRestart())); } }, 1000);
     const [now, later] = bar.querySelectorAll('button');
-    now.onclick = () => { clearInterval(tm); pv.updateRestart(); };
-    later.onclick = () => { clearInterval(tm); bar.remove(); };
+    now.onclick = () => pv.updateRestart();
+    later.onclick = () => bar.remove();
   }
   const cl = emuProg.querySelector('.ep-list'); const act = cl.querySelector('.download, .extract'); if (act) act.scrollIntoView({ block: 'nearest' });
   if (head.startsWith('✓')) setTimeout(() => { if (!Object.values(emuRows).some((r) => ['download', 'extract', 'wait'].includes(r.step))) emuProg.hidden = true; }, 8000);
@@ -3438,7 +3438,8 @@ window.addEventListener('unhandledrejection', (e) => { if (/ERR_ABORTED|\(-3\)/.
   if (inElectron) {
     // An app process started before an update can't serve the new features: close it so the next launch is fresh.
     let v = 0; try { v = await window.api.version(); } catch {}
-    if (v < 15) { pv.log('app process is outdated, closing so it restarts fresh'); window.close(); return; }
+    // (it used to just close. Now it opens again by itself, once; a version that couldn't be read doesn't close anything)
+    if (v && v < 15 && Date.now() - (+localStorage.getItem('sb-old-restart') || 0) > 120000) { localStorage.setItem('sb-old-restart', Date.now()); pv.log('app process is outdated, opening again'); pv.updateRestart(); return; }
   }
   data = migrate(await pv.load());
   if (!THEMES.some((t) => t.id === data.theme)) data.theme = 'glass';

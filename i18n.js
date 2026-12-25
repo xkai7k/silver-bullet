@@ -346,7 +346,7 @@
     "صغّرها":"Minimize",
     "خبّها (تكمل بالخلفية)":"Hide (keeps going in the background)",
     "يكمل التحميل بالخلفية 👍":"Downloading continues in the background 👍",
-    "✓ خلص التجهيز. أعيد تشغيل البرنامج بعد":"✓ Setup done. Restarting the app in",
+    "✓ خلص التجهيز. أعد تشغيل البرنامج لما يناسبك عشان يشتغل كل شي صح":"✓ Setup done. Restart the app when it suits you, so everything works properly",
     "ثواني عشان يشتغل كل شي صح":"seconds so everything works right",
     "لا، بعدين":"No, later",
     "🕹️ أحمّل المحاكيات المعروفة… تقدر تكمل شغلك عادي":"🕹️ Downloading the well-known emulators… you can keep working",

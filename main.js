@@ -55,6 +55,40 @@ if (TEST_COPY) app.setPath('userData', path.join(app.getPath('appData'), 'Silver
 else app.setPath('userData', path.join(app.getPath('appData'), 'preview')); // one data folder whichever way it starts (Start.bat, ready-made download, shortcut)
 if (process.platform === 'win32') app.setAppUserModelId('SilverBullet'); // reminders and battery alerts show as Windows notifications
 
+// ---------- When the graphics driver keeps failing ----------
+// Chrome gives up after a few graphics crashes in a row and closes the whole app without a word (an old driver, a weak or
+// overheating card). Here it never does: the picture comes back by itself, and if the crashes keep coming the app opens
+// again once without the graphics card, and stays that way for two weeks before it tries the card again.
+app.commandLine.appendSwitch('disable-gpu-process-crash-limit');
+const GPU_FILE = path.join(app.getPath('userData'), 'gpu-safe.json'), RUN_FILE = path.join(app.getPath('userData'), 'last-run.json');
+const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
+const writeJson = (f, d) => { try { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(d)); } catch {} };
+try { require('electron').crashReporter.start({ uploadToServer: false }); } catch {} // crash files stay on this PC, nothing is sent
+const isSecondCopy = !app.requestSingleInstanceLock(); // the icon opened again while the app runs: its notes are not ours to touch
+let gpuSafe = false, runNote = null;
+if (!isSecondCopy) {
+  const last = readJson(RUN_FILE);
+  if (last && !last.clean) {
+    log('last time the app ended suddenly, after', Math.round((last.seen - last.start) / 60000), 'min; graphics crashes:', last.gpu || 0);
+    if (last.gpu) writeJson(GPU_FILE, { until: Date.now() + 14 * 864e5 }); // it went down with the graphics
+  }
+  gpuSafe = (readJson(GPU_FILE)?.until || 0) > Date.now();
+  if (gpuSafe) { app.disableHardwareAcceleration(); log('graphics card off for this app (it kept crashing)'); }
+  runNote = { start: Date.now(), seen: Date.now(), gpu: 0, clean: false }; writeJson(RUN_FILE, runNote);
+  setInterval(() => { runNote.seen = Date.now(); if (!runNote.clean) writeJson(RUN_FILE, runNote); }, 60000);
+  process.on('exit', () => { runNote.clean = true; writeJson(RUN_FILE, runNote); });
+}
+let gpuFalls = [];
+app.on('child-process-gone', (_e, d) => {
+  if (d.type !== 'GPU' || d.reason === 'clean-exit' || !runNote) return;
+  gpuFalls = [...gpuFalls.filter((t) => Date.now() - t < 5 * 60000), Date.now()];
+  runNote.gpu++; writeJson(RUN_FILE, runNote);
+  if (gpuFalls.length < 4 || gpuSafe || byeSaid) return;
+  log('graphics crashed', gpuFalls.length, 'times in 5 minutes: opening again without the graphics card');
+  writeJson(GPU_FILE, { until: Date.now() + 14 * 864e5 }); byeSaid = true;
+  Promise.race([saveQ, new Promise((r) => setTimeout(r, 1500))]).finally(() => { app.relaunch(fs.existsSync(INSTALLED_EXE) && !TEST_COPY ? { execPath: INSTALLED_EXE, args: [] } : undefined); app.exit(0); });
+});
+
 function createWindow() {
   const win = mainWin = new BrowserWindow({
     width: 1400,
@@ -79,9 +113,9 @@ function createWindow() {
   });
   app.on('child-process-gone', (_e, d) => log('process gone:', d.type, d.reason, d.name || '', d.exitCode)); // e.g. the GPU process: videos go black when it restarts
   win.webContents.on('render-process-gone', (_e, d) => { log('renderer gone:', d.reason); if (d.reason !== 'clean-exit') setTimeout(() => { try { win.webContents.reload(); } catch {} }, 1500); }); // crashed: come back by itself
-  // stuck: say so in the log, and if it stays stuck for 20 s, reload the screen (your data is saved)
+  // stuck: say so in the log, and if it stays stuck for a minute (a slow PC can need 20 s while it sets itself up), reload the screen (your data is saved)
   let hang = null;
-  win.on('unresponsive', () => { log('window not responding'); clearTimeout(hang); hang = setTimeout(() => { log('still stuck, reloading'); try { win.webContents.forcefullyCrashRenderer(); } catch {} }, 20000); });
+  win.on('unresponsive', () => { log('window not responding'); clearTimeout(hang); hang = setTimeout(() => { log('still stuck, reloading'); try { win.webContents.forcefullyCrashRenderer(); } catch {} }, 60000); });
   win.on('responsive', () => { if (hang) log('window responding again'); clearTimeout(hang); hang = null; });
   win.webContents.on('did-fail-load', (_e, code, desc) => log('load failed:', code, desc));
   win.loadFile(path.join(__dirname, 'index.html'));
@@ -186,6 +220,7 @@ async function installApp() {
     if (app.isPackaged && !process.env.SB_INSTALLED) { // the ready-made download: keep its code with the app, so the downloaded folder can be deleted
       src = path.join(INSTALL_DIR, 'src');
       require('original-fs').cpSync(__dirname, src, { recursive: true, force: true });
+      try { fs.rmSync(updFile(), { force: true }); } catch {} // this download can be older than what was there: ask GitHub for the newest again
     }
     let cur = {}; try { cur = JSON.parse(fs.readFileSync(path.join(appDir, 'boot.json'), 'utf8')); } catch {}
     if (cur.src !== src) fs.writeFileSync(path.join(appDir, 'boot.json'), JSON.stringify({ src }, null, 1));
@@ -4058,7 +4093,7 @@ ipcMain.handle('clip:write', (_e, text) => { try { require('electron').clipboard
 ipcMain.handle('web:openExternal', (_e, url) => { try { if (/^https?:\/\//i.test(String(url))) { shell.openExternal(String(url)); return true; } } catch {} return false; });
 
 // Only one Preview window: opening it again just brings the existing one to the front.
-const gotLock = app.requestSingleInstanceLock();
+const gotLock = !isSecondCopy;
 if (!gotLock) app.quit();
 const MAIN_FILES = ['main.js', 'preload.js', 'roms.js', 'modkit.js', 'boot.js', 'remote.js', 'torrent.js', 'deals.js', 'webfix.js'];
 const codeStamp = () => MAIN_FILES.map((f) => { try { return fs.statSync(path.join(SRC_DIR, f)).size + ':' + Math.round(fs.statSync(path.join(SRC_DIR, f)).mtimeMs / 1000); } catch { return 0; } }).join();
