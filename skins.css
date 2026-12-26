@@ -145,6 +145,8 @@
   & .tn-main .tn-row { border-radius: 10px; } & .tn-row .tn-th { border-radius: 7px; } & .tn-tabs { background: none; }
 }
 
+.tn[data-skin="td"][data-day="1"][data-skin]:not(.side) .tn-head { color: #101014; --text: #101014; & h2 { color: #101014; } & small { color: #3c3c44; } & .btn.ghost { background: #0000001a; color: #101014; } & .btn.primary { background: #101014; color: #fff !important; } }
+
 /* ---------- a record player: the cover on a record that turns, an arm that comes down when it plays ---------- */
 .tn[data-skin="cd"][data-skin] { & .tn-pp { background: radial-gradient(circle at 35% 30%, #ffe2a6, #c98524 62%, #8a5512); color: #2a1706 !important; box-shadow: 0 3px 8px rgba(0,0,0,.45), inset 0 1px 1px #fff8; } & .chip, & .btn { border-radius: 8px; } & h2, & h3 { font-weight: 700; } }
 .tn[data-skin="cd"][data-skin]:not(.side) {
