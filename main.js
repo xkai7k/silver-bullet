@@ -1277,7 +1277,7 @@ ipcMain.handle('cover:steamApp', async (_e, appid) => {
   try {
     const d = (await steamJson(`https://store.steampowered.com/api/appdetails?appids=${appid}&filters=basic`))?.[appid]?.data;
     if (!d) return null;
-    return { image: d.header_image || null, hero: d.background_raw || d.background || null };
+    return { name: d.name || '', image: d.header_image || null, hero: d.background_raw || d.background || null };
   } catch { return null; }
 });
 
@@ -2977,7 +2977,7 @@ function retroUnhideGame(target) {
 // every Retro PC game ready to run, not only the one being started (a minute after start, and after a Retro import)
 function retroPrepareAll() {
   let n = 0;
-  for (const root of ['C:\\Retro Project\\PC Game']) {
+  for (const root of 'CDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map((d) => d + ':\\Retro Project\\PC Game')) {
     let dirs = []; try { dirs = fs.readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory()); } catch { continue; }
     for (const e of dirs) n += retroUnhideGame(path.join(root, e.name, 'x'));
   }
@@ -3065,8 +3065,10 @@ const PICK_VIDEO = `const len = (v) => { const d = v.duration; if (d && isFinite
   else if (!all.length && window.__sbShadow) all = window.__sbShadow.filter((v) => v.isConnected);
   const rank = (v) => len(v) + (len(v) > 300 && !v.paused ? 1e6 : 0);
   const v = all.filter((v) => len(v) > 30).sort((a, b) => rank(b) - rank(a))[0];`;
+// a podcast has no picture: when there's no long video, the page's sound player is the one
+const PICK_ANY = PICK_VIDEO.replace('const v = ', 'let v = ') + ` v ||= [...document.querySelectorAll('audio')].filter((v) => len(v) > 60).sort((a, b) => rank(b) - rank(a))[0];`;
 ipcMain.handle('video:ctl', (_e, wcId, what, arg) => eachFrame(wcId, (f) => f.executeJavaScript(`(() => {
-  ${PICK_VIDEO}
+  ${PICK_ANY}
   if (!v) return null;
   const w = ${JSON.stringify(String(what))};
   if (w === 'toggle') { if (v.paused) v.play(); else v.pause(); }
@@ -3076,7 +3078,7 @@ ipcMain.handle('video:ctl', (_e, wcId, what, arg) => eachFrame(wcId, (f) => f.ex
   return true;
 })()`, true))); // userGesture=true so autoplay is allowed in whatever frame holds the player
 const VIDEO_JS = `(() => {
-  ${PICK_VIDEO}
+  ${PICK_ANY}
   if (!v) return null;
   const b = v.getBoundingClientRect();
   return { t: v.currentTime, d: len(v), playing: !v.paused, ended: v.ended, k: location.host + location.pathname, big: b.width * b.height > innerWidth * innerHeight * .2 };
@@ -3085,9 +3087,11 @@ const VIDEO_JS = `(() => {
 // second or two (that searching is what made pages stutter). When it isn't found, a full look happens at most every 6 s.
 const videoFrame_ = new Map(); // web tab id -> { pid, rid, lastFull }
 const frameKey = (f) => { try { return f.processId + ':' + f.routingId; } catch { return ''; } };
-async function eachFrame(wcId, fn, best) {
+async function eachFrame(wcId, ask, best, ms = 1500) {
   const wc = webContents.fromId(wcId);
   if (!wc || wc.isDestroyed()) return null;
+  // a frozen player (or a frame that left in the middle of the question) never answers: without a limit, "back" waited for it forever
+  const fn = (f) => Promise.race([Promise.resolve().then(() => ask(f)).catch(() => null), new Promise((z) => setTimeout(() => z(null), ms))]);
   const memo = videoFrame_.get(wcId);
   let frames = []; try { frames = wc.mainFrame.framesInSubtree; } catch { return null; }
   if (memo?.key) {
@@ -3101,7 +3105,7 @@ async function eachFrame(wcId, fn, best) {
   const m = { key: '', lastFull: Date.now(), miss: (memo?.miss || 0) + 1 }; videoFrame_.set(wcId, m);
   if (best) { // every frame is asked, and the best answer is kept: long and playing, then long
     const rank = (r) => r.d + (r.d > 300 && r.playing ? 1e6 : 0);
-    const got = await Promise.all(frames.map((f) => Promise.race([Promise.resolve().then(() => fn(f)).catch(() => null), new Promise((z) => setTimeout(() => z(null), 1500))])));
+    const got = await Promise.all(frames.map(fn));
     let k = -1; got.forEach((r, i) => { if (r && (k < 0 || rank(r) > rank(got[k]))) k = i; });
     if (k < 0) return null;
     m.key = frameKey(frames[k]); m.miss = 0; return got[k];
@@ -3181,7 +3185,7 @@ ipcMain.handle('video:fill', (_e, wcId, on) => videoFill(wcId, on));
 // The video in a small window of its own (Chrome's own picture-in-picture): the same video goes on playing, nothing is loaded or
 // drawn twice, so it costs nothing. 'on' | 'err …'; asked with nothing, it says how it is
 ipcMain.handle('video:pip', async (_e, wcId, on) => (await eachFrame(wcId, (f) => f.executeJavaScript(`(async () => { ${PICK_VIDEO}
-  const p = document.pictureInPictureElement; ${on === undefined ? "const id = (x) => performance.timeOrigin + '|' + x.currentSrc; return p ? { on: true, paused: p.paused, id: id(p) } : v ? { on: false, paused: v.paused, id: id(v) } : null;" : on ? "if (!v) return null; if (p === v) return 'on'; v.removeAttribute('disablepictureinpicture'); try { v.disablePictureInPicture = false; } catch {} try { await v.requestPictureInPicture(); return 'on'; } catch (e) { return 'err ' + e.name + ' ' + e.message; }" : "if (p) await document.exitPictureInPicture().catch(() => {}); return p ? 'off' : null;"} })()`, true))) || null);
+  const p = document.pictureInPictureElement; ${on === undefined ? "const id = (x) => performance.timeOrigin + '|' + x.currentSrc; return p ? { on: true, paused: p.paused, id: id(p) } : v ? { on: false, paused: v.paused, id: id(v) } : null;" : on ? "if (!v) return null; if (p === v) return 'on'; v.removeAttribute('disablepictureinpicture'); try { v.disablePictureInPicture = false; } catch {} try { await v.requestPictureInPicture(); return 'on'; } catch (e) { return 'err ' + e.name + ' ' + e.message; }" : "if (p) await document.exitPictureInPicture().catch(() => {}); return p ? 'off' : null;"} })()`, true), false, 4000)) || null);
 
 // ---------- The songs in a small window of their own (always on top, moved and sized as you like) ----------
 // It stays (the button on the player), or comes at the bottom right for five seconds with a key you choose: over a game or another
@@ -3213,7 +3217,7 @@ ipcMain.handle('mini:close', () => { try { miniWin?.close(); } catch {} return t
 ipcMain.on('mini:state', (_e, s) => { try { miniWin?.webContents.send('mini:state', s); } catch {} });
 ipcMain.on('mini:cmd', (e, c, v) => { if (!miniWin || e.sender !== miniWin.webContents) return; if (c === 'over') { if (miniFlash) v ? clearTimeout(miniT) : miniGo(5000); return; } if (c === 'close' && miniFlash) { clearTimeout(miniT); miniWin.hide(); mainWin?.webContents.send('mini:cmd', 'hidden'); return; } if (c === 'back') { try { if (mainWin.isMinimized()) mainWin.restore(); mainWin.show(); mainWin.focus(); } catch {} } mainWin?.webContents.send('mini:cmd', c, v); });
 ipcMain.handle('video:seek', (_e, wcId, t) => eachFrame(wcId, (f) => f.executeJavaScript(`(() => {
-  ${PICK_VIDEO}
+  ${PICK_ANY}
   if (!v) return null;
   v.currentTime = ${Number(t) || 0};
   return true;
@@ -4019,8 +4023,9 @@ ipcMain.handle('import:more', (_e, kind) => new Promise((resolve) => {
       let list = [];
       try { const j = JSON.parse(String(stdout || '').trim() || '[]'); list = Array.isArray(j) ? j : [j]; } catch (e) { log('import more parse', kind, e.message, String(stdout).slice(0, 200)); }
       if (err && !list.length) log('import more', kind, err.message);
-      log('import more', kind, list.length);
-      resolve({ games: list.filter((x) => x && x.name && x.target).map((x) => ({ name: x.name, target: x.target, args: x.args || undefined, image: x.image || '', source: x.source, at: x.at || undefined })) });
+      for (const x of list) if (x?.skip) log('retro: left', x.skip, x.why);
+      log('import more', kind, list.filter((x) => x?.name).length);
+      resolve({ games: list.filter((x) => x && x.name && x.target).map((x) => ({ name: x.name, target: x.target, args: x.args || undefined, image: x.image || '', source: x.source, at: x.at || undefined, was: x.was || undefined, sid: x.sid || undefined })) });
     });
 }));
 
@@ -4121,17 +4126,43 @@ const checkPages = new Set(), pageOf = (u) => String(u || '').split(/[?#]/)[0]; 
 const isCheck = (u) => CHECK_URL.test(u || '') || checkPages.has(pageOf(u));
 const inCheck = (f) => { try { for (let i = 0; f && i < 6; i++, f = f.parent) { if (isCheck(f.url)) return true; if (/^https?:/.test(f.url)) return false; } } catch {} return false; }; // (a blank frame belongs to the one it's in)
 const lastTap = new Map(); // web tab id → when you last clicked or typed in it
+// ---------- Picture quality (quality.js): only in the tab you watch in ----------
+const OWN_PLAYER = /(^|\.)(netflix\.com|disneyplus\.com|primevideo\.com)$/i; // left as they are
+const lookOf = new Map(); let qualityCode = null; // web tab id → [look 0-2, highest quality 0/1]
+const qualityJs = () => { if (qualityCode === null) { try { qualityCode = fs.readFileSync(path.join(__dirname, 'quality.js'), 'utf8'); } catch { qualityCode = ''; } } return qualityCode; };
+const improve = async (f, l) => {
+  if (inCheck(f) || !/^https?:/.test(f.url) || OWN_PLAYER.test(hostName(f.url))) return null;
+  const call = `window.__sbQ ? window.__sbQ(${l[0]}, ${l[1]}) : 0`, js = (c) => Promise.race([f.executeJavaScript(c).catch(() => null), nap(1500)]);
+  return (await js(call)) || ((l[0] || l[1]) && qualityJs() ? js(qualityJs() + ';' + call) : null);
+};
+ipcMain.handle('video:look', async (_e, wcId, look, best) => {
+  const wc = webContents.fromId(wcId); if (!wc || wc.isDestroyed()) return null;
+  const l = [gpuSafe ? 0 : Math.max(0, Math.min(2, Number(look) || 0)), best ? 1 : 0]; lookOf.set(wcId, l); // (no graphics card: sharpening would be done by the processor)
+  let fr = []; try { fr = wc.mainFrame.framesInSubtree; } catch {}
+  return (await Promise.all(fr.map((f) => improve(f, l)))).filter(Boolean).sort((a, b) => b.h - a.h)[0] || {};
+});
+// A site that only plays protected video (Netflix, Shahid…) can't play it here: the browser can. It's noticed when the
+// page asks for the protection and is refused
+const DRM_JS = `(() => { if (window.__sbDrm) return; window.__sbDrm = 1; const say = () => console.debug('__sbdrm');
+  document.addEventListener('encrypted', say, true);
+  const was = navigator.requestMediaKeySystemAccess; if (was) try { navigator.requestMediaKeySystemAccess = function (k) { const p = was.apply(this, arguments); if (/widevine|playready/i.test(k)) p.catch(say); return p; }; } catch {}
+})()`;
 app.on('web-contents-created', (_e, contents) => {
   if (contents.getType() !== 'webview') return;
   const tabId = contents.id; contents.once('destroyed', () => lastTap.delete(tabId));
-  contents.once('destroyed', () => fillOn.delete(tabId));
+  contents.once('destroyed', () => { fillOn.delete(tabId); lookOf.delete(tabId); });
+  // "Leave this site?": here nobody can answer it, and the next episode never opened
+  contents.on('will-prevent-unload', (e) => e.preventDefault());
+  // the page crashed (it used to stay black): the app opens it again in a new tab and puts you back at your minute.
+  // (Never contents.reload() here: loading a crashed tab again takes the whole app down with it)
+  contents.on('render-process-gone', (_e2, d) => { if (d.reason !== 'clean-exit') { log('web: page crashed', d.reason); tell('gone:' + tabId); } });
   // full screen: permission for every frame as soon as it opens, and a player whose button is refused is stretched by the app instead
-  const prep = (f) => { try { if (!inCheck(f)) f?.executeJavaScript(FS_PREP).catch(() => {}); } catch {} };
+  const prep = (f) => { try { if (!f || inCheck(f)) return; f.executeJavaScript(FS_PREP).catch(() => {}); if (isMusic(tabId)) return; f.executeJavaScript(DRM_JS).catch(() => {}); const l = lookOf.get(tabId); if (l) improve(f, l); } catch {} };
   const tell = (w) => { try { mainWin?.webContents.send('web:fill', w); } catch {} };
   contents.on('did-frame-navigate', (_e2, _u, _c, _s, _main, pid, rid) => { try { prep(require('electron').webFrameMain.fromId(pid, rid)); } catch {} });
   contents.on('dom-ready', () => { try { for (const f of contents.mainFrame.framesInSubtree) prep(f); } catch {} });
   contents.on('did-navigate', () => fillOn.delete(tabId));
-  contents.on('console-message', (_e2, _l, m) => { const k = /^__sbfs:(on|off)$/.exec(m); if (k && Date.now() - lastInput < 4000) tell(k[1]); }); // (only right after you pressed something)
+  contents.on('console-message', (_e2, _l, m) => { if (m === '__sbdrm') return tell('drm'); if (m === '__sbq:slow') return log('web: the sharper picture was too much for this PC, off'); const k = /^__sbfs:(on|off)$/.exec(m); if (k && Date.now() - lastInput < 4000) tell(k[1]); }); // (only right after you pressed something)
   contents.on('before-input-event', (e, k) => {
     if (k.type !== 'keyDown') return;
     if (k.key === 'F11') { e.preventDefault(); tell('toggle'); } else if (k.key === 'Escape' && fillOn.has(tabId)) { e.preventDefault(); tell('off'); }
@@ -4270,7 +4301,7 @@ app.on('web-contents-created', (_e, contents) => {
   const seenF = new Map(); contents.on('did-frame-navigate', (_e2, _u, _c, _s, _main, pid, rid) => seenF.delete(pid + ':' + rid)); let round = 0;
   const pfT = setInterval(() => {
     if (contents.isDestroyed()) return clearInterval(pfT); if (Date.now() - moved < 700) return; round++;
-    try { const l = contents.mainFrame.framesInSubtree; if (seenF.size > 400) seenF.clear(); for (const f of l) { const k = fkey(f), n = seenF.get(k) || 0; if (n >= 4 && (round + k.length) % 6) continue; seenF.set(k, n + 1); if (n < 4 && !inCheck(f)) f.executeJavaScript(SMOOTH_FIX).catch(() => {}); if (f !== contents.mainFrame) runFix(f, k); } } catch {}
+    try { const l = contents.mainFrame.framesInSubtree; if (seenF.size > 400) seenF.clear(); for (const f of l) { if (inCheck(f)) continue; const k = fkey(f), n = seenF.get(k) || 0; if (n >= 4 && (round + k.length) % 6) continue; seenF.set(k, n + 1); if (n < 4) f.executeJavaScript(SMOOTH_FIX).catch(() => {}); const q = lookOf.get(tabId); if (q) improve(f, q); if (f !== contents.mainFrame) runFix(f, k); } } catch {}
   }, 2000);
   contents.once('destroyed', () => clearInterval(pfT));
   // a player that notices its ads aren't showing sends its own frame away (to google.com…): the episode vanishes.
@@ -4336,7 +4367,7 @@ ipcMain.handle('web:openExternal', (_e, url) => { try { if (/^https?:\/\//i.test
 // Only one Preview window: opening it again just brings the existing one to the front.
 const gotLock = !isSecondCopy;
 if (!gotLock) app.quit();
-const MAIN_FILES = ['main.js', 'preload.js', 'roms.js', 'modkit.js', 'bioskit.js', 'boot.js', 'remote.js', 'torrent.js', 'deals.js', 'webfix.js', 'songs.js', 'discord.js'];
+const MAIN_FILES = ['main.js', 'preload.js', 'roms.js', 'modkit.js', 'bioskit.js', 'boot.js', 'remote.js', 'torrent.js', 'deals.js', 'webfix.js', 'quality.js', 'songs.js', 'discord.js'];
 const codeStamp = () => MAIN_FILES.map((f) => { try { return fs.statSync(path.join(SRC_DIR, f)).size + ':' + Math.round(fs.statSync(path.join(SRC_DIR, f)).mtimeMs / 1000); } catch { return 0; } }).join();
 function copyPageFiles() { // html / css / js / ps from the project folder into the running app
   if (path.resolve(SRC_DIR) === path.resolve(__dirname)) return;
@@ -4518,6 +4549,7 @@ app.whenReady().then(() => {
     wses.webRequest.onBeforeRequest({ urls: ['*://*/*'], types: ['script', 'subFrame', 'image', 'ping', 'stylesheet', 'webSocket'] }, (d, cb) => {
       seenTypes[d.resourceType] = (seenTypes[d.resourceType] || 0) + 1;
       if (CHECK_URL.test(d.url)) return cb({}); // a real check always loads
+      if (/^https:\/\/static\.doubleclick\.net\/instream\/ad_status\.js/.test(d.url)) return cb({}); // YouTube looks whether this small file loads (it shows no ad itself), and holds the video back when it doesn't
       let host = ''; try { host = new URL(d.url).hostname; } catch {}
       if (isAd(host)) {
         if (d.resourceType === 'subFrame') {
@@ -4536,6 +4568,12 @@ app.whenReady().then(() => {
     const ua = wses.getUserAgent().replace(/\s+(Electron|silver-bullet|Silver Bullet|preview)\/[^\s]+/gi, '');
     wses.setUserAgent(ua);
     log('web tabs: browser name', ua.slice(0, 140));
+    // Every site you opened was given the camera, the microphone, your location, what you copied and Windows notifications without asking (that's
+    // what happens when nobody answers). Only chat sites get them; opening another program needs a press from you
+    const CHAT = /(^|\.)(discord\.com|whatsapp\.com|telegram\.org|messenger\.com|slack\.com|teams\.microsoft\.com|teams\.live\.com|meet\.google\.com|zoom\.us)$/i, ASK = /^(media|geolocation|notifications|midi|midiSysex|hid|serial|usb|display-capture|idle-detection|clipboard-read)$/;
+    const may = (wc, p, u) => (p === 'openExternal' ? Date.now() - (lastTap.get(wc?.id) || 0) < 4000 : !ASK.test(p) || CHAT.test(hostName(u)));
+    wses.setPermissionRequestHandler((wc, p, cb, d) => { const u = d?.requestingUrl || wc?.getURL() || '', ok = may(wc, p, u); if (!ok) log('web: refused', p, hostName(u)); cb(ok); });
+    wses.setPermissionCheckHandler((wc, p, origin) => may(wc, p, origin || wc?.getURL() || ''));
   } catch (e) { log('web tab setup failed', e.message); }
   installApp().finally(() => { installDone = true; });
   // Downloads from sites opened inside the app go straight to the Downloads folder (with progress),

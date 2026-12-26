@@ -54,7 +54,7 @@
   const showKey = (href) => {
     let u; try { u = new URL(href, location.href); } catch { return ''; }
     let t = ''; try { t = decodeURIComponent(u.pathname + u.search); } catch { t = u.pathname + u.search; }
-    return norm(t).toLowerCase().replace(/(?:s\d{1,3}\s*e\d{1,4})|(?:الموسم|موسم|season|الحلقة|حلقة|episode|\bep)[-\s_=]*[\w\u0600-\u06ff]*?(?=[-_/&?]|$)/gi, '')
+    return norm(t).toLowerCase().replace(/(?:s\d{1,3}\s*e\d{1,4})|(?:الموسم|موسم|season|الحلقة|حلقة|episode|\bep)[-\s_=]*[\w\u0600-\u06ff]*?(?:[-\s_]+(?:عشر|و?العشرون|و?العشرين))?(?=[-_/&?]|$)/gi, '')
       .replace(/\d+/g, '').replace(/[^a-z\u0621-\u064a]+/g, '');
   };
   window.__sbKit = { epIn, showKey, hrefText }; // used by the phone/iPad player (main.js PEEK_JS)

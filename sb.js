@@ -186,7 +186,7 @@
   const TIERS = [['S', '#ff7f7f'], ['A', '#ffbf7f'], ['B', '#ffdf7f'], ['C', '#bfff7f'], ['D', '#7fbfff'], ['F', '#bf7fff']];
   // only games: no stores, launchers, emulators, programs or companies
   const NOT_GAME = /(^|\b)(steam|epic games( launcher)?|ea( app| desktop)?|origin|battle\.?net|ubisoft( connect)?|uplay|rockstar( games)?( launcher)?|gog( galaxy)?|xbox( app)?|microsoft store|riot client|launcher|playnite|retroarch|nvidia|geforce|discord|amazon games|itch\.io|heroic|lutris|parsec|moonlight|steamvr)(\b|$)/i;
-  window.isRateable = (i) => !i.emuId && !i.store && !i.tool && !NOT_GAME.test(i.name || '') && !/(launcher|setup|install|uninst)/i.test(String(i.target || '').split(/[\\/]/).pop()) && !/^(steam|com\.epicgames\.launcher|origin2?|uplay|battlenet|goggalaxy):\/\/(open|nav|store)/i.test(i.target || '');
+  window.isRateable = (i) => !i.emuId && !i.store && !i.tool && !NOT_GAME.test(i.name || '') && (i.source === 'Retro Project' || !/(launcher|setup|install|uninst)/i.test(String(i.target || '').split(/[\\/]/).pop())) && !/^(steam|com\.epicgames\.launcher|origin2?|uplay|battlenet|goggalaxy):\/\/(open|nav|store)/i.test(i.target || '');
   const games = () => data.pages.filter((p) => ['games', 'emu', 'owned'].includes(p.type)).flatMap((p) => p.items.filter((i) => window.isRateable(i) && !(data.tierHidden || []).includes(i.id)));
   SB.ratingsView = null;
   SB.openRatings = (tab = 'tiers') => { closeWebIfOpen(); window.closeDetail?.(); currentPageId = null; SB.moodView = null; SB.ratingsView = tab; render(); };

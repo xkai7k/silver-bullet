@@ -179,6 +179,7 @@ contextBridge.exposeInMainWorld('api', {
   onAway: (cb) => ipcRenderer.on('win:away', (_e, on) => cb(!!on)),
   isFullscreen: () => ipcRenderer.invoke('win:isfull'),
   videoFill: (id, on) => ipcRenderer.invoke('video:fill', id, on),
+  videoLook: (id, look, best) => ipcRenderer.invoke('video:look', id, look, best),
   webPeek: (id) => ipcRenderer.send('web:peek', id),
   onWebFill: (cb) => ipcRenderer.on('web:fill', (_e, w) => cb(w)),
   onWebPopup: (cb) => ipcRenderer.on('web:popup', (_e, u) => cb(u)),

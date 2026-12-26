@@ -1216,7 +1216,7 @@ function setupRoms(ctx) {
   }
   try { removeDuplicateCopies(); } catch {}
   // ---------- Retro Project: games downloaded there show up here too, right where they are (nothing is copied) ----------
-  const RETRO_ROOTS = ['C:\\Retro Project', 'D:\\Retro Project'].filter((d) => fs.existsSync(d));
+  const RETRO_ROOTS = 'CDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map((d) => d + ':\\Retro Project').filter((d) => fs.existsSync(d));
   const RETRO_SKIP = /^(Playnite|Retro Books|PC Game|Downloadable-Content|_.*)$/i;
   // Retro Project hides the games it downloads by renaming them: "02669.xci" → "02669.rpsaxci", "EBOOT.BIN" → "EBOOT.rpsaBIN",
   // and a PS3 game's data files too. Each one gets its real name back as a link to the same file (no extra space), so the
@@ -1298,8 +1298,15 @@ function setupRoms(ctx) {
       const size = ctx.isPaused?.() ? -1 : await treeSize(dir);
       if (size < 0 || size !== w.size) { w.size = size; return retroNews(dir); }
       retroWait.delete(dir);
-      if (size) send('retro:new', dir);
+      if (size) { log('retro: finished', dir); send('retro:new', dir); }
     }, 10000);
+  }
+  // Windows drops these notices when a big game unpacks thousands of files at once: a look at the list of folders every
+  // minute finds a new PC game the notices missed
+  const pcDirs = () => RETRO_ROOTS.flatMap((r) => { const d = path.join(r, 'PC Game'); try { return fs.readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => path.join(d, e.name)); } catch { return []; } });
+  if (RETRO_ROOTS.length) {
+    let seen = new Set(pcDirs());
+    setInterval(() => { const now = pcDirs(); for (const d of now) if (!seen.has(d) && !retroWait.has(d)) retroNews(d); seen = new Set(now); }, 60000);
   }
   for (const root of RETRO_ROOTS) {
     try {

@@ -110,13 +110,14 @@
   // ---------- player ----------
   const pl = document.createElement('section'); pl.id = 'player'; pl.hidden = true;
   pl.innerHTML = `<video playsinline></video>
-    <div class="pl-top"><button class="btn ghost" data-close>→ رجوع</button><b class="pl-title"></b><span class="spacer"></span><button class="btn ghost" data-ext title="إذا ما اشتغل هنا">🎬 افتح بمشغّل الجهاز</button></div>
+    <div class="pl-top"><button class="btn ghost" data-close>→ رجوع</button><b class="pl-title"></b><span class="spacer"></span><button class="btn ghost" data-vq title="جودة الصورة">✨</button><button class="btn ghost" data-ext title="إذا ما اشتغل هنا">🎬 افتح بمشغّل الجهاز</button></div>
     <div class="pl-next" hidden><span></span><button class="btn primary" data-next>الحلقة الجاية ▶</button></div>
     <div id="seIntro" hidden><button class="btn primary" data-skip>⏭ تخطي المقدمة</button></div>`;
   document.body.appendChild(pl);
   const video = pl.querySelector('video');
   video.controls = true;
   let cur = null, curShow = null, saveT = 0;
+  const look = () => window.__sbQ?.(pl.hidden ? 0 : vqLook(), 0, video); // ✨ (quality.js)
   function play(sh, ep) {
     curShow = sh; cur = ep;
     introKey = 'dir:' + String(sh.dir || '').toLowerCase(); introBox.hidden = true;
@@ -128,7 +129,7 @@
     video.src = toImageUrl(ep.file);
     const pr = prog()[ep.file];
     video.onloadedmetadata = () => { if (pr?.t && pr.t < video.duration - 20) { video.currentTime = pr.t; toast(`رجعتك للدقيقة ${fmt(pr.t)}`); } };
-    video.play().catch(() => {});
+    video.play().catch(() => {}); look();
     showState()[sh.dir] = ep.file; save();
     clearInterval(saveT); saveT = setInterval(remember, 3000);
     pl.querySelector('[data-close]').focus();
@@ -183,12 +184,13 @@
   function close() {
     remember(); clearInterval(saveT); setTimeout(() => window.pushRemote?.(), 500);
     video.pause(); video.removeAttribute('src'); video.load();
-    pl.hidden = true; document.body.classList.remove('playing-video');
+    pl.hidden = true; document.body.classList.remove('playing-video'); look();
     window.Music?.resumeIfPaused();
     if (currentPageId) renderPage(); else render();
   }
   pl.querySelector('[data-close]').onclick = close;
   pl.querySelector('[data-ext]').onclick = external;
+  pl.querySelector('[data-vq]').onclick = (e) => { e.stopPropagation(); vqMenu(e, look()?.h, look); };
   pl.querySelector('[data-next]').onclick = () => { const n = nextEp(); if (n) { remember(); play(curShow, n); } };
   window.addEventListener('keydown', (e) => {
     if (pl.hidden) return;

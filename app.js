@@ -57,7 +57,7 @@ const pv = {
   openExternal: async () => {},
   onEmuProgress: () => {},
   discoverEmus: async () => ({ folders: [], emus: [] }),
-  fullscreen: async () => false, videoFill: async () => false, onWebFill: () => {},
+  fullscreen: async () => false, videoFill: async () => false, videoLook: async () => null, onWebFill: () => {},
   autostart: async () => false,
   ds4Path: async () => null,
   onDownload: () => {},
@@ -250,10 +250,10 @@ const DEFAULT_DATA = () => ({
     { id: 'emu', type: 'emu', name: 'محاكيات', icon: '🕹️', items: [], platforms: [] },
     { id: 'watch', name: 'مشاهدة', icon: '🎬', items: [
       { id: uid(), name: 'YouTube', target: 'https://www.youtube.com', image: '', categories: [], voice: 'يوتيوب' },
-      { id: uid(), name: 'Netflix', target: 'https://www.netflix.com', image: '', categories: [], voice: 'نتفلكس' },
-      { id: uid(), name: 'Disney+', target: 'https://www.disneyplus.com', image: '', categories: [], voice: 'ديزني' },
-      { id: uid(), name: 'Shahid', target: 'https://shahid.mbc.net', image: '', categories: [], voice: 'شاهد' },
-      { id: uid(), name: 'Prime Video', target: 'https://www.primevideo.com', image: '', categories: [], voice: 'برايم' },
+      { id: uid(), name: 'Netflix', target: 'https://www.netflix.com', image: '', categories: [], voice: 'نتفلكس', external: true },
+      { id: uid(), name: 'Disney+', target: 'https://www.disneyplus.com', image: '', categories: [], voice: 'ديزني', external: true },
+      { id: uid(), name: 'Shahid', target: 'https://shahid.mbc.net', image: '', categories: [], voice: 'شاهد', external: true },
+      { id: uid(), name: 'Prime Video', target: 'https://www.primevideo.com', image: '', categories: [], voice: 'برايم', external: true },
       { id: uid(), name: 'OSN+', target: 'https://osnplus.com', image: '', categories: [], voice: 'او اس ان' },
       { id: uid(), name: 'Crunchyroll', target: 'https://www.crunchyroll.com', image: '', categories: [], voice: 'كرنشي رول' },
       { id: uid(), name: 'Twitch', target: 'https://www.twitch.tv', image: '', categories: [], voice: 'تويتش' },
@@ -315,14 +315,19 @@ const fmtTime = (m) => m >= 60 ? `${Math.floor(m / 60)} س${m % 60 ? ` ${m % 60}
 // Which season / episode a site is on, read from the page's title and address ("الموسم الاول الحلقة 17", "S02E05",
 // ".../season-1/episode-10", "الحلقة-10"). Shown on the Watch tiles, "كمّل من وين وقفت" and the "watch with me" page.
 const decodeURIComponentSafe = (u) => { try { return decodeURIComponent(u || ''); } catch { return u || ''; } };
-const AR_NUM = { 'الاول': 1, 'الأول': 1, 'الثاني': 2, 'الثالث': 3, 'الرابع': 4, 'الخامس': 5, 'السادس': 6, 'السابع': 7, 'الثامن': 8, 'التاسع': 9, 'العاشر': 10 };
+const AR_ONES = ['', 'الاول|الحادي', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس', 'السابع', 'الثامن', 'التاسع', 'العاشر'].map((x) => new RegExp(`^(${x || '-'})$`)), AR_TENS = { 'عشر': 10, 'العشرون': 20, 'العشرين': 20, 'الثلاثون': 30, 'الثلاثين': 30 };
+// "الثاني" → 2, "الثاني عشر" → 12, "الحادي والعشرون" → 21, "العشرون" → 20
+function arNum(words) {
+  const [a, b] = String(words || '').replace(/[أإآ]/g, 'ا').replace(/ى(?=\s|$)/g, 'ي').trim().split(/\s+و?\s*/), n = Math.max(0, AR_ONES.findIndex((re) => re.test(a)));
+  return AR_TENS[a] || (n ? n + (n < 10 && AR_TENS[b] || 0) : null);
+}
 function epOf(title, url) {
   let u = ''; try { u = decodeURIComponent(url || ''); } catch { u = url || ''; }
   const t = `${title || ''} ${u.replace(/[/_+.=?&-]+/g, ' ')}`.replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/الحلقه/g, 'الحلقة'); // ٥ → 5
-  const num = (x) => (x == null ? null : /^\d+$/.test(x) ? Number(x) : AR_NUM[x] || null);
-  let se = /\bs(?:eason)?\s*0*(\d{1,2})\s*e(?:p(?:isode)?)?\s*0*(\d{1,4})\b/i.exec(t);
-  let s = se ? Number(se[1]) : num((/(?:الموسم|موسم)\s*(\d{1,2}|ال\S+)/.exec(t) || /\bseason\s*0*(\d{1,2})\b/i.exec(t) || [])[1]);
+  const num = (x) => (x == null ? null : /^\d+$/.test(x) ? Number(x) : arNum(x)), W = '(\\d{1,2}|ال\\S+(?:\\s+(?:عشر|و\\s?ال(?:عشر|ثلاث)(?:ون|ين)))?)';
+  let se = /\bs(?:eason)?\s*0*(\d{1,2})\s*e(?:p(?:isode)?)?\s*0*(\d{1,4})\b/i.exec(t) || /\b(\d{1,2})x(\d{2,3})\b/i.exec(t);
   let e = se ? Number(se[2]) : num((/(?:الحلقة|حلقة)\s*(\d{1,4})/.exec(t) || /\b(?:episode|ep)\.?\s*#?\s*0*(\d{1,4})\b/i.exec(t) || [])[1]);
+  let s = se ? Number(se[1]) : num((new RegExp('(?:الموسم|موسم)\\s*' + W).exec(t) || /\bseason\s*0*(\d{1,2})\b/i.exec(t) || (e && new RegExp('الجزء\\s*' + W).exec(t)) || [])[1]); // ("الجزء الثاني" is a season only next to an episode: a film has parts too)
   if (!s && !e) return '';
   return [s ? `الموسم ${s}` : '', e ? `الحلقة ${e}` : ''].filter(Boolean).join(' • ');
 }
@@ -1374,7 +1379,8 @@ async function runImport(kind, target = null, quiet = false) {
   const p = target || page();
   let added = 0, updated = 0;
   const needCovers = [];
-  for (const { at = 0, ...g } of res.games) { // "at": when Retro Project downloaded it
+  for (const { at = 0, was = '', sid = '', ...g } of res.games) { // "at": when Retro Project downloaded it, "was": the name its .exe alone gives
+    if (sid) { const a = await pv.steamApp(sid).catch(() => null); if (a?.name) g.name = a.name; }
     const tk = (t) => String(t || '').toLowerCase().replace(/\.rpsa(\w+)$/, '.$1'); // Retro Project's hidden "x.rpsaexe" is the same game as "x.exe"
     const rk = kind === 'retro' ? retroKey(g) : '';
     const existing = allItems().find((i) => (tk(i.target) === tk(g.target) && JSON.stringify(i.args || null) === JSON.stringify(g.args || null)) || (rk && retroKey(i) === rk));
@@ -1385,6 +1391,14 @@ async function runImport(kind, target = null, quiet = false) {
         existing.steamMinutes = g.steamMinutes;
         if (g.steamByAcc) existing.steamByAcc = g.steamByAcc;
       }
+      // it came in under a start file's name ("Game Direct", "Americas Launcher"), maybe while it was still unpacking: the
+      // game's own name now. A name you wrote yourself stays
+      const flat = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+      const auto = [was, String(existing.target || '').split(/[\\/]/).pop().replace(/\.\w+$/, '')].map(flat);
+      if (rk && was && flat(g.name) !== flat(was) && flat(existing.name) !== flat(g.name) && auto.includes(flat(existing.name))) {
+        pv.log(`retro: "${existing.name}" is "${g.name}"`);
+        existing.name = g.name; existing.image = ''; existing.hero = ''; delete existing.artTried; delete existing.artTried2; needCovers.push(existing);
+      }
       if (!existing.image && g.image) existing.image = g.image;
       if (!existing.hero && g.hero) existing.hero = g.hero;
       updated++;
@@ -1392,7 +1406,7 @@ async function runImport(kind, target = null, quiet = false) {
       // the same game from two stores (e.g. EA app + Steam) shows once
       const key = (x) => String(x).toLowerCase().replace(/[™®©*]/g, '').replace(/^ea sports\s*/, '').replace(/[^a-z0-9\u0600-\u06ff]/g, '');
       const k = key(g.name);
-      const twins = k.length > 2 ? allItems().filter((i) => { const k2 = key(i.name); return k2 && (k2 === k || (k2.length > 3 && k.length > 3 && (k2.endsWith(k) || k.endsWith(k2)))); }) : [];
+      const twins = k.length > 2 ? allItems().filter((i) => { const k2 = key(i.name); return k2 && (k2 === k || (kind !== 'retro' && k2.length > 3 && k.length > 3 && (k2.endsWith(k) || k.endsWith(k2)))); }) : [];
       const leftOut = (why) => { if (kind === 'retro' && !retroSkipSaid.has(g.target)) { retroSkipSaid.add(g.target); pv.log(`retro: ${g.name} left out, ${why} (${g.target})`); } };
       // a Retro game that only sits in "مكتبتي" (yours, not installed) is installed now. One you moved down yourself stays
       // there, unless you ask for it from the menu or download it again
@@ -1590,17 +1604,26 @@ pv.onWebDead?.((h) => {
   setTimeout(() => $('#wvMovedUrl')?.focus(), 50);
 });
 // a server that wanted its own window: a small button over the page opens it here (✕ or 15 s hides it)
-pv.onWebFill?.((w) => { if (w === 'page') return $('#webWrap').classList.remove('wv-peek'); if (!openItem || !wvFill) return; if (w === 'move') return wvFill.move(); wvFill(w === 'on' ? true : w === 'off' ? false : undefined); });
+pv.onWebFill?.((w) => { if (w === 'page') return $('#webWrap').classList.remove('wv-peek'); if (!openItem || !wvFill) return; if (w === 'move' || w === 'drm') return wvFill[w](); if (/^gone:/.test(w)) return Number(w.slice(5)) === wvTab() ? wvCrash() : undefined; wvFill(w === 'on' ? true : w === 'off' ? false : undefined); });
 pv.onWebPopup?.((u) => {
   const host = $('#wvHost'), wv = host?.querySelector('webview'); if (!wv || !/^https?:/i.test(u)) return;
-  $('#wvPop')?.remove();
   let h = ''; try { h = new URL(u).hostname.replace(/^www\./, ''); } catch {}
-  const box = document.createElement('div'); box.id = 'wvPop';
-  box.innerHTML = `<button class="btn primary">▶ افتح السيرفر هنا <bdi dir="ltr">${esc(h)}</bdi></button><button class="btn ghost" title="إخفاء">✕</button>`;
-  host.appendChild(box); const t = setTimeout(() => box.remove(), 15000);
-  box.children[0].onclick = () => { clearTimeout(t); box.remove(); wv.loadURL(u).catch(() => {}); };
-  box.children[1].onclick = () => { clearTimeout(t); box.remove(); };
+  wvAsk(`▶ افتح السيرفر هنا <bdi dir="ltr">${esc(h)}</bdi>`, () => wv.loadURL(u).catch(() => {}), 15000);
 });
+// the page crashed: the same show again, at your minute. More than three times in two minutes: only when you ask
+let crashes = [];
+function wvCrash() {
+  const item = openItem, again = () => { if (openItem === item) openWeb(item, true); }; if (window.wvOff && window.wvOff !== 'win') attachWatch(true);
+  crashes = crashes.filter((t) => Date.now() - t < 120000); if (crashes.push(Date.now()) > 3) return wvAsk('↻ الصفحة تطيح كل شوي، جرّبها مرة ثانية', () => { crashes = []; again(); });
+  setTimeout(again, 700);
+}
+// one button over the page (✕ hides it)
+function wvAsk(html, run, ms) {
+  const host = $('#wvHost'); if (!host) return; $('#wvPop')?.remove();
+  const box = document.createElement('div'); box.id = 'wvPop'; box.innerHTML = `<button class="btn primary">${html}</button><button class="btn ghost" title="إخفاء">✕</button>`;
+  host.appendChild(box); const t = ms ? setTimeout(() => box.remove(), ms) : 0, end = () => { clearTimeout(t); box.remove(); };
+  box.children[0].onclick = () => { end(); run(); }; box.children[1].onclick = end;
+}
 pv.onWebBlocked?.((h) => { if (Date.now() - blockedToastAt > 8000) { blockedToastAt = Date.now(); toast(`🛡 الموقع حاول يحوّلك لإعلان (${h})، وقّفته`, 4000); } });
 pv.onRomStatus((m) => {
   if (m.step === 'bios') { toast(`🔑 لقيت بايوس ${m.name === 'ps1' ? 'PS1' : 'PS2'} وركّبته في مكانه`, 5000); return; }
@@ -1948,10 +1971,22 @@ async function launchItemNow(item) {
 }
 
 let videoPoll = null, introPoll = null, wvKeep = null, wvFill = null;
+// ---------- ✨ The picture: how sharp, and the site's highest quality by itself (quality.js) ----------
+// Off while a game runs (the video on the second screen), so nothing is taken from the game
+let vqGame = false; const vqLook = () => (vqGame ? 0 : data.settings.vq ?? 1);
+const wvTab = () => { try { return $('#wvHost webview').getWebContentsId(); } catch { return 0; } }; // (0: nothing open)
+const wvLook = () => { const id = wvTab(); $('#wvLook').classList.toggle('on', (data.settings.vq ?? 1) > 0); return id ? pv.videoLook(id, vqLook(), data.settings.vbest !== false).catch(() => null) : null; };
+function vqMenu(e, now, apply, site) {
+  const cur = data.settings.vq ?? 1, best = data.settings.vbest !== false, set = (k, v) => () => { data.settings[k] = v; save(); apply(); }, on = (x, t) => (x ? '✓ ' : '') + t;
+  showCtx(e, [
+    ...['بدون تحسين', 'تحسين خفيف', 'تحسين قوي'].map((t, i) => ({ label: on(cur === i, t), run: set('vq', i) })),
+    ...(site ? ['-', { label: on(best, 'أعلى جودة لحالها'), run: set('vbest', !best) }] : []), ...(now ? ['-', { label: `الجودة الحين ${now}p`, run: () => {} }] : [])]);
+}
+pv.onRest?.((m) => { vqGame = m === 'game'; if (openItem) wvLook(); }); pv.restGet?.().then((m) => { vqGame = !!m; }).catch(() => {});
 // ---------- Where you stopped, page by page ----------
 // Every page you watch something on keeps its own minute (item.spots), so one site can hold many shows and films, and going
 // to the front page, a search or another title doesn't lose the one you were on.
-const PAGE_NOISE = /^(t|time|start|time_continue|ts|pos|position|utm_.*|ref|si|feature|pp|list|index|autoplay|fbclid|gclid)$/i;
+const PAGE_NOISE = /^(t|time|start|time_continue|ts|pos|position|utm_.*|ref|si|feature|pp|list|index|autoplay|fbclid|gclid|server|srv|player|quality|res)$/i;
 function pageKey(u, withHost) {
   try {
     const x = new URL(u), q = [...x.searchParams], ep = q.some(([k]) => /^(e|ep|episode)$/i.test(k));
@@ -2010,8 +2045,9 @@ async function detachWatch() {
     if (s.paused) { attachWatch(true); closeWeb(); toast(`وقفت "${item.name}" ومكانك محفوظ`); } else attachWatch(true); }), 900);
 }
 function attachWatch(gone) { if (!window.wvOff) return; if (window.wvOff === 'win') { const item = openItem; lastVideoState(); clearInterval(videoPoll); window.POP.done('watch'); if (item) openWeb(item); return; } const id = wvId(), was = window.wvOff; wvOffEnd(); $('#webWrap').hidden = false; closeDrawer(); if (was === 'mini') pv.videoFill(id, false).catch(() => {}); else if (!gone) pv.videoPip(id, false).catch(() => {}); }
-function openWeb(item) {
+function openWeb(item, go) { // go: starts playing by itself
   if (window.wvOff === 'win') { lastVideoState(); window.POP.win('watch').document.title = item.name; if (openItem !== item) pv.popFocus('watch'); } else if (window.wvOff) { lastVideoState(); wvOffEnd(); }
+  wvFill?.leave(); // (the phone opened another show over one that filled the screen: the app stayed stuck without its bar)
   openItem = item; item._openAt = Date.now(); item._away = false;
   const host = $('#wvHost');
   host.innerHTML = '';
@@ -2035,7 +2071,7 @@ function openWeb(item) {
   const wv = host.ownerDocument.createElement('webview');
   wv.setAttribute('partition', 'persist:preview'); // keeps your logins (YouTube, etc.)
   wv.setAttribute('allowpopups', '');
-  wv.setAttribute('webpreferences', 'backgroundThrottling=no'); // keeps playing smoothly on a second screen while a game has the focus
+  wv.setAttribute('webpreferences', 'backgroundThrottling=no,safeDialogs=yes'); // keeps playing smoothly on a second screen while a game has the focus. (A site that keeps throwing messages at you can be silenced)
   wv.setAttribute('src', url);
   host.appendChild(wv);
 
@@ -2048,9 +2084,9 @@ function openWeb(item) {
   // it used to give up after 30 seconds, and the new minute was then written over the one you had
   const noSeek = (u) => { try { return OWN_RESUME.test(new URL(u).hostname); } catch { return false; } };
   let pend = null, navAt = 0, before = null, looks = 0, strange = 0;
-  const wantSpot = (t, d, u) => { pend = t > 10 && !noSeek(u) && !(d && t > d - 90) ? { t, d: d || 0, tries: 0, ok: 0, told: false, at: Date.now() } : null; strange = 0; };
+  const wantSpot = (t, d, u) => { pend = t > 10 && !noSeek(u) && !(d && t > d - Math.min(90, d * .1)) ? { t, d: d || 0, tries: 0, ok: 0, told: false, at: Date.now() } : null; strange = 0; };
   wantSpot(resumeAt, item.lastDuration, url);
-  if (resumeAt && !pend && !noSeek(url)) toast('✓ هالحلقة خلصتها تقريبًا آخر مرة', 4000);
+  if (resumeAt > 10 && !pend && !noSeek(url)) toast('✓ هالحلقة خلصتها تقريبًا آخر مرة', 4000);
   let watchPos = 0, watchEpKey = '', lastD = 0, lastK = ''; // to put you back where you were when you switch the server
   let zoomOn = false, zoomPick = null; // pick-a-region zoom (works on any site, since it's the webview's own zoom)
   // the top bar: away while something big plays, on any site; back in its place on a page with no video. (Paused: it stays away)
@@ -2059,23 +2095,24 @@ function openWeb(item) {
   const barLook = (st) => { if (st?.big && st.d > 60 && (st.playing || plays > 1)) { plays++; none = 0; } else if (++none > 2) plays = 0; if (plays > 1 || !plays) barClean(plays > 1 || !!zoomOn); };
   $('#webWrap').classList.remove('wv-clean', 'wv-peek');
   const applyZoomUI = () => { const ww = $('#webWrap'); if (!ww) return; barClean(!!zoomOn || plays > 1); }; // (the top bar is out of the way while zoomed)
-  const resetZoom = () => { if (zoomOn) { try { wv.setZoomFactor(1); } catch {} } zoomOn = false; $('#wvZoom')?.classList.remove('on'); applyZoomUI(); if (zoomPick) { zoomPick.remove(); zoomPick = null; } };
+  let zoomBase = 1; // the size the site was at before (the app's own size, or what Ctrl + scroll made it)
+  const resetZoom = () => { if (zoomOn) { wv.style.cssText = ''; try { wv.setZoomFactor(zoomBase); } catch {} } zoomOn = false; $('#wvZoom')?.classList.remove('on'); applyZoomUI(); if (zoomPick) { zoomPick.remove(); zoomPick = null; } };
+  // Bigger, with that part (of the place the site sits in) in the middle. The tab itself grows with the site, so the page isn't laid out
+  // again: with the zoom alone a page that fits itself to the window just rearranged, and on Arabic sites you ended up on an empty corner
+  const zoomTo = (l, t, w, h) => {
+    const W = host.clientWidth, H = host.clientHeight; if (!zoomOn) zoomBase = wv.getZoomFactor();
+    const s = Math.min(Math.max(1.2, Math.min(W / w, H / h)), 5 / zoomBase), at = (a, b, all) => (Math.min(0, Math.max(1 - s, .5 - (a + b / 2) * s / all)) * 100).toFixed(2) + '%';
+    wv.style.cssText = `width:${s * 100}%;height:${s * 100}%;right:auto;bottom:auto;left:${at(l, w, W)};top:${at(t, h, H)}`; wv.setZoomFactor(s * zoomBase);
+    zoomOn = true; $('#wvZoom')?.classList.add('on'); applyZoomUI();
+  };
   // auto-zoom to the player (used when carrying your zoom to the next episode): find the biggest video/iframe and fill the view with it
   async function autoZoomToVideo() {
     try {
-      const host = $('#wvHost'); const W = host.clientWidth, H = host.clientHeight;
-      const r = await wv.executeJavaScript(`(() => { const e = [...document.querySelectorAll('iframe,video')].map(x => x.getBoundingClientRect()).filter(b => b.width > 200 && b.height > 140).sort((a,b)=> b.width*b.height - a.width*a.height)[0]; return e ? { l: e.left, t: e.top, w: e.width, h: e.height, sx: scrollX, sy: scrollY } : null; })()`);
-      if (!r) return;
-      const s = Math.max(1.05, Math.min(W / r.w, H / r.h, 4));
-      if (s < 1.08) return; // player already fills the view — no point
-      try { wv.setZoomFactor(s); } catch {}
-      const nx = Math.max(0, Math.round((r.sx + r.l) * s - (W - r.w * s) / 2));
-      const ny = Math.max(0, Math.round((r.sy + r.t) * s - (H - r.h * s) / 2));
-      setTimeout(() => { wv.executeJavaScript(`window.scrollTo(${nx}, ${ny})`).catch(() => {}); }, 80);
-      zoomOn = true; $('#wvZoom')?.classList.add('on'); applyZoomUI();
+      const r = await wv.executeJavaScript(`(() => { const b = [...document.querySelectorAll('iframe,video')].map((x) => x.getBoundingClientRect()).filter((b) => b.width > 200 && b.height > 140).sort((a, b) => b.width * b.height - a.width * a.height)[0]; return b && [b.left / innerWidth, b.top / innerHeight, b.width / innerWidth, b.height / innerHeight]; })()`);
+      if (r && !zoomOn && Math.min(1 / r[2], 1 / r[3]) >= 1.08) zoomTo(r[0] * host.clientWidth, r[1] * host.clientHeight, r[2] * host.clientWidth, r[3] * host.clientHeight); // (less: the player already fills the view)
     } catch {}
   }
-  wv.addEventListener('dom-ready', () => { try { wcId = wv.getWebContentsId(); } catch {} });
+  wv.addEventListener('dom-ready', () => { try { wcId = wv.getWebContentsId(); wvLook(); } catch {} });
   // no picture on this one, or its address died: the show's poster from its page stands in ("carry on" cards, the phone)
   wv.addEventListener('did-finish-load', () => { if (item._away) return; wv.executeJavaScript(`(() => { const m = document.querySelector('meta[property="og:image"],meta[name="twitter:image"]'); return m && m.content ? new URL(m.content, location.href).href : ''; })()`).then((u) => { if (/^https?:/.test(u || '') && !/logo|default|favicon/i.test(u) && !item._away && u !== item.epImg) { item.epImg = u; save(); } }).catch(() => {}); });
   // the site's own full-screen button: the video takes the whole screen, no bar or line above it
@@ -2109,6 +2146,15 @@ function openWeb(item) {
     } finally { fillBusy = false; }
   };
   wvFill.move = () => { if (filled) showX(); };
+  wvFill.leave = () => { if (filled) return wvFill(false); if (!wvBody().classList.contains('wv-full')) return; wvFullOn(false); if (!appFull) winFull(false).catch(() => {}); }; // (the site's own full screen: it doesn't say it ended when its page is taken away)
+  // whether the app itself was full screen before the video: looked at while it isn't (asked later, the video's own full screen counts as the app's)
+  let appFull = false; const seeFull = () => { const off = () => !wvBody().classList.contains('wv-full'); if (off()) isWinFull().then((v) => { if (off()) appFull = v; }); }; seeFull();
+  // protected videos (Netflix, Shahid…) never play here: after a moment with nothing playing, your browser is offered
+  let drmT = 0; wvFill.drm = () => { clearTimeout(drmT); drmT = setTimeout(() => {
+    if (openItem !== item || window.__wvVideo?.wcId === wcId && window.__wvVideo.st?.playing) return; pv.log('web: protected video, ' + siteOf(curUrl()));
+    wvAsk('🔒 هالفيديو محمي وما يشتغل هنا، افتحه بمتصفحك', () => { const u = curUrl(); item.external = true; save(); pv.openExternal(/^https?:/.test(u) ? u : item.target); closeWeb(); toast(`من الحين "${item.name}" يفتح في متصفحك. ترجّعه بكليك يمين عليه`, 6000); });
+  }, 6000); };
+  $('#wvLook').onclick = async (e) => vqMenu(e, (await wvLook())?.h, wvLook, true);
   $('#wvOut').onclick = detachWatch; $('#wvSplit').onclick = () => (wvPop() ? attachWatch() : popWatch()); $('#wvSplit').textContent = wvPop() ? '↩ رجّعها' : '⧉ افصلها'; $('#wvFull').onclick = () => wvFill(); $('#wvFullX').onclick = () => wvFill(false); $('#wvFullX').hidden = true;
   // the next episode, or another server, while the screen is full: it's stretched again as soon as its video is there
   const refill = async (st) => { if (!filled || fillBusy || !st || st.k === fillK) return; fillBusy = true; try { if (await pv.videoFill(wcId, true).catch(() => false)) fillK = st.k; } finally { fillBusy = false; } };
@@ -2123,12 +2169,12 @@ function openWeb(item) {
   let homeSite = siteOf(url), firstPage = true;
   const spotKey = (u) => pageKey(u, siteOf(u) !== homeSite);
   const curUrl = () => { try { return wv.getURL(); } catch { return ''; } };
+  const timedLink = (u) => { try { return [...new URL(u).searchParams.keys()].some((k) => /^(t|time|start|time_continue)$/i.test(k)); } catch { return false; } }; // the link itself says where to start
   // a page becomes "the one you're on"; the minute you had on it comes with it
   const settleOn = (u) => {
     const s = item.spots?.[spotKey(u)];
     item.lastTime = s?.t || 0; item.lastDuration = s?.d || 0; item.lastUrl = u; item.lastOpened = Date.now();
-    const timed = (() => { try { return [...new URL(u).searchParams.keys()].some((k) => /^(t|time|start|time_continue)$/i.test(k)); } catch { return false; } })(); // the link itself says where to start
-    wantSpot(timed ? 0 : item.lastTime, item.lastDuration, u);
+    wantSpot(timedLink(u) ? 0 : item.lastTime, item.lastDuration, u);
   };
   let shown = pageKey(url, true);
   const remember = (e) => {
@@ -2151,7 +2197,7 @@ function openWeb(item) {
     const looking = front || /[?&](s|q|search)=|\/search\b|\/(login|signin|sign-in|account|auth|profiles?)\b/i.test(e.url) || !(epOf('', e.url) || PLAY_PAGE.test(decodeURIComponentSafe(e.url)));
     if (!same && looking && item.lastUrl && (item.lastTime > 60 || epOf(item.lastNote, item.lastUrl))) { item._away = 'look'; return; }
     if (!same) settleOn(e.url);
-    else { item.lastUrl = e.url; item.lastOpened = Date.now(); if (was && !pend) wantSpot(item.lastTime, item.lastDuration, e.url); } // back on it: back to its minute
+    else { item.lastUrl = e.url; item.lastOpened = Date.now(); if (!pend && (was || (e.type === 'did-navigate' && !timedLink(e.url)))) wantSpot(item.lastTime, item.lastDuration, e.url); } // back on it, or loaded again (⟳, a crash): back to its minute
     save();
   };
   let backAt = 0, triedOld = false;
@@ -2162,9 +2208,11 @@ function openWeb(item) {
     pv.log(`web: ${host} did not open (${e.errorCode} ${e.errorDescription})`);
     if (!triedOld && url !== saved && samePage(e.validatedURL, url)) { triedOld = true; goTo(saved); return; } // the address it moved to is down: the old one may know a newer one
     toast(`⚠️ ${host || 'الصفحة'} ما فتح (ممكن السيرفر واقف أو محجوب عندك). جرّب سيرفر ثاني`, 6000);
+    const again = () => goTo(e.validatedURL); wvAsk('↻ جرّب مرة ثانية', again); if (!navigator.onLine) window.addEventListener('online', () => { if (openItem === item && $('#wvPop')) { $('#wvPop').remove(); again(); } }, { once: true }); // (the line is back: it opens by itself)
     if (Date.now() - backAt < 10000) return; // went back once already: no jumping back and forth between two dead pages
-    backAt = Date.now(); try { if (wv.canGoBack()) wv.goBack(); } catch {}
+    backAt = Date.now(); try { if (wv.canGoBack()) { $('#wvPop')?.remove(); wv.goBack(); } } catch {}
   });
+  wv.addEventListener('did-navigate', () => $('#wvPop')?.remove());
   wv.addEventListener('did-navigate', remember);
   wv.addEventListener('did-navigate', () => { if (pend) { pend.ok = 0; pend.tries = 0; } });
   // your saved episode is gone from the site (it moved or renamed its pages): look it up there instead of a "not found" page
@@ -2196,7 +2244,7 @@ function openWeb(item) {
 
   // ▶ next episode: a button over the video near the end; when the episode ends it counts 10 s and goes on (✕ stops it)
   const epBox = document.createElement('div'); epBox.id = 'wvEp'; epBox.hidden = true; host.appendChild(epBox);
-  let nextUrl = null, nextFor = '', epShown = '', cdTimer = null, cdLeft = 0, cdOff = false, autoPlayUntil = 0, wasZoomed = false;
+  let nextUrl = null, nextFor = '', epShown = '', cdTimer = null, cdLeft = 0, cdOff = false, autoPlayUntil = go ? Date.now() + 20000 : 0, wasZoomed = false;
   const epKey = (u) => String(u || '').split('#')[0].split('?')[0].replace(/\/+$/, '');
   const markWatched = () => { try { wv.executeJavaScript(`window.__sbWatched=${JSON.stringify(item.watched || [])};window.__sbMark&&window.__sbMark()`).catch(() => {}); } catch {} };
   wv.addEventListener('dom-ready', markWatched);
@@ -2282,8 +2330,9 @@ function openWeb(item) {
     if (!wcId || openItem !== item) return;
     if (window.SB_PAUSED?.() === 'game') return; // a game with no video open. (Full screen counts as "watch": the minute is kept there too; it used to stop, so the home and the phone showed an old place)
     const st = await pv.videoState(wcId).catch(() => null);
+    if (openItem !== item || !wv.isConnected) return; // closed while it was being asked
     window.__wvVideo = { st, at: Date.now(), wcId }; // "watch with me" reads this instead of asking the page a second time
-    refill(st); barLook(st);
+    refill(st); barLook(st); seeFull();
     // the site changed page without loading a new one: the old video can still be there for a moment, and isn't this page's
     const old = st && before && Date.now() - navAt < 15000 && Math.abs(st.d - before.d) < 0.5 && st.t > 8 && st.t >= before.t - 1;
     if (old) return;
@@ -2393,17 +2442,10 @@ function openWeb(item) {
     layer.onpointercancel = killPick;
     layer.onpointerup = async (e) => {
       if (!drawing) { killPick(); return; } drawing = false;
-      const p = rel(e); const W = p.r.width, H = p.r.height;
-      const l = Math.min(ox, p.x), t = Math.min(oy, p.y), w = Math.abs(p.x - ox), h = Math.abs(p.y - oy);
+      const p = rel(e), l = Math.min(ox, p.x), t = Math.min(oy, p.y), w = Math.abs(p.x - ox), h = Math.abs(p.y - oy);
       killPick();
       if (w < 30 || h < 30) return; // too small → treat as a cancel
-      const s = Math.max(1.2, Math.min(W / w, H / h, 5));
-      let cs = [0, 0]; try { cs = await wv.executeJavaScript('[scrollX,scrollY]'); } catch {}
-      try { wv.setZoomFactor(s); } catch {}
-      const nx = Math.max(0, Math.round((cs[0] + l) * s - (W - w * s) / 2));
-      const ny = Math.max(0, Math.round((cs[1] + t) * s - (H - h * s) / 2));
-      setTimeout(() => { wv.executeJavaScript(`window.scrollTo(${nx}, ${ny})`).catch(() => {}); }, 80);
-      zoomOn = true; $('#wvZoom').classList.add('on'); applyZoomUI();
+      try { zoomTo(l, t, w, h); } catch { return; }
       toast('🔍 كبّرت الجزء اللي حددته — اضغط 🔍 ترجّع الحجم');
     };
   };
@@ -2419,10 +2461,12 @@ async function lastVideoState() { // one last look at the player before the tab 
   } catch {}
 }
 async function closeWeb() {
-  await wvFill?.(false);
+  const item = openItem, at = item?._openAt;
+  await wvFill?.leave();
   wvFullOn(false); document.body.classList.remove('wv-full'); if (window.wvOff === 'win') { const w = $('#webWrap'); await lastVideoState(); clearInterval(videoPoll); clearWatchSleep(); $('#wvHost').innerHTML = ''; openItem = null; window.POP.done('watch'); w.hidden = true; window.Music?.resumeIfPaused(); render(); pushRemote(); return; }
   clearWatchSleep();
   await lastVideoState();
+  if (openItem !== item || item?._openAt !== at) return; // another one was opened in that moment: it stays
   clearInterval(videoPoll);
   window.Music?.resumeIfPaused();
   $('#webWrap').hidden = true;
@@ -2430,7 +2474,7 @@ async function closeWeb() {
   openItem = null;
   render(); pushRemote();
 }
-function closeWebIfOpen() { if (!$('#webWrap').hidden) { wvFill?.(false); clearWatchSleep(); lastVideoState(); save(); clearInterval(videoPoll); $('#webWrap').hidden = true; $('#wvHost').innerHTML = ''; openItem = null; if (renderWaits) setTimeout(() => { if (renderWaits) render(); }, 0); } }
+function closeWebIfOpen() { if (!$('#webWrap').hidden) { wvFill?.leave(); clearWatchSleep(); lastVideoState(); save(); clearInterval(videoPoll); $('#webWrap').hidden = true; $('#wvHost').innerHTML = ''; openItem = null; if (renderWaits) setTimeout(() => { if (renderWaits) render(); }, 0); } }
 $('#wvClose').onclick = closeWeb;
 { // the top bar over a page that's playing: it comes when the mouse touches the top edge, and goes a moment after it leaves
   const ww = $('#webWrap'), bar = ww.querySelector('.webbar'); let t = 0; const show = () => { clearTimeout(t); ww.classList.add('wv-peek'); setTimeout(() => pv.webPeek?.(wvId()), 250); }, go = () => { clearTimeout(t); t = setTimeout(() => { if (!bar.matches(':hover')) ww.classList.remove('wv-peek'); }, 450); };
@@ -3968,6 +4012,8 @@ window.addEventListener('unhandledrejection', (e) => { if (/ERR_ABORTED|\(-3\)/.
     for (const [name, url, dom, voice] of list) if (!w.items.some((i) => i.target.includes(dom))) w.items.push({ id: uid(), name, target: url, image: '', icon: fav(dom), categories: ['بث'], voice, external: true });
     data.streamingAdded = true; save();
   }
+  // protected sites that were opened inside the app, where they can't play (unless you chose that yourself)
+  if (!data.drmV1) { for (const i of allItems()) if (i.external === undefined && /^https?:\/\/([\w-]+\.)*(netflix\.com|disneyplus\.com|shahid\.mbc\.net|primevideo\.com|osnplus\.com|tv\.apple\.com|crunchyroll\.com|tod\.tv|stctv\.com|starzplay\.com|hbomax\.com|max\.com|hulu\.com|paramountplus\.com|peacocktv\.com|watchit\.com)([/:]|$)/i.test(i.target || '')) i.external = true; data.drmV1 = true; save(); }
   if (!data.calendarAdded) {
     if (!data.pages.some((p) => p.type === 'calendar') && !(data.removedPages || []).includes('calendar')) {
       const at = Math.max(0, data.pages.findIndex((p) => p.id === 'music') + 1) || data.pages.length;

@@ -466,13 +466,14 @@ module.exports = function setupRemote({ ipcMain, app, net, log, wakeHelper, webR
     });
     server.on('error', (e) => {
       // busy: the start-from-phone helper (asked to let go) or the copy that is still closing after a restart: try a few times
-      if (e.code === 'EADDRINUSE' && (start.retried || 0) < 6) { start.retried = (start.retried || 0) + 1; server = null; http.get(`http://127.0.0.1:${PORT}/release?k=${cfg.key}`, () => {}).on('error', () => {}); setTimeout(start, 1500 * start.retried); return; }
+      // quickly, and then once a minute for as long as it takes (it used to give up after half a minute: no phone link until the next start)
+      if (e.code === 'EADDRINUSE') { const n = start.retried = (start.retried || 0) + 1; server = null; http.get(`http://127.0.0.1:${PORT}/release?k=${cfg.key}`, (r) => r.resume()).on('error', () => {}); if (n === 7) log('phone remote: the address is still taken, trying every minute'); clearTimeout(start.t); start.t = setTimeout(start, n < 7 ? 1500 * n : 60000); return; }
       log('remote server failed', e.message); server = null;
     });
     server.listen(PORT, '0.0.0.0', () => { start.retried = 0; log('phone remote on', lanAddress(), PORT, host()); });
     return true;
   }
-  function stop() { try { server?.close(); } catch {} server = null; }
+  function stop() { clearTimeout(start.t); try { server?.close(); } catch {} server = null; }
   const url = () => `http://${lanAddress() || 'localhost'}:${PORT}/?k=${cfg.key}`;
   // githack keeps an old copy of a branch link for hours, so the link names the commit that last changed the page
   let pageSha = cfg.pageSha || 'main';
