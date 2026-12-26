@@ -2121,7 +2121,7 @@ const musicWc = () => { const c = musicWcId ? webContents.fromId(musicWcId) : nu
 const musicJs = (code, wait = 4000) => { const c = musicWc(); return c ? Promise.race([c.executeJavaScript(`window.__sbMus ? window.__sbMus.${code} : null`, true).catch(() => null), new Promise((z) => setTimeout(() => z(null), wait))]) : Promise.resolve(null); };
 const musicClean = (x) => String(x || '').replace(/[^\w .|!-]/g, '').slice(0, 120);
 ipcMain.handle('music:set', (_e, c = {}, wcId) => {
-  musicCfg = { kind: c.kind === 'web' ? 'web' : 'app', match: musicClean(c.match) || 'Spotify', proc: musicClean(c.proc) };
+  musicCfg = { kind: c.kind === 'web' ? 'web' : 'app', native: !!c.native, match: musicClean(c.match) || 'Spotify', proc: musicClean(c.proc) };
   musicWcId = Number(wcId) || 0; if (mediaProc) try { mediaProc.stdin.write(`0 use ${musicCfg.match}\n`); } catch {}
   return true;
 });
@@ -2140,6 +2140,7 @@ async function mediaAsk(cmd, wait = 8000) {
   if (musicCfg.kind === 'web') {
     if (/^get/.test(cmd)) return (await musicJs('get()')) || { ok: true, none: true };
     if (/^seek /.test(cmd)) return { ok: !!(await musicJs(`seek(${Number(cmd.slice(5)) || 0})`)) };
+    if (musicCfg.native) return { ok: await mediaKeyPress('play') };
     return { ok: !!(await musicJs("key('play')")) };
   }
   return mediaAskPc(cmd, wait);
@@ -3216,7 +3217,8 @@ ipcMain.handle('video:hash', async (_e, wcId) => {
 const MEDIA_VK = { playpause: 0xB3, next: 0xB0, prev: 0xB1, volup: 0xAF, voldown: 0xAE };
 ipcMain.handle('media:key', (_e, key) => mediaKeyPress(key));
 async function mediaKeyPress(key) {
-  if (/^(playpause|next|prev)$/.test(key)) {
+  if (/^(play|playpause|next|prev)$/.test(key)) {
+    if (musicCfg.native) { try { mainWin.webContents.send('music:key', key); return true; } catch { return false; } } // our own player: its queue decides
     if (musicCfg.kind === 'web' && musicWc()) return !!(await musicJs(`key('${key}')`));
     // another program: told directly (the keyboard's media keys go to whatever played last); the keys are the fallback
     if (musicCfg.kind === 'app' && musicCfg.match !== 'Spotify') { const r = await mediaAskPc('key ' + key, 5000); if (r?.ok && !r.none) return true; }
@@ -3563,6 +3565,17 @@ ipcMain.handle('bg:wallpaperEngine', async () => {
   } catch (e) { log('wallpaper engine list', e.message); }
   out.sort((a, b) => (b.ok - a.ok) || a.title.localeCompare(b.title));
   return { list: out };
+});
+// a still from a video wallpaper, big enough for a cover and the picture behind the page (its own small preview is the fallback)
+ipcMain.handle('cover:frame', async (_e, file) => {
+  try {
+    if (!/\.(mp4|webm|mov|mkv)$/i.test(file || '') || !fs.existsSync(file)) return '';
+    const dir = path.join(app.getPath('userData'), 'covers'), out = path.join(dir, require('crypto').createHash('md5').update(file).digest('hex') + '.jpg');
+    if (fs.existsSync(out)) return out;
+    const ff = await ffmpegExe(); if (!ff) return ''; fs.mkdirSync(dir, { recursive: true });
+    for (const at of ['2', '0']) { await new Promise((r) => execFile(ff, ['-v', 'error', '-y', '-ss', at, '-i', file, '-frames:v', '1', '-vf', 'scale=min(1920\\,iw):-2', '-q:v', '3', out], { windowsHide: true, timeout: 20000 }, () => r())); if (fs.existsSync(out)) return out; }
+  } catch (e) { log('cover frame', e.message); }
+  return '';
 });
 ipcMain.handle('bg:desktop', () => new Promise((resolve) => {
   execFile('reg', ['query', 'HKCU\\Control Panel\\Desktop', '/v', 'WallPaper'], { windowsHide: true }, (_e, outTxt) => {
@@ -4268,7 +4281,7 @@ ipcMain.handle('web:openExternal', (_e, url) => { try { if (/^https?:\/\//i.test
 // Only one Preview window: opening it again just brings the existing one to the front.
 const gotLock = !isSecondCopy;
 if (!gotLock) app.quit();
-const MAIN_FILES = ['main.js', 'preload.js', 'roms.js', 'modkit.js', 'bioskit.js', 'boot.js', 'remote.js', 'torrent.js', 'deals.js', 'webfix.js'];
+const MAIN_FILES = ['main.js', 'preload.js', 'roms.js', 'modkit.js', 'bioskit.js', 'boot.js', 'remote.js', 'torrent.js', 'deals.js', 'webfix.js', 'songs.js'];
 const codeStamp = () => MAIN_FILES.map((f) => { try { return fs.statSync(path.join(SRC_DIR, f)).size + ':' + Math.round(fs.statSync(path.join(SRC_DIR, f)).mtimeMs / 1000); } catch { return 0; } }).join();
 function copyPageFiles() { // html / css / js / ps from the project folder into the running app
   if (path.resolve(SRC_DIR) === path.resolve(__dirname)) return;
@@ -4384,6 +4397,7 @@ app.whenReady().then(() => {
   try {
     tor = torApi = require('./torrent').setupTorrents({ ipcMain, app, net, log, download, run, EMU_ROOT, phoneNote: (t, m) => remoteApi?.notifyPhone?.(t, m), getWin: () => mainWin, importGame: (f, mv) => roms?.importFile(f, mv) });
   } catch (e) { log('torrent setup failed', e.message); }
+  try { require('./songs')({ ipcMain, app, net, log, base: TEST_COPY ? process.env.SB_SONGS : '' }); } catch (e) { log('songs setup failed', e.message); }
   try { require('./deals')({ ipcMain, app, net, log, shell, phoneNote: (t, m) => remoteApi?.notifyPhone?.(t, m) }); } catch (e) { log('deals setup failed', e.message); }
   ipcMain.handle('phone:note', (_e, t, m) => remoteApi?.notifyPhone?.(String(t).slice(0, 80), String(m).slice(0, 400)));
   // the phone page works even if the torrent part failed to start

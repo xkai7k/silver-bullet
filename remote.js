@@ -280,6 +280,7 @@ module.exports = function setupRemote({ ipcMain, app, net, log, wakeHelper, webR
     if (c.type === 'spPc') { // a playlist from the phone opens in Spotify on the PC
       if (!c.uri && !/^spotify:/.test((state.spl || [])[Number(c.i)]?.uri || '')) { send({ type: 'musicPlay', i: Number(c.i) }); return { ok: true }; }
       const x = c.uri && /^spotify:[a-z]+(:[\w]+)*$/.test(c.uri) ? { uri: c.uri, name: '💚' } : (state.spl || [])[Number(c.i)]; if (!x || !/^spotify:/.test(x.uri)) return { ok: false };
+      if (state.musicApp === 'sb') { send({ type: 'musicPlay', uri: x.uri, name: x.name }); return { ok: true }; }
       if (state.spWeb && global.sbSpWeb) await global.sbSpWeb(x.uri); else await require('electron').shell.openExternal(x.uri).catch(() => {});
       send({ type: 'toast', msg: `📱 🎵 ${x.name}` }); return { ok: true };
     }

@@ -29,7 +29,7 @@ const pv = {
   btBattery: async () => [],
   scanShots: async () => ({}),
   shotsFolder: async () => '',
-  spotifyNow: async () => ({ running: false }), musicSet: async () => true, musicApps: async () => [],
+  spotifyNow: async () => ({ running: false }), musicSet: async () => true, songs: async () => null, coverFrame: async () => '', musicApps: async () => [],
   mediaNow: async () => ({ ok: false }),
   mediaSeek: async () => ({ ok: false }),
   spDockShow: async () => ({ ok: false }),
@@ -104,7 +104,7 @@ async function pickInstallDrive(quiet) {
 if (window.api?.torAdd) { const raw = pv.torAdd; pv.torAdd = async (w, opts = {}) => { const dir = await pickInstallDrive(opts.quiet); if (dir === null) return { ok: false, error: 'ألغيت' }; return raw(w, dir || undefined); }; }
 
 // counting the way it's said: لعبة وحدة، لعبتين، 3 ألعاب، 11 لعبة
-const COUNT = { لعبة: ['لعبة وحدة', 'لعبتين', 'ألعاب'], لقطة: ['لقطة وحدة', 'لقطتين', 'لقطات'], موعد: ['موعد واحد', 'موعدين', 'مواعيد'], مود: ['مود واحد', 'مودين', 'مودات'], عنصر: ['عنصر واحد', 'عنصرين', 'عناصر'], يوم: ['يوم', 'يومين', 'أيام'], دقيقة: ['دقيقة', 'دقيقتين', 'دقايق'], مصدر: ['مصدر واحد', 'مصدرين', 'مصادر'], ملف: ['ملف واحد', 'ملفين', 'ملفات'], حلقة: ['حلقة وحدة', 'حلقتين', 'حلقات'], شي: ['شي واحد', 'شيين', 'أشياء'] };
+const COUNT = { أغنية: ['أغنية وحدة', 'أغنيتين', 'أغاني'], لعبة: ['لعبة وحدة', 'لعبتين', 'ألعاب'], لقطة: ['لقطة وحدة', 'لقطتين', 'لقطات'], موعد: ['موعد واحد', 'موعدين', 'مواعيد'], مود: ['مود واحد', 'مودين', 'مودات'], عنصر: ['عنصر واحد', 'عنصرين', 'عناصر'], يوم: ['يوم', 'يومين', 'أيام'], دقيقة: ['دقيقة', 'دقيقتين', 'دقايق'], مصدر: ['مصدر واحد', 'مصدرين', 'مصادر'], ملف: ['ملف واحد', 'ملفين', 'ملفات'], حلقة: ['حلقة وحدة', 'حلقتين', 'حلقات'], شي: ['شي واحد', 'شيين', 'أشياء'] };
 const cnt = (n, w) => { const f = COUNT[w], k = Math.abs(Number(n)) % 100; if (!f || !Number.isFinite(Number(n)) || window.I18n?.en?.()) return `${n} ${w}`; return Number(n) === 1 ? f[0] : Number(n) === 2 ? f[1] : k >= 3 && k <= 10 ? `${n} ${f[2]}` : `${n} ${w}`; };
 const uid = () => Math.random().toString(36).slice(2, 10);
 // what a page's card says under its name
@@ -273,6 +273,8 @@ function migrate(d) {
   d.settings.spWebAsked = true;
   { const m = d.pages.find((p) => p.id === 'music'); if (m && /^(سبوتيفاي|spotify)$/i.test(m.name || '')) m.name = 'الموسيقى'; } // (any program now, not only Spotify)
   if (!d.settings.music && d.spLists?.length) d.settings.music = { id: 'spotify' }; // already uses it
+  // asked (26 Dec): songs are picked and played inside the app, with nothing opening behind it. Once; any other program is still a press away
+  if (!d.tunesV1) { d.tunesV1 = true; if (!d.settings.music || d.settings.music.id === 'spotify') { d.settings.music = { id: 'sb' }; d.settings.spWeb = false; if (d.pages && !d.pages.some((p) => p.id === 'music') && !(d.removedPages || []).includes('music')) d.pages.push({ id: 'music', name: 'الموسيقى', icon: '🎵', items: [] }); } }
   if (!d.settings.voiceChosen) d.settings.voiceModel = 'small'; // better Arabic; user can switch in settings
   if (!d.ratingCriteria) d.ratingCriteria = def.ratingCriteria;
   const games = d.pages.find((p) => p.id === 'games'); if (games && !games.type) games.type = 'games';
@@ -608,7 +610,8 @@ function renderHome() {
     };
     el.oncontextmenu = (e) => el._dragged || document.body.classList.contains('reordering') ? e.preventDefault() : showCtx(e, [
       { label: 'فتح', run: () => goPage(el.dataset.page) },
-      { label: 'تعديل الاسم والصورة', run: () => openPageEditor(el.dataset.page) },
+      { label: 'تغيير الغلاف…', run: () => window.Covers.page(page(el.dataset.page)) },
+      { label: 'تعديل الاسم والأيقونة', run: () => openPageEditor(el.dataset.page) },
       { label: rtl() ? '→ قدّمها' : '← قدّمها', run: () => { movePage(el.dataset.page, -1); setHomeFocus(Math.max(0, n - 1)); } },
       { label: rtl() ? '← أخّرها' : '→ أخّرها', run: () => { movePage(el.dataset.page, 1); setHomeFocus(Math.min(data.pages.length - 1, n + 1)); } },
       '-',
@@ -628,6 +631,7 @@ function renderHome() {
     const row = el.dataset.row, key = el.dataset.key;
     const move = (d) => { const k = rowKeys(row), i = k.indexOf(key), j = i + d; if (j < 0 || j >= k.length) return; [k[i], k[j]] = [k[j], k[i]]; setOrder(row, k); };
     el.oncontextmenu = (e) => { const k = rowKeys(row), i = k.indexOf(key); showCtx(e, [
+      ...(findItem(key) ? [{ label: 'تغيير الغلاف…', run: () => window.Covers.item(findItem(key).item) }] : []),
       { label: 'إخفاء من هنا', run: () => { ((data.homeHide ||= {})[row] ||= {})[key] = Date.now(); if (data.homeOrder?.[row]) data.homeOrder[row] = data.homeOrder[row].filter((x) => x !== key); save(); renderHome(); } },
       '-',
       ...(i > 0 ? [{ label: rtl() ? '→ قدّمها' : '← قدّمها', run: () => move(-1) }] : []),
@@ -686,7 +690,7 @@ function setHomeFocus(n, instant = false) {
     all.forEach((c, i) => { c.style.transform = `translate3d(${x * dir}px,0,0)`; x += (i === n ? big : small) + gap; });
     if (instant) { void track.offsetWidth; all.forEach((c) => { c.style.transition = ''; }); }
   }
-  const p = data.pages[n];
+  const p = data.pages[n]; window.Covers?.live(cards[n], p);
   const a = p.noAutoArt ? null : pageArt(p);
   setBackground(p.cover ? toImageUrl(p.cover) : a ? toImageUrl(a.hero || a.image) : '');
   const preview = (['games', 'apps', 'emu', 'mods'].includes(p.type) ? [...p.items].filter((i) => !i.owned && !i.store).sort((x, y) => String(x.name).localeCompare(String(y.name), 'ar', { numeric: true, sensitivity: 'base' })) : p.items).slice(0, Math.max(7, Math.round($('#shelfTrack').clientWidth / 112) - 1)); // as many as fill the row
@@ -851,7 +855,7 @@ function drawPage() {
       { label: item.pinTop ? 'إلغاء التثبيت' : 'تثبيت أول الصفحة', run: () => { if (item.pinTop) delete item.pinTop; else item.pinTop = Date.now(); save(); renderPage(); pushRemote(); toast(item.pinTop ? `📍 ${item.name} صارت أول القائمة` : 'رجعت لمكانها'); } },
       { label: 'إضافة للشريط العلوي', run: () => window.SB?.pin(item.id) },
       ...((data.moods || []).length ? [{ label: 'إضافة لمزاج…', run: () => setTimeout(() => showCtx(e, data.moods.map((m) => ({ label: `${m.emoji || ''} ${m.name}${m.items.includes(item.id) ? ' ✓' : ''}`, run: () => { m.items = m.items.includes(item.id) ? m.items.filter((x) => x !== item.id) : [...m.items, item.id]; save(); toast(m.items.includes(item.id) ? `انضاف لمود ${m.name}` : `انشال من مود ${m.name}`); } }))), 0) }] : []),
-      { label: 'تغيير الصورة…', run: async () => { const f = await pv.pickFile('image'); if (f) { item.image = f; delete item.noArt; delete item.hero; save(); renderPage(); toast('تم'); } } },
+      { label: 'تغيير الغلاف…', run: () => window.Covers.item(item) },
       ...(!isWeb(item.target) && (!item.image || item.noArt) ? [{ label: 'البحث عن صورة', run: () => { delete item.noArt; autoCoverFor(item, true); } }] : []),
       ...(isGameItem(item, findItem(item.id)?.page) && !item.store ? [{ label: 'تغيير التصنيف…', run: () => editGenres(item) }] : []),
       ...(item.rom && /\.(nsp|xci)$/i.test(item.rom) ? [{ label: item.emuPref === 'lichii' ? 'تشغيل بمحاكي Ryujinx' : 'تشغيل بمحاكي Lichii (لو ما اشتغلت)', run: () => { item.emuPref = item.emuPref === 'lichii' ? '' : 'lichii'; save(); toast(item.emuPref ? 'هاللعبة تشتغل الحين بـ Lichii' : 'رجعت تشتغل بـ Ryujinx'); } }] : []),
@@ -2816,7 +2820,7 @@ function openPageEditor(pageId) {
   $('#pageEditorTitle').textContent = p ? 'تعديل الصفحة' : 'صفحة جديدة';
   pageForm.name.value = p?.name || '';
   pageForm.icon.value = p?.iconStyle === 'emoji' ? p.icon || '' : '';
-  peDraft = { iconKind: p ? (p.iconImg || p.iconStyle === 'emoji' ? null : (p.iconKind || null)) : 'folder', iconImg: p?.iconImg || '', cover: p?.cover || '', noAutoArt: !!p?.noAutoArt, type: p?.type, id: p?.id || 'new', items: p?.items || [] };
+  peDraft = { iconKind: p ? (p.iconImg || p.iconStyle === 'emoji' ? null : (p.iconKind || null)) : 'folder', iconImg: p?.iconImg || '', cover: p?.cover || '', coverVid: p?.coverVid || '', noAutoArt: !!p?.noAutoArt, type: p?.type, id: p?.id || 'new', items: p?.items || [] };
   drawPageEditorArt();
   pageEditor.showModal();
   pageForm.name.focus();
@@ -2832,16 +2836,16 @@ function drawPageEditorArt() {
 }
 $('#peIconImg').onclick = async () => { const f = await pv.pickFile('image'); if (f) { peDraft.iconImg = f; pageForm.icon.value = ''; drawPageEditorArt(); } };
 pageForm.icon.oninput = () => { if (pageForm.icon.value.trim()) { peDraft.iconImg = ''; } drawPageEditorArt(); };
-$('#peCoverPick').onclick = async () => { const f = await pv.pickFile('image'); if (f) { peDraft.cover = f; peDraft.noAutoArt = false; drawPageEditorArt(); } };
-$('#peCoverAuto').onclick = () => { peDraft.cover = ''; peDraft.noAutoArt = false; drawPageEditorArt(); };
-$('#peCoverPlain').onclick = () => { peDraft.cover = ''; peDraft.noAutoArt = true; drawPageEditorArt(); };
+$('#peCoverPick').onclick = () => window.Covers.open({ title: pageForm.name.value, wide: true, pick(f, video) { peDraft.cover = f; peDraft.coverVid = video; peDraft.noAutoArt = false; drawPageEditorArt(); } });
+$('#peCoverAuto').onclick = () => { peDraft.cover = peDraft.coverVid = ''; peDraft.noAutoArt = false; drawPageEditorArt(); };
+$('#peCoverPlain').onclick = () => { peDraft.cover = peDraft.coverVid = ''; peDraft.noAutoArt = true; drawPageEditorArt(); };
 pageForm.onsubmit = (e) => {
   e.preventDefault();
   const name = pageForm.name.value.trim();
   if (!name) return;
   const emoji = pageForm.icon.value.trim();
   const look = { name, icon: emoji || page(editingPageId)?.icon || '📁', iconStyle: emoji ? 'emoji' : 'art', iconImg: emoji ? '' : peDraft.iconImg || '',
-    iconKind: peDraft.iconKind || undefined, cover: peDraft.cover || '', noAutoArt: !!peDraft.noAutoArt };
+    iconKind: peDraft.iconKind || undefined, cover: peDraft.cover || '', coverVid: (peDraft.cover && peDraft.coverVid) || '', noAutoArt: !!peDraft.noAutoArt };
   if (editingPageId) Object.assign(page(editingPageId), look);
   else { data.pages.push({ id: uid(), ...look, items: [] }); data.homeFocus = data.pages.length - 1; }
   save();
@@ -2980,6 +2984,7 @@ async function media(k, label) {
 // web: plays inside the app, and goes on while you're on other pages. app: a program on the PC, opened and controlled from here.
 // (Spotify, Apple Music, TIDAL and Amazon Music refuse to play whole songs inside another app's page: those use their own program)
 const MUSIC = [
+  { id: 'sb', name: 'أغاني Silver Bullet', kind: 'web', native: true, color: '#7c5cff', url: 'https://music.youtube.com/' }, // our own player (tunes.js)
   { id: 'spotify', name: 'Spotify', kind: 'app', color: '#1db954', match: 'Spotify', proc: 'spotify' },
   { id: 'apple', name: 'Apple Music', kind: 'app', color: '#fa2d48', match: 'AppleMusic|iTunes', proc: 'AppleMusic', find: /^(apple music|itunes)/i, get: 'ms-windows-store://search/?query=Apple%20Music' },
   { id: 'cider', name: 'Cider', kind: 'app', color: '#e0245e', match: 'Cider', proc: 'Cider', find: /^cider/i, get: 'https://cider.sh' },
@@ -2995,11 +3000,11 @@ const musicNow = () => { const m = data?.settings?.music; if (!m?.id) return nul
 const musicDot = (m) => `<span class="mus-dot" style="--c:${esc(m.color || '#777')}"></span>`;
 let musWv = null, musApps = null;
 const musHost = document.createElement('div'); musHost.id = 'musHost'; musHost.className = 'away'; document.body.appendChild(musHost);
-const musTell = () => { const m = musicNow(); let id = 0; try { id = musWv?.getWebContentsId() || 0; } catch {} return pv.musicSet(m ? { kind: m.kind, match: m.match || m.name, proc: m.proc || '' } : { kind: 'app', match: 'Spotify', proc: 'spotify' }, id); };
-function musStop() { if (musWv) { musWv.remove(); musWv = null; } musHost.classList.add('away'); }
+const musTell = () => { const m = musicNow(); let id = 0; try { id = musWv?.getWebContentsId() || 0; } catch {} return pv.musicSet(m ? { kind: m.kind, native: !!m.native, match: m.match || m.name, proc: m.proc || '' } : { kind: 'app', match: 'Spotify', proc: 'spotify' }, id); };
+function musStop() { window.Tunes?.leave(); if (musWv) { musWv.remove(); musWv = null; } musHost.classList.add('away'); }
 // the site itself. It lives outside the page, so changing pages never stops the song
 function musLoad(url) {
-  const m = musicNow(); if (m?.kind !== 'web' || !inElectron) return;
+  const m = musicNow(); if (m?.kind !== 'web' || m.native || !inElectron) return;
   const want = url || data.settings.musicAt?.[m.id] || m.url;
   if (musWv) { if (url) musWv.loadURL(url).catch(() => {}); return; }
   const wv = musWv = document.createElement('webview');
@@ -3013,8 +3018,10 @@ function musLoad(url) {
   musHost.appendChild(wv);
 }
 function musPlace() { // the site sits exactly over its place on the music page
-  const area = currentPageId === 'music' && document.querySelector('#spDockArea.mus-web');
-  const on = !!area && !!musWv && $('#webWrap').hidden;
+  const clip = window.Tunes?.on() ? window.Tunes.clipArea() : null, full = clip === 'full';
+  const area = full ? document.documentElement : clip || (currentPageId === 'music' && document.querySelector('#spDockArea.mus-web'));
+  const on = !!area && !!musWv && ($('#webWrap').hidden || !!clip && window.Tunes.side());
+  musHost.classList.toggle('side', !!clip && window.Tunes.side());
   musHost.classList.toggle('away', !on); if (!on) return;
   const b = area.getBoundingClientRect();
   Object.assign(musHost.style, { left: b.left + 'px', top: b.top + 'px', width: b.width + 'px', height: b.height + 'px' });
@@ -3025,7 +3032,7 @@ async function pickMusic(m) {
   data.settings.music = MUSIC.some((x) => x.id === m.id) ? { id: m.id, ...(m.app ? { app: m.app } : {}) } : m;
   if (was?.id !== m.id) { musStop(); spState = { running: false }; spMediaKey = ''; $('#spotifyBar').classList.remove('has-art'); if (was?.id === 'spotify') { spDock.on = false; spDock.rect = ''; pv.spDockHide?.(); } }
   if (!page('music')) { data.pages.push({ id: 'music', name: 'الموسيقى', icon: '🎵', items: [] }); data.removedPages = (data.removedPages || []).filter((x) => x !== 'music'); }
-  save(); await musTell(); pushRemote(); drawSpotify();
+  save(); await musTell(); pushRemote(); drawSpotify(); spPop.classList.remove('has-art');
   musWant = ''; if (currentPageId === 'music') renderPage(); else goPage('music');
 }
 async function musAppOf(m) { // the program on this PC, as the Start menu knows it
@@ -3040,7 +3047,7 @@ async function openMusicApp(m) {
 }
 function drawMusicPicker() {
   const now = musicNow(), card = (m, sub) => `<button class="mus-card ${now?.id === m.id ? 'on' : ''}" data-mus="${esc(m.id)}" style="--c:${esc(m.color || '#777')}"><i>♪</i><span><b dir="ltr">${esc(m.name)}</b><small>${sub}</small></span></button>`;
-  view.innerHTML = `<div class="mus-pick"><h3>وش تسمع منه؟</h3><div class="mus-grid">${MUSIC.map((m) => card(m, m.kind === 'web' ? 'يشتغل داخل البرنامج' : 'برنامجه على جهازك')).join('')}</div>
+  view.innerHTML = `<div class="mus-pick"><h3>وش تسمع منه؟</h3><div class="mus-grid">${MUSIC.map((m) => card(m, m.native ? 'بدون أي برنامج ثاني ولا حساب' : m.kind === 'web' ? 'يشتغل داخل البرنامج' : 'برنامجه على جهازك')).join('')}</div>
     <h3 id="musMineH" hidden>موجود على جهازك</h3><div class="mus-grid" id="musMine"></div>
     <h3>غيرها</h3><div class="mus-grid"><button class="mus-card" id="musExe"><i>＋</i><span><b>برنامج ثاني</b><small>اختره من جهازك</small></span></button><button class="mus-card" id="musSite"><i>＋</i><span><b>موقع ثاني</b><small>حط رابطه</small></span></button></div></div>`;
   view.querySelectorAll('[data-mus]').forEach((b) => b.onclick = () => pickMusic({ id: b.dataset.mus }));
@@ -3059,6 +3066,7 @@ function drawMusicPicker() {
 function drawMusicPage() {
   const m = musicNow(); $('#subtitle').textContent = m && !musWant ? m.name : 'اختر اللي تسمع منه';
   if (!m || musWant === 'pick') { drawMusicPicker(); musPlace(); spDockSync(false); return; }
+  if (m.native) { spDockSync(false); $('#subtitle').textContent = ''; window.Tunes.page(view); return; }
   const bar = `<div class="mus-bar"><span class="chip on" dir="ltr">${musicDot(m)}${esc(m.name)}</span><button class="chip" id="musChange">غيّر برنامج السمع</button>${m.kind === 'web' ? '<button class="chip" id="musHome">الرئيسية</button><button class="chip" id="musBack">رجوع</button>' : ''}</div>`;
   if (m.kind === 'web') { view.innerHTML = bar + '<div id="spDockArea" class="mus-web"></div>'; musLoad(); musPlace(); $('#musHome').onclick = () => musLoad(m.url); $('#musBack').onclick = () => { try { if (musWv?.canGoBack()) musWv.goBack(); } catch {} }; }
   else if (m.id === 'spotify') {
@@ -3078,7 +3086,7 @@ function drawMusicNow() { // a program of its own: what it's playing, and its bu
   box.querySelector('[data-open]').onclick = () => openMusicApp(m);
 }
 function openSpotify() { // the listening page (or the program, when the page was removed)
-  const m = musicNow();
+  const m = musicNow(); if (window.Tunes?.on()) return void window.Tunes.open();
   if (m?.id === 'spotify' && data.settings.spWeb && pv.spWebOpen && !page('music')) { toast('🎵 أشغّل سبوتيفاي في Brave بالخلفية…'); pv.spWebOpen('spotify:').then((r) => { if (!r?.ok) toast(r?.msg || 'ما قدرت أفتح Brave'); }); return; }
   if (!page('music')) { if (m?.id === 'spotify') return void pv.launch('spotify:'); if (m?.kind === 'app') return void openMusicApp(m); return void pickMusic(m || { id: '' }); }
   goPage('music');
@@ -3090,7 +3098,7 @@ function drawSpotify() {
   const bar = $('#spotifyBar');
   bar.classList.toggle('playing', !!spState.playing);
   bar.classList.toggle('off', !spState.running);
-  t.innerHTML = !spState.running ? `<span>${esc(musicNow() ? 'افتح ' + musicNow().name : 'اختر برنامج السمع')}</span>`
+  t.innerHTML = !spState.running ? `<span>${esc(window.Tunes?.on() ? 'اختر أغنية' : musicNow() ? 'افتح ' + musicNow().name : 'اختر برنامج السمع')}</span>`
     : spState.playing ? `<span class="sp-track">${esc(spState.track)}</span><small>${esc(spState.artist || '')}</small>`
     : '<span>متوقف مؤقتاً</span>';
   { const m = musicNow(), l = $('#spOpen'); drawSpotify.logo ||= l.innerHTML; const k = !m || m.id === 'spotify' ? 'sp' : m.id; if (l.dataset.k !== k) { l.dataset.k = k; l.innerHTML = m && m.id !== 'spotify' ? `<span class="mus-logo" style="--c:${esc(m.color || '#777')}">♪</span>` : drawSpotify.logo; } }
@@ -3109,6 +3117,7 @@ async function pollSpotify() {
   drawSpotify();
 }
 async function spKey(k) {
+  if (window.Tunes?.on()) return window.Tunes.key(k);
   if (!spState.running) { const m = musicNow(); openSpotify(); if (m?.kind === 'app' && m.id !== 'spotify' && k === 'playpause') openMusicApp(m); return; }
   await media(k);
   setTimeout(pollSpotify, 700);
@@ -3168,6 +3177,7 @@ function spListId(link) { const m = /(playlist|album|artist|collection)[/:]([A-Z
 // any other service: its own link is kept as it is
 function musicLink(link) { const s = spListId(/spotify/i.test(link) ? link : ''); if (s) return s; try { const u = new URL(link); return u.protocol === 'https:' && MUSIC.some((m) => m.kind === 'web' && m.host.test(u.hostname)) ? u.href : null; } catch { return null; } }
 async function playList(x) {
+  if (window.Tunes?.on() && /^spotify:/.test(x.uri || '')) return window.Tunes.spotify(x);
   const web = /^https:/.test(x.uri) && MUSIC.find((m) => { try { return m.host?.test(new URL(x.uri).hostname); } catch { return false; } });
   window.Music?.pauseForApp();
   if (web) { if (musicNow()?.id !== web.id) { (data.settings.musicAt ||= {})[web.id] = x.uri; await pickMusic({ id: web.id }); } else { musLoad(x.uri); if (!musWv) goPage('music'); } }
@@ -3176,6 +3186,7 @@ async function playList(x) {
 }
 function drawSpLists() {
   const box = spPop.querySelector('.spp-ll'); const l = data.spLists || [];
+  if (window.Tunes?.on()) return window.Tunes.quick(box);
   box.innerHTML = l.length ? l.map((x, i) => `<button class="spp-li" data-i="${i}" title="شغّلها"><span>${x.icon || '🎵'}</span><b dir="auto">${esc(x.name)}</b><i data-rm="${i}" title="شيلها">✕</i></button>`).join('')
     : '<small class="spp-hint">اضغط ＋ وحط رابط أي قائمة: سبوتيفاي، SoundCloud، يوتيوب، أنغامي أو ديزر</small>';
   box.querySelectorAll('.spp-li').forEach((b) => b.onclick = async (e) => {
@@ -3186,7 +3197,7 @@ function drawSpLists() {
   });
 }
 spPop.querySelector('.spp-add').onclick = (e) => {
-  e.stopPropagation();
+  e.stopPropagation(); if (window.Tunes?.on()) return window.Tunes.importLink();
   const d = document.createElement('dialog'); d.className = 'sp-add-dlg';
   d.innerHTML = `<h2>🎵 أضف قائمة</h2><label>رابط القائمة أو الألبوم<input id="spaLink" dir="ltr" placeholder="https://…"></label>
     <label>اسمها<input id="spaName" placeholder="مثلاً: سواقة، نوم، جيم…" maxlength="30"></label>
@@ -3260,7 +3271,7 @@ async function refreshPop() {
 }
 function openPop() {
   clearTimeout(spPopTimer);
-  if (currentPageId === 'music') return; // Spotify itself is on screen
+  if (currentPageId === 'music' || document.querySelector('#tnPanel.show')) return; // the music itself is on screen
   if (!spPop.hidden) return;
   spPop.hidden = false;
   requestAnimationFrame(() => spPop.classList.add('show'));
@@ -4012,7 +4023,7 @@ window.sbBusy = async (opening) => {
   if (!data) return 'loading';
   if (!$('#webWrap').hidden) return 'watching';
   if ([...document.querySelectorAll('video,audio')].some((v) => !v.paused && !v.muted && !v.ended)) return 'playing';
-  if (musWv && spState.playing) return 'music';
+  if (musWv && (spState.playing || window.Tunes?.state().on)) return 'music';
   if (window.Party?.on) return 'party';
   if (document.querySelector('dialog[open]')) return 'dialog';
   if (Object.values(emuRows).some((r) => ['download', 'extract', 'wait'].includes(r.step))) return 'emulators';
@@ -4259,8 +4270,8 @@ pv.onRemote((c) => {
   // started on the phone while it was playing here: this one waits
   if (c.type === 'webPause') { if (openItem?.id === c.id && !$('#webWrap').hidden) { try { pv.videoCtl($('#wvHost webview').getWebContentsId(), 'pause'); } catch {} } return; }
   if (c.type === 'musicOpen') { openSpotify(); const m = musicNow(); if (m?.kind === 'app' && m.id !== 'spotify') openMusicApp(m); return; }
-  if (c.type === 'musicPlay') { const x = (data.spLists || [])[c.i]; if (x) playList(x); return; }
-  if (c.type === 'musicFind') { const m = musicNow(); if (m?.search) { if (musWv) musLoad(m.search + encodeURIComponent(c.q)); else (data.settings.musicAt ||= {})[m.id] = m.search + encodeURIComponent(c.q); goPage('music'); } else if (m) openMusicApp(m); return; }
+  if (c.type === 'musicPlay') { if (c.uri) return void playList({ uri: c.uri, name: c.name || '' }); const x = (data.spLists || [])[c.i]; if (x) playList(x); return; }
+  if (c.type === 'musicFind') { const m = musicNow(); if (window.Tunes?.on()) return void window.Tunes.find(c.q); if (m?.search) { if (musWv) musLoad(m.search + encodeURIComponent(c.q)); else (data.settings.musicAt ||= {})[m.id] = m.search + encodeURIComponent(c.q); goPage('music'); } else if (m) openMusicApp(m); return; }
   if (c.type === 'spAdd') { const items = c.items || [{ uri: c.uri, name: c.name, icon: c.icon || '🎵' }]; (data.spLists ||= []).push(...items.map((x) => ({ uri: x.uri, name: x.name, icon: x.icon || '🎵' }))); save(); window.drawSpLists?.(); toast(items.length > 1 ? `📱 🎵 انضافت ${items.length} قوائم` : `📱 🎵 انضافت "${items[0].name}" لقوائمك`); pushRemote(); return; }
   if (c.type === 'spDel') { const x = (data.spLists || [])[c.i]; if (x) { data.spLists.splice(c.i, 1); save(); window.drawSpLists?.(); toast(`📱 🗑 شلت "${x.name}"`); } pushRemote(); return; }
   if (c.type === 'spMove') { const L = data.spLists || []; if (L[c.from] && c.to >= 0 && c.to < L.length) { const [x] = L.splice(c.from, 1); L.splice(c.to, 0, x); save(); window.drawSpLists?.(); pushRemote(); } return; }
