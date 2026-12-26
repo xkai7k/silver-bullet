@@ -631,5 +631,6 @@ body.t2[data-theme="vintage"] .tiles .tile { padding-left: 24px; margin-left: -2
 .theme-card:focus-visible { outline: none; } .theme-card:focus-visible .sw { box-shadow: 0 0 0 3px var(--ring); }
 .theme-card:hover .sw { box-shadow: 0 0 0 2px color-mix(in srgb, var(--panel-text) 50%, transparent); }
 .theme-card.on { border: 0; } .theme-card.on .sw { box-shadow: 0 0 0 3px var(--panel), 0 0 0 6px var(--on, currentColor); }
-.theme-card .tn { padding: 10px 2px 0; font-size: 16px; font-weight: 700; line-height: 1.4; }
+/* (.tn is also the songs player's own class, as tall as the screen: the name takes none of that) */
+.theme-card .tn { display: block; height: auto; color: inherit; padding: 10px 2px 0; font-size: 16px; font-weight: 700; line-height: 1.4; }
 .theme-card .td { padding: 0 2px; font-size: 13px; opacity: .72; line-height: 1.5; }
