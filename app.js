@@ -1630,6 +1630,10 @@ async function syncRomGames() {
     const gone = (i) => i.rom && i.rom.toLowerCase().startsWith(r.games.toLowerCase()) && !(r.list || []).some((x) => x.file.toLowerCase() === i.rom.toLowerCase());
     for (const p of data.pages) { const before = p.items.length; p.items = p.items.filter((i) => !gone(i)); if (p.items.length !== before) save(); }
   }
+  // a console's own files (BIOS) that an earlier version took for games, wherever they are: out of the library
+  const sys = new Set();
+  for (const i of allItems()) { const f = i.rom || i.target || ''; if (/^([a-z]:)?[\\/].*\.(bin|img|pce)$/i.test(f) && await pv.biosIs?.(f).catch(() => false) && !(await pv.romImport(f).catch(() => true))) sys.add(i.id); }
+  if (sys.size) { for (const p of data.pages) p.items = p.items.filter((i) => !sys.has(i.id)); save(); render(); pv.log(`BIOS files taken out of the games: ${sys.size}`); }
   if (added) { save(); render(); pv.log(`console games synced: +${added}`); }
   return added;
 }
@@ -2422,6 +2426,7 @@ function drawCatChips() {
 // ---------- Downloads from the in-app browser ----------
 const mb = (b) => ltr((b / 1048576).toFixed(b > 1073741824 ? 0 : 1) + ' MB');
 pv.onDownload((m) => {
+  if (m.state === 'page') { toast('الموقع عطاك صفحة بدل الملف، فوقّفت التحميل. ارجع لصفحة التحميل واضغط الزر مرة ثانية', 8000); return; }
   if (m.state === 'fast') { toast(`⚡ ${m.name}: يتحمّل بالتحميل السريع (تحت يسار)`); $('#dlBox') && ($('#dlBox').hidden = true); return; }
   let box = $('#dlBox');
   if (!box) { box = document.createElement('div'); box.id = 'dlBox'; document.body.appendChild(box); }
@@ -2475,8 +2480,9 @@ pv.onTorrent((m) => {
   const shape = rows.map((r) => r.x.gid + r.x.status + r.x.name).join('|');
   if (box._shape !== shape || !box.querySelector('.tb-row')) {
     box._shape = shape;
-    box.innerHTML = `<div class="tb-head"><b>⬇ التحميلات</b><button class="btn ghost sm" data-dir title="مجلد التحميلات">📂</button><button class="btn ghost sm" data-hide title="إخفاء">✕</button></div>` + rows.map(({ x, live1 }) => `<div class="tb-row ${x.status}" data-row="${x.gid}"><span class="tb-name" dir="auto">${esc(x.name)}</span><small></small>
+    box.innerHTML = `<div class="tb-head"><b>⬇ التحميلات</b><button class="btn ghost sm" data-turbo></button><button class="btn ghost sm" data-dir title="مجلد التحميلات">📂</button><button class="btn ghost sm" data-hide title="إخفاء">✕</button></div>` + rows.map(({ x, live1 }) => `<div class="tb-row ${x.status}" data-row="${x.gid}"><span class="tb-name" dir="auto">${esc(x.name)}</span><small></small>
       <span class="tb-acts">${live1 ? `<button data-g="${x.gid}" data-a="${x.status === 'paused' ? 'resume' : 'pause'}" title="${x.status === 'paused' ? 'كمّل' : 'وقّف مؤقتاً'}">${x.status === 'paused' ? '▶' : '⏸'}</button><button data-g="${x.gid}" data-a="remove" title="ألغِ التحميل">✕</button>` : x.status === 'complete' ? `<button data-g="${x.gid}" data-open title="افتح مجلده">📂</button>` : `<button data-g="${x.gid}" data-a="remove" title="شيله من القائمة">✕</button>`}</span><i></i></div>`).join('');
+    box.querySelector('[data-turbo]').onclick = () => setTurbo(!torFast()); drawTurbo();
     box.querySelector('[data-dir]').onclick = () => pv.torFolder();
     box.querySelector('[data-hide]').onclick = () => { box.hidden = true; box._doneAt = 1; box.classList.remove('tb-open'); };
     box.querySelectorAll('[data-open]').forEach((b) => b.onclick = () => pv.torFolder(b.dataset.g));
@@ -3331,7 +3337,7 @@ function openSettings(tab = 'general') {
   if (tab === 'phone') drawRemote();
   if (tab === 'keys') keysStatus();
   if (tab === 'plugins') drawPlugins();
-  if (tab === 'advanced') { pv.drivesList?.().then((ds) => { const sel = $('#advDrive'); if (!sel || !ds) return; sel.innerHTML = '<option value="">اسألني كل مرة</option>' + ds.map((x) => `<option value="${esc(x.root)}">${esc(x.root)} — فاضي ${(x.free / 1073741824).toFixed(0)} GB</option>`).join(''); sel.value = data.settings.installDrive || ''; }); drawDevice(); $('#advLite').checked = !!data.settings.lite; $('#advTorGame').value = data.settings.torGame || ''; $('#advReduceFx').checked = !!data.settings.noBlur; $('#advAutoNext').checked = data.settings.autoNext !== false; $('#advSpWeb').checked = !!data.settings.spWeb; $('#advYtKey').value = data.settings.ytKey || ''; $('#advYtHint').textContent = data.settings.ytKey ? '✓ البحث واستيراد القوائم شغّال' : 'بدونه تقدر بس تلصق روابط يوتيوب. للبحث: فعّل YouTube Data API v3 في console.cloud.google.com وانسخ المفتاح.'; if ($('#advDiscordId')) $('#advDiscordId').value = data.settings.discordId || ''; }
+  if (tab === 'advanced') { pv.drivesList?.().then((ds) => { const sel = $('#advDrive'); if (!sel || !ds) return; sel.innerHTML = '<option value="">اسألني كل مرة</option>' + ds.map((x) => `<option value="${esc(x.root)}">${esc(x.root)} — فاضي ${(x.free / 1073741824).toFixed(0)} GB</option>`).join(''); sel.value = data.settings.installDrive || ''; }); drawDevice(); $('#advLite').checked = !!data.settings.lite; $('#advTorGame').value = data.settings.torGame || ''; drawTurbo(); $('#advReduceFx').checked = !!data.settings.noBlur; $('#advAutoNext').checked = data.settings.autoNext !== false; $('#advSpWeb').checked = !!data.settings.spWeb; $('#advYtKey').value = data.settings.ytKey || ''; $('#advYtHint').textContent = data.settings.ytKey ? '✓ البحث واستيراد القوائم شغّال' : 'بدونه تقدر بس تلصق روابط يوتيوب. للبحث: فعّل YouTube Data API v3 في console.cloud.google.com وانسخ المفتاح.'; if ($('#advDiscordId')) $('#advDiscordId').value = data.settings.discordId || ''; }
   $('#setLang').value = data.settings.lang || 'ar';
   if (tab === 'moods') window.renderMoodSettings?.($('#setMoods'));
   if (tab === 'controls') window.renderControlSettings?.($('#setControls'));
@@ -3611,6 +3617,17 @@ $('#advEmuUpdate') && ($('#advEmuUpdate').onclick = async () => {
 $('#advMusic').onclick = (e) => { e.preventDefault(); document.querySelectorAll('dialog[open]').forEach((d) => d.close()); musWant = 'pick'; if (page('music')) goPage('music'); else pickMusic(musicNow() || { id: 'spotify' }).then(() => { musWant = 'pick'; renderPage(); }); };
 $('#advSpWeb').onchange = async () => { const on = $('#advSpWeb').checked; if (on && !(await pv.spWebHas?.())) { $('#advSpWeb').checked = false; return toast('ما لقيت Brave على الجهاز'); } data.settings.spWeb = on; save(); pushRemote(); toast(on ? '🎵 سبوتيفاي صار يشتغل في Brave بالخلفية' : '🎵 سبوتيفاي يشتغل بالتطبيق'); };
 $('#advLite').onchange = () => { data.settings.lite = $('#advLite').checked; save(); applyPlugins(); };
+// ⚡ fast (the default) or normal downloads: the button on the downloads box, and Settings
+const torFast = () => data.settings.torFast !== false;
+function setTurbo(on) {
+  data.settings.torFast = !!on; save(); pv.torTurbo?.(!!on); drawTurbo();
+  toast(on ? '⚡ التحميل السريع شغّال' : 'رجّعت التحميل للسرعة العادية');
+}
+function drawTurbo() {
+  const b = $('#torBox [data-turbo]'); if (b) { b.textContent = torFast() ? '⚡ سريع' : 'عادي'; b.title = torFast() ? 'رجّعه للسرعة العادية' : 'خلّه يحمّل أسرع'; b.setAttribute('aria-pressed', torFast()); }
+  const s = $('#advTurbo'); if (s) s.value = torFast() ? 'fast' : 'normal';
+}
+$('#advTurbo').onchange = () => setTurbo($('#advTurbo').value === 'fast');
 $('#advTorGame').onchange = () => { data.settings.torGame = $('#advTorGame').value; save(); if (data.settings.torGame) pv.torGameSpeed?.(data.settings.torGame); };
 $('#advReduceFx').onchange = () => { data.settings.noBlur = $('#advReduceFx').checked; save(); applyPlugins(); };
 $('#advOpenData').onclick = () => pv.openDataDir?.();
@@ -3810,6 +3827,7 @@ window.addEventListener('unhandledrejection', (e) => { if (/ERR_ABORTED|\(-3\)/.
   window.Music?.init();
   window.Pad?.init();
   if (data.settings.torGame) pv.torGameSpeed?.(data.settings.torGame);
+  pv.torTurbo?.(torFast());
   setTimeout(() => window.Shots?.scan(true), 3000);
   pv.ds4Path().then(async (exe) => {
     const apps = page('apps');

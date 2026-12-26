@@ -93,6 +93,7 @@ contextBridge.exposeInMainWorld('api', {
   restWeb: (on) => ipcRenderer.invoke('rest:web', !!on),
   throttle: (on) => ipcRenderer.invoke('win:throttle', !!on),
   torGameSpeed: (m) => ipcRenderer.invoke('tor:gamespeed', m),
+  torTurbo: (on) => ipcRenderer.invoke('tor:turbo', on),
   torActive: () => ipcRenderer.invoke('tor:active'),
   overlayNote: (icon, title, body) => ipcRenderer.invoke('overlay:note', icon, title, body),
   batLow: (icon, name, pct, level, away) => ipcRenderer.invoke('bat:low', icon, name, pct, level, away),

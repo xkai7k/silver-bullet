@@ -7,6 +7,7 @@ const kit = require('./modkit');
 
 const ROM_EXT = /\.(sg|ngp|ngc|ws|wsc|a78|lnx|j64|jag|sgx|nes|fds|unf|sfc|smc|gb|gbc|gba|n64|z64|v64|nds|3ds|cci|cxi|md|gen|smd|sms|gg|32x|pce|a26|cso|pbp|rvz|wbfs|gcz|wia|gcm|ciso|wua|wud|wux|gdi|cdi|xex|iso|cue|chd|m3u|nsp|xci|nsz|xcz)$/i;
 const ARCHIVE = /\.(zip|7z|rar)$/i;
+const bk = require('./bioskit');
 const BUSY = /\.(crdownload|part|tmp|download|opdownload)$/i;
 
 const CONSOLES = {
@@ -117,6 +118,7 @@ function notMegaDrive(file) {
 function classify(file) {
   const ext = path.extname(file).slice(1).toLowerCase();
   if (/[\\/]PS3_GAME[\\/]USRDIR[\\/]EBOOT\.BIN$/i.test(file)) return 'ps3'; // a PS3 game folder: RPCS3 starts it from its EBOOT.BIN
+  if (bk.isBios(file)) return null; // the console's own file (it says "Sony Computer Entertainment" inside, so it used to pass for a PS1 game)
   if (ext === 'md' && notMegaDrive(file)) return null; // README.md / notes, not a Mega Drive game
   if (BY_EXT[ext]) return BY_EXT[ext];
   if (ext === 'pbp') { const b = (() => { try { const fd = fs.openSync(file, 'r'); const x = readAt(fd, 0, 1 << 20).toString('latin1'); fs.closeSync(fd); return x; } catch { return ''; } })(); return b.includes('PSISOIMG') || b.includes('PSTITLEIMG') ? 'ps1' : 'psp'; }
@@ -131,7 +133,11 @@ function classify(file) {
   if (ext === 'm3u') {
     try { const first = fs.readFileSync(file, 'utf8').split(/\r?\n/).find((l) => l.trim() && !l.startsWith('#')); return first ? classify(path.join(path.dirname(file), first.trim())) : null; } catch { return null; }
   }
-  if (ext === 'iso' || ext === 'bin' || ext === 'img') return sniffDisc(file);
+  if (ext === 'iso' || ext === 'bin' || ext === 'img') {
+    const con = sniffDisc(file);
+    if (ext !== 'iso' && /^(ps1|ps2|psp|saturn|segacd)$/.test(con || '')) { try { if (fs.statSync(file).size <= 16 << 20 && !bk.isDisc(file)) return null; } catch { return null; } } // small, and no disc in it: a piece of the console
+    return con;
+  }
   return null;
 }
 // Which file in a folder is "the game" (a .cue rather than its .bin tracks, the first disc of an .m3u...)
@@ -237,7 +243,6 @@ function setupRoms(ctx) {
   // ---------- BIOS files: dropped in Emulators\BIOS, copied where each emulator looks ----------
   // BIOS can sit in Emulators\BIOS or in a "bios" folder next to Preview itself (sub-folders are fine)
   const biosDirs = () => [BIOS, ...(ctx.extraBios || [])];
-  const bk = require('./bioskit');
   function walkBios(each) {
     const walk = (d, depth) => {
       let ents = []; try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
@@ -1081,6 +1086,15 @@ function setupRoms(ctx) {
       p.on('exit', () => resolve(out));
     });
   }
+  // BIOS files found among the games: to the BIOS folder, and on to their emulators
+  function bringBios(files, dir) {
+    let n = 0; try { fs.mkdirSync(dir, { recursive: true }); } catch {}
+    for (const f of files) {
+      const to = path.join(dir, path.basename(f)); if (fs.existsSync(to)) continue;
+      try { try { fs.renameSync(f, to); } catch { fs.copyFileSync(f, to); fs.unlinkSync(f); } n++; } catch (e) { log('bios move failed', path.basename(f), e.message); }
+    }
+    if (n) { log('bios: not games, moved to the BIOS folder:', n); placeBios('ps1'); placeBios('ps2'); placeOthers(); }
+  }
   const handled = new Set(); // file|size|time: the same download is only taken once
   const knownRoms = new Set(); // games already in the library (so a touched file isn't "added" again)
   async function importFile(file, fromDownloads) {
@@ -1119,6 +1133,7 @@ function setupRoms(ctx) {
         (function walk(d) { for (const x of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, x.name); if (x.isDirectory()) walk(f); else all.push(f); } })(tmp);
         const mains = mainFiles(all);
         const first = mains.map(report).find(Boolean);
+        const sys = all.filter((f) => bk.info(f)); if (sys.length) { bringBios(sys, path.join(BIOS, base)); send('rom:status', { step: 'bios', name: bk.info(path.join(BIOS, base, path.basename(sys[0])))?.kind || 'ps2' }); }
         if (!first) { drop(); log('archive had no game we know', file); return; }
         const dest = uniq(path.join(GAMES, CONSOLES[first.console].dir, base));
         fs.mkdirSync(path.dirname(dest), { recursive: true });
@@ -1309,6 +1324,7 @@ function setupRoms(ctx) {
       let ents = []; try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
       for (const x of ents) { const f = path.join(d, x.name); if (x.isDirectory()) { if (depth < 4 && !x.name.startsWith('_')) walk(f, depth + 1); } else all.push(f); }
     })(GAMES, 0);
+    const sys = all.filter((f) => bk.isBios(f)); if (sys.length) setTimeout(() => bringBios(sys, path.join(BIOS, 'من مجلد الألعاب')), 1000);
     const list = [...mainFiles(all), ...retroFiles()].map(report).filter(Boolean);
     // files in Retro Project's console folders that nothing on this PC can play (a Switch 2 game, a console with no
     // emulator here): listed anyway, as a backup, so they're there to copy to the device that can

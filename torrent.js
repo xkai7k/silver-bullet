@@ -11,6 +11,14 @@ function setupTorrents(ctx) {
   const TOOL = path.join(EMU_ROOT, '_tools', 'aria2');
   const OUT = path.join(app.getPath('downloads'), 'Silver Bullet Torrents');
   const PORT = process.env.SB_TEST === '1' ? 6816 : 6815, SECRET = crypto.randomBytes(8).toString('hex');
+  // how hard downloads pull: fast (the default) or easy on the line, so others in the house can use it too
+  let turbo = true;
+  const SPEED = {
+    fast: { 'max-concurrent-downloads': '3', 'bt-max-peers': '500', up: '1M' }, // (sharing back without a limit chokes the line and slows the download itself)
+    normal: { 'max-concurrent-downloads': '1', 'bt-max-peers': '55', up: '200K' },
+  };
+  const pace = () => SPEED[turbo ? 'fast' : 'normal'];
+  const webOpts = () => (turbo ? { split: '16', 'max-connection-per-server': '16', 'min-split-size': '1M' } : { split: '4', 'max-connection-per-server': '4', 'min-split-size': '4M' });
   let proc = null, starting = null, poll = 0, ticking = false, idleAt = 0;
   const fast = new Map(); // web downloads handed to aria2: gid → { url, name, slow() } (to fall back to the normal download)
   const send = (m) => { try { getWin()?.webContents.send('tor:progress', m); } catch {} };
@@ -66,7 +74,7 @@ function setupTorrents(ctx) {
         'udp://opentracker.io:6969/announce', 'udp://tracker.bittor.pw:1337/announce', 'udp://public.popcorn-tracker.org:6969/announce', 'udp://tracker.moeking.me:6969/announce',
         'udp://p4p.arenabg.com:1337/announce', 'udp://tracker.cyberia.is:6969/announce', 'https://tracker.tamersunion.org:443/announce', 'http://tracker.openbittorrent.com:80/announce'].join(',');
       proc = spawn(bin, ['--enable-rpc', `--rpc-listen-port=${PORT}`, `--rpc-secret=${SECRET}`, '--rpc-listen-all=false', `--dir=${OUT}`,
-        '--seed-time=0', '--continue=true', '--max-concurrent-downloads=1', '--bt-max-peers=200', '--follow-torrent=mem', '--file-allocation=none',
+        '--seed-time=0', '--continue=true', `--max-concurrent-downloads=${pace()['max-concurrent-downloads']}`, `--bt-max-peers=${pace()['bt-max-peers']}`, `--max-overall-upload-limit=${pace().up}`, '--dht-entry-point=router.bittorrent.com:6881', '--follow-torrent=mem', '--file-allocation=none',
         '--summary-interval=0', '--console-log-level=warn',
         '--enable-dht=true', '--enable-dht6=true', '--disk-cache=64M', '--bt-request-peer-speed-limit=50M', '--bt-tracker-connect-timeout=10', '--bt-tracker-interval=120', '--bt-max-open-files=200', '--bt-enable-lpd=true', '--enable-peer-exchange=true', '--listen-port=6881-6889', '--dht-listen-port=6881-6889',
         `--dht-file-path=${path.join(TOOL, 'dht.dat')}`, '--bt-save-metadata=true', '--stop-with-process=' + process.pid, `--bt-tracker=${trackers}`,
@@ -200,7 +208,7 @@ function setupTorrents(ctx) {
   // Normal web downloads, split into 16 connections (a lot faster on most game hosts)
   async function fastGet(url, opts) {
     await ensure();
-    const gid = await rpc('aria2.addUri', [[url], { dir: opts.dir, out: opts.out, header: opts.header, split: '16', 'max-connection-per-server': '16', 'min-split-size': '4M', 'auto-file-renaming': 'true' }]);
+    const gid = await rpc('aria2.addUri', [[url], { dir: opts.dir, out: opts.out, header: opts.header, ...webOpts(), 'auto-file-renaming': 'true' }]);
     fast.set(gid, { url, slow: opts.slow }); return gid;
   }
   // A downloaded game that turns out damaged: check it against its torrent and fetch only the broken pieces
@@ -226,15 +234,25 @@ function setupTorrents(ctx) {
   let gameSpeed = 'normal', slowed = false; // you choose: keep full speed while you play, or slow down for a clean ping
   let playing = false; // a game is on right now (a change of mind while playing counts at once)
   ipcMain.handle('tor:gamespeed', (_e, m) => { gameSpeed = m === 'slow' ? 'slow' : 'normal'; if (slowed && gameSpeed === 'normal') gameMode(false); else if (playing && gameSpeed === 'slow') gameMode(true); return gameSpeed; });
+  // the ⚡ button: counts at once, for what's downloading now too (it carries on from where it is)
+  ipcMain.handle('tor:turbo', async (_e, on) => {
+    if (turbo === !!on) return turbo; turbo = !!on;
+    if (proc) {
+      const { up, ...o } = pace();
+      try { await rpc('aria2.changeGlobalOption', [slowed ? o : { ...o, 'max-overall-upload-limit': up }]); } catch (e) { log('download speed change failed', e.message); }
+      try { const k = ['gid', 'bittorrent']; for (const x of [...await rpc('aria2.tellActive', [k]), ...await rpc('aria2.tellWaiting', [0, 50, k])]) await rpc('aria2.changeOption', [x.gid, x.bittorrent ? { 'bt-max-peers': o['bt-max-peers'] } : webOpts()]).catch((e) => log('download speed change failed', e.message)); } catch {}
+    }
+    log('downloads:', turbo ? 'fast' : 'normal'); return turbo;
+  });
   ipcMain.handle('tor:active', async () => { if (!proc) return 0; try { const r = await rpc('aria2.tellActive', [['gid']]); return Array.isArray(r) ? r.length : 0; } catch { return 0; } });
   async function gameMode(on) {
     playing = !!on; if (!proc) return;
     if (on && gameSpeed !== 'slow') return;
     if (!on && !slowed) return;
     slowed = !!on;
-    try { await rpc('aria2.changeGlobalOption', [on ? { 'max-overall-download-limit': '1M', 'max-overall-upload-limit': '50K' } : { 'max-overall-download-limit': '0', 'max-overall-upload-limit': '0' }]); log(on ? 'torrents slowed for the game' : 'torrents back to full speed'); }
+    try { await rpc('aria2.changeGlobalOption', [on ? { 'max-overall-download-limit': '1M', 'max-overall-upload-limit': '50K' } : { 'max-overall-download-limit': '0', 'max-overall-upload-limit': pace().up }]); log(on ? 'torrents slowed for the game' : 'torrents back to full speed'); }
     catch (e) { log('torrent speed change failed', e.message); }
   }
-  return { dir: OUT, fastGet, repair, add: addTorrent, gameMode };
+  return { dir: OUT, turbo: () => turbo, fastGet, repair, add: addTorrent, gameMode };
 }
 module.exports = { setupTorrents };

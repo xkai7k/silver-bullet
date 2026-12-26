@@ -49,4 +49,16 @@ function archiveLooks(names, title = '') {
   return real.length > 0 && real.every((n) => /\.(bin|rom\d?|erom|mec|nvm|pce|bios|keys)$/i.test(n))
     && (/bios|scph|(^|[^a-z])ps[12x]([^a-z]|$)/i.test(title) || real.some((n) => /scph|bios|ps2-\d{4}|rom0|syscard|dc_(boot|flash)/i.test(n)));
 }
-module.exports = { info, best, archiveLooks };
+// a console's own file, not a game: a PS1 / PS2 BIOS by what's inside, the rest (DVD player, Sega, PC Engine, GBA…) by the names they go by
+const NAMED = /^(ps2-dvd-.*|scph[-_ ]?\d{4,5}.*|dc_(boot|flash)|bios[79]|gba_bios|syscard\d|bios_cd_[uej]|sega_10[01]a?|mpr-1\d{4}.*|saturn_bios|disksys|rom[012]|erom)\.\w{1,5}$|(^|[^a-z])bios([^a-z]|$)/i;
+function isBios(file) {
+  if (!/\.(bin|img|rom\d?|pce|erom|bios)$/i.test(file)) return false;
+  let st; try { st = fs.statSync(file); } catch { return false; }
+  return st.isFile() && st.size <= 16 * MB && (NAMED.test(file.split(/[\\/]/).pop()) || !!info(file));
+}
+// a real CD / DVD image says "CD001" in its 17th sector, whichever way the sectors were saved. A console's own files never do
+function isDisc(file) {
+  let fd; try { fd = fs.openSync(file, 'r'); return [16 * 2048 + 1, 16 * 2352 + 17, 16 * 2352 + 25, 166 * 2352 + 17, 166 * 2352 + 25].some((at) => read(fd, at, 5).toString('latin1') === 'CD001'); }
+  catch { return false; } finally { if (fd !== undefined) try { fs.closeSync(fd); } catch {} }
+}
+module.exports = { info, best, archiveLooks, isBios, isDisc };

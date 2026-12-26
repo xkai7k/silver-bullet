@@ -4496,7 +4496,9 @@ app.whenReady().then(() => {
   const onDownload = async (_e, item, wc) => {
     // Big files (games) go to the fast downloader: many connections at once instead of one
     const url = item.getURL();
-    if (tor?.fastGet && /^https?:/i.test(url) && item.getTotalBytes() > 30e6 && !passThrough.has(url)) {
+    // "download.htm": the site answered with a web page (an ad, a link that ran out) instead of the file
+    if (/^text\/html|xhtml/i.test(item.getMimeType()) && /^download( \(\d+\))?(\.x?html?)?$/i.test(item.getFilename() || 'download')) { item.cancel(); log('download: a page came instead of the file', url.slice(0, 160)); mainWin?.webContents.send('dl:progress', { name: item.getFilename(), state: 'page' }); return; }
+    if (tor?.fastGet && /^https?:/i.test(url) && item.getTotalBytes() > (tor.turbo() ? 5e6 : 30e6) && !passThrough.has(url)) {
       const name = item.getFilename() || 'download';
       item.cancel();
       try {
