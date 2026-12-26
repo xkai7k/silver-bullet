@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="theme-pro.css">
   <link rel="stylesheet" href="theme-thumbs.css">
+  <link rel="stylesheet" href="skins.css">
 </head>
 <body data-theme="glass">
   <div id="scene"></div>
@@ -62,6 +63,8 @@
       <button class="btn ghost icon" id="wvFwd" title="التالي">›</button>
       <button class="btn ghost icon" id="wvReload" title="تحديث">⟳</button>
       <button class="btn ghost icon" id="wvFull" title="ملء الشاشة على أي موقع (F11، وEsc يرجّعك)">⛶</button>
+      <button class="btn ghost" id="wvSplit" title="نافذة لحالها: اسحبها من فوق ووديها وين ما تبي، أو للشاشة الثانية. تقدر بعد تمسك الشريط وتسحبه">⧉ افصلها</button>
+      <button class="btn ghost icon" id="wvOut" title="الفيديو بس، في نافذة صغيرة فوق كل شي">▣</button>
       <button class="btn ghost icon" id="wvZoom" title="تكبير: حدّد الجزء اللي تبي تكبّره">🔍</button>
       <button class="btn ghost icon" id="wvExternal" title="افتح الصفحة في متصفحك (للتحقق إنك إنسان)">🌐</button>
       <button class="btn ghost icon" id="wvSleep" title="مؤقّت نوم: يوقف المتابعة بعد وقت">😴</button>
@@ -74,8 +77,7 @@
     </div>
     <div id="wvHost"></div>
     <button id="wvFullX" title="رجوع من ملء الشاشة (Esc)" hidden>✕</button>
-    <button id="wvBarToggle" title="إظهار/إخفاء الشريط">▾</button>
-    <div id="partyBar" hidden></div>
+    <div id="wvEdge"></div>
     <div id="partyReqs"></div>
   </section>
 
@@ -266,7 +268,14 @@
       <div class="set-sec"><h4>المشاهدة والموسيقى</h4>
         <label class="check"><input type="checkbox" id="advAutoNext"><span class="st"><b>الحلقة التالية تلقائيًا</b><small>بعد 10 ثواني من نهاية الحلقة</small></span></label>
         <label><span class="st"><b>برنامج السمع</b><small>Apple Music، Cider، SoundCloud، يوتيوب… اللي تبيه</small></span><button type="button" class="btn ghost sm" id="advMusic">اختر</button></label>
+        <div class="set-row"><span class="st"><b>زر نافذة الأغنية</b><small>تطلع تحت يمين من أي مكان، حتى وأنت تلعب</small></span><button type="button" class="btn ghost sm" id="advSongKey" dir="ltr"></button></div>
         <label class="check"><input type="checkbox" id="advSpWeb"><span class="st"><b>سبوتيفاي في الخلفية</b><small>يشتغل في Brave بدون ما ينقلك له</small></span></label>
+      </div>
+      <div class="set-sec"><h4>ديسكورد</h4>
+        <label class="check"><input type="checkbox" id="advDcSong"><span class="st"><b>وش أسمع</b><small>الأغنية تطلع للناس في حسابك مع صورتها ووقتها</small></span></label>
+        <label class="check"><input type="checkbox" id="advDcGame"><span class="st"><b>وش ألعب</b><small>اللعبة اللي تفتحها من هنا</small></span></label>
+        <label class="stack"><span class="st"><b>معرّف تطبيق ديسكورد</b></span><input id="advDiscordId" type="text" dir="ltr" inputmode="numeric" placeholder="Discord Application ID"></label>
+        <div class="hint" id="advDiscordHint">أنشئ تطبيقًا مجانيًا في discord.com/developers، وانسخ Application ID هنا.</div>
       </div>
       <div class="set-sec"><h4>التنزيلات</h4>
         <label><span class="st"><b>سرعة التحميل</b><small>العادية أخف على النت لو غيرك يستخدمه</small></span><select id="advTurbo"><option value="fast">⚡ سريع</option><option value="normal">عادي</option></select></label>
@@ -278,8 +287,6 @@
       <div class="set-sec"><h4>ربط اختياري</h4>
         <label class="stack"><span class="st"><b>مفتاح يوتيوب</b><small>للبحث واستيراد القوائم من الجوال</small></span><input id="advYtKey" type="text" dir="ltr" placeholder="YouTube Data API key"></label>
         <div class="hint" id="advYtHint"></div>
-        <label class="stack"><span class="st"><b>معرّف تطبيق ديسكورد</b><small>يظهر لأصدقائك وش تلعب</small></span><input id="advDiscordId" type="text" dir="ltr" inputmode="numeric" placeholder="Discord Application ID"></label>
-        <div class="hint" id="advDiscordHint">أنشئ تطبيقًا مجانيًا في discord.com/developers، وانسخ Application ID هنا.</div>
       </div>
       <div class="set-sec"><h4>البرنامج</h4>
         <div id="advDevice" class="adv-dev"></div>
@@ -298,6 +305,7 @@
   <div id="toast"></div>
   <script src="themes.js"></script>
   <script src="pause.js"></script>
+  <script src="pop.js"></script>
   <script src="scenes.js"></script>
   <script src="pageart.js"></script>
   <script src="app.js"></script>

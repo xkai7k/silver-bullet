@@ -53,7 +53,7 @@ const pv = {
   emuInstall: async () => [],
   emuUpdate: async () => [],
   onEmuUpdateProgress: () => {},
-  discordSet: async () => {},
+  discordSong: async () => {}, discordGame: async () => {},
   openExternal: async () => {},
   onEmuProgress: () => {},
   discoverEmus: async () => ({ folders: [], emus: [] }),
@@ -104,7 +104,7 @@ async function pickInstallDrive(quiet) {
 if (window.api?.torAdd) { const raw = pv.torAdd; pv.torAdd = async (w, opts = {}) => { const dir = await pickInstallDrive(opts.quiet); if (dir === null) return { ok: false, error: 'ألغيت' }; return raw(w, dir || undefined); }; }
 
 // counting the way it's said: لعبة وحدة، لعبتين، 3 ألعاب، 11 لعبة
-const COUNT = { أغنية: ['أغنية وحدة', 'أغنيتين', 'أغاني'], لعبة: ['لعبة وحدة', 'لعبتين', 'ألعاب'], لقطة: ['لقطة وحدة', 'لقطتين', 'لقطات'], موعد: ['موعد واحد', 'موعدين', 'مواعيد'], مود: ['مود واحد', 'مودين', 'مودات'], عنصر: ['عنصر واحد', 'عنصرين', 'عناصر'], يوم: ['يوم', 'يومين', 'أيام'], دقيقة: ['دقيقة', 'دقيقتين', 'دقايق'], مصدر: ['مصدر واحد', 'مصدرين', 'مصادر'], ملف: ['ملف واحد', 'ملفين', 'ملفات'], حلقة: ['حلقة وحدة', 'حلقتين', 'حلقات'], شي: ['شي واحد', 'شيين', 'أشياء'] };
+const COUNT = { مرة: ['مرة وحدة', 'مرتين', 'مرات'], أغنية: ['أغنية وحدة', 'أغنيتين', 'أغاني'], لعبة: ['لعبة وحدة', 'لعبتين', 'ألعاب'], لقطة: ['لقطة وحدة', 'لقطتين', 'لقطات'], موعد: ['موعد واحد', 'موعدين', 'مواعيد'], مود: ['مود واحد', 'مودين', 'مودات'], عنصر: ['عنصر واحد', 'عنصرين', 'عناصر'], يوم: ['يوم', 'يومين', 'أيام'], دقيقة: ['دقيقة', 'دقيقتين', 'دقايق'], مصدر: ['مصدر واحد', 'مصدرين', 'مصادر'], ملف: ['ملف واحد', 'ملفين', 'ملفات'], حلقة: ['حلقة وحدة', 'حلقتين', 'حلقات'], شي: ['شي واحد', 'شيين', 'أشياء'] };
 const cnt = (n, w) => { const f = COUNT[w], k = Math.abs(Number(n)) % 100; if (!f || !Number.isFinite(Number(n)) || window.I18n?.en?.()) return `${n} ${w}`; return Number(n) === 1 ? f[0] : Number(n) === 2 ? f[1] : k >= 3 && k <= 10 ? `${n} ${f[2]}` : `${n} ${w}`; };
 const uid = () => Math.random().toString(36).slice(2, 10);
 // what a page's card says under its name
@@ -366,7 +366,7 @@ let lastPicked = null;
 let saveTimer;
 let paths = { mods: '' };
 
-const $ = (s) => document.querySelector(s);
+const $ = (s) => document.querySelector(s) || window.POP?.q(s) || null; // (a part of the app can be out in a window of its own)
 const view = $('#view');
 
 function save() {
@@ -503,6 +503,7 @@ function resumeCard({ attrs, name, img, ep, t, d }) {
 const rtl = () => document.dir === 'rtl' || document.documentElement.dir === 'rtl';
 const NOT_TITLE = /^\s*(just a moment|attention required|please wait|one moment|checking your browser|لحظة)/i; // the site's guard page, not the episode's name
 function renderHome() {
+  window.SB?.bgRest?.('music', false);
   const items = allItems();
   // "آخر ما فتحت" / "كمّل من وين وقفت": you can take a card off the row (it comes back the next time you open it)
   // and drag cards into your own order; nothing is deleted from the PC
@@ -739,6 +740,7 @@ function tileHtml(i, p = page()) {
 
 function renderPage() { if (!$('#webWrap').hidden) { renderWaits = true; return; } keepPlace(() => drawPage()); }
 function drawPage() {
+  window.SB?.bgRest?.('music', currentPageId === 'music');
   const p = page();
   if (p.type === 'gallery') { window.Shots ? Shots.renderGallery(view) : (view.innerHTML = ''); return; }
   if (p.type === 'mods') { renderMods(p); return; }
@@ -1588,7 +1590,7 @@ pv.onWebDead?.((h) => {
   setTimeout(() => $('#wvMovedUrl')?.focus(), 50);
 });
 // a server that wanted its own window: a small button over the page opens it here (✕ or 15 s hides it)
-pv.onWebFill?.((w) => { if (!openItem || !wvFill) return; if (w === 'move') return wvFill.move(); wvFill(w === 'on' ? true : w === 'off' ? false : undefined); });
+pv.onWebFill?.((w) => { if (w === 'page') return $('#webWrap').classList.remove('wv-peek'); if (!openItem || !wvFill) return; if (w === 'move') return wvFill.move(); wvFill(w === 'on' ? true : w === 'off' ? false : undefined); });
 pv.onWebPopup?.((u) => {
   const host = $('#wvHost'), wv = host?.querySelector('webview'); if (!wv || !/^https?:/i.test(u)) return;
   $('#wvPop')?.remove();
@@ -1942,7 +1944,7 @@ async function launchItemNow(item) {
   if (isGame) await askTorSpeed();
   const err = await pv.launch(item.target, item.id, item.args, isGame);
   toast(err ? `ما قدرت أفتح: ${err}` : `جاري فتح ${item.name}…`);
-  if (!err && isGame) { setTimeout(() => pv.restStart?.(item.name), 1500); if (data.settings.discordId) pv.discordSet?.(data.settings.discordId, item.name); }
+  if (!err && isGame) { setTimeout(() => pv.restStart?.(item.name), 1500); dcGame(item); }
 }
 
 let videoPoll = null, introPoll = null, wvKeep = null, wvFill = null;
@@ -1980,7 +1982,36 @@ function cycleWatchSleep() {
   watchSleep.warn = setTimeout(() => toast('😴 باقي دقيقة ويوقف — اضغط 😴 لو تبي تكمّل'), Math.max(0, s.m - 1) * 60000);
   watchSleep.timer = setTimeout(() => { toast('😴 تصبح على خير'); if (!$('#webWrap').hidden) closeWeb(); }, s.m * 60000);
 }
+// ---------- The video out in a window of its own, while you use the rest of the app ----------
+// pip: Chrome's small window (it stays on top of games and other programs). mini: when a site doesn't allow that, a small frame in
+// the corner of the app. Either way it's the same page still playing, so the minute goes on being kept
+window.wvOff = ''; let wvOffT = 0;
+const wvId = () => { try { return $('#wvHost webview').getWebContentsId(); } catch { return 0; } };
+// the watch page's own window (app or popped out): its body, and full screen for it
+const wvPop = () => window.POP?.has('watch'), wvBody = () => ($('#webWrap')?.ownerDocument || document).body;
+const wvFullOn = (on) => { if (wvPop()) return window.POP.full('watch', on); wvBody().classList.toggle('wv-full', on); }, winFull = (on) => (wvPop() ? Promise.resolve(true) : pv.fullscreen?.(on) || Promise.resolve()), isWinFull = async () => (wvPop() ? false : !!(await pv.isFullscreen?.().catch(() => false)));
+// out as a window of its own: the page moves over and opens again at the same minute. Another thing you open to watch goes into the same window
+function popWatch() {
+  if (!openItem || !inElectron) return null; if (window.wvOff) attachWatch(); const item = openItem; lastVideoState(); clearInterval(videoPoll); save(); wvFullOn(false); document.body.classList.remove('wv-full'); const w = $('#webWrap');
+  if (!window.POP.open('watch', w, { title: item.name, closed: (byX) => { window.wvOff = ''; w.classList.remove('wv-off', 'wv-pop', 'wv-clean', 'wv-peek'); $('#wvOffPill').hidden = true; if (!byX) return; clearInterval(videoPoll); clearWatchSleep(); save(); $('#wvHost').innerHTML = ''; w.hidden = true; const n = openItem?.name; openItem = null; window.Music?.resumeIfPaused(); render(); pushRemote(); if (n) toast(`وقفت "${n}" ومكانك محفوظ`); },
+    key: (e) => { if (e.key === 'F11') { e.preventDefault(); wvFill?.(); } else if (e.key === 'Escape' && wvBody().classList.contains('wv-full')) wvFill?.(false); } })) return null;
+  window.wvOff = 'win'; openWeb(item); render(); return 'watch';
+}
+function wvOffEnd() { window.wvOff = ''; clearInterval(wvOffT); $('#webWrap').classList.remove('wv-off', 'wv-mini'); $('#wvOffPill').hidden = true; }
+async function detachWatch() {
+  if (!openItem || !inElectron) return; if (window.wvOff === 'win') { const r = await pv.videoPip(wvId(), true).catch(() => null); if (r !== 'on') toast('شغّل الفيديو أول، وبعدها افصله'); return; } if (window.wvOff) return; await wvFill?.(false); if (wvBody().classList.contains('wv-full')) { wvFullOn(false); winFull(false).catch(() => {}); }
+  const id = wvId(), item = openItem, r = await pv.videoPip(id, true).catch(() => null); if (openItem !== item) return; if (r === null) return toast('شغّل الفيديو أول، وبعدها افصله');
+  const pip = r === 'on'; if (!pip) { pv.log('pip: ' + r); await pv.videoFill(id, true).catch(() => {}); }
+  window.wvOff = pip ? 'pip' : 'mini'; const w = $('#webWrap'); w.classList.add('wv-off'); w.classList.toggle('wv-mini', !pip); w.hidden = true;
+  const b = $('#wvOffPill'); b.hidden = false; b.querySelector('b').textContent = item.name; render(); pushRemote();
+  let gone = 0, last = ''; clearInterval(wvOffT); if (pip) wvOffT = setInterval(window.keepAwake(async () => { // its ✕ stops it, its "back" button brings it back here
+    if (window.wvOff !== 'pip') return; const s = await pv.videoPip(id).catch(() => null); if (window.wvOff !== 'pip') return; if (s?.on) { gone = 0; last = s.id; return; } if (s && last && s.id !== last) gone ||= Date.now(); // (another video than the one that was out)
+    if (!s) { gone ||= Date.now(); return; } if (gone) { if (s.paused && Date.now() - gone < 40000) return; if ((await pv.videoPip(id, true).catch(() => null)) === 'on') { gone = 0; return; } } // the next episode: a new page, so it goes out again by itself
+    if (s.paused) { attachWatch(true); closeWeb(); toast(`وقفت "${item.name}" ومكانك محفوظ`); } else attachWatch(true); }), 900);
+}
+function attachWatch(gone) { if (!window.wvOff) return; if (window.wvOff === 'win') { const item = openItem; lastVideoState(); clearInterval(videoPoll); window.POP.done('watch'); if (item) openWeb(item); return; } const id = wvId(), was = window.wvOff; wvOffEnd(); $('#webWrap').hidden = false; closeDrawer(); if (was === 'mini') pv.videoFill(id, false).catch(() => {}); else if (!gone) pv.videoPip(id, false).catch(() => {}); }
 function openWeb(item) {
+  if (window.wvOff === 'win') { lastVideoState(); window.POP.win('watch').document.title = item.name; if (openItem !== item) pv.popFocus('watch'); } else if (window.wvOff) { lastVideoState(); wvOffEnd(); }
   openItem = item; item._openAt = Date.now(); item._away = false;
   const host = $('#wvHost');
   host.innerHTML = '';
@@ -1992,7 +2023,7 @@ function openWeb(item) {
   $('#wvUrl').value = url;
   const note = $('#wvNote');
   note.hidden = true; // no resume prompt: the episode just plays normally from where the site starts it
-  $('#webWrap').hidden = false;
+  if (window.wvOff === 'win') { const w = $('#webWrap'), p = $('#wvOffPill'); w.hidden = true; w.classList.add('wv-off', 'wv-pop'); p.hidden = false; p.querySelector('b').textContent = item.name; } else $('#webWrap').hidden = false;
   closeDrawer();
 
   if (!inElectron) { // plain browser fallback (for testing the layout)
@@ -2001,7 +2032,7 @@ function openWeb(item) {
     host.appendChild(f);
     return;
   }
-  const wv = document.createElement('webview');
+  const wv = host.ownerDocument.createElement('webview');
   wv.setAttribute('partition', 'persist:preview'); // keeps your logins (YouTube, etc.)
   wv.setAttribute('allowpopups', '');
   wv.setAttribute('webpreferences', 'backgroundThrottling=no'); // keeps playing smoothly on a second screen while a game has the focus
@@ -2022,7 +2053,12 @@ function openWeb(item) {
   if (resumeAt && !pend && !noSeek(url)) toast('✓ هالحلقة خلصتها تقريبًا آخر مرة', 4000);
   let watchPos = 0, watchEpKey = '', lastD = 0, lastK = ''; // to put you back where you were when you switch the server
   let zoomOn = false, zoomPick = null; // pick-a-region zoom (works on any site, since it's the webview's own zoom)
-  const applyZoomUI = () => { const ww = $('#webWrap'); if (!ww) return; ww.classList.toggle('wv-zoomed', !!zoomOn); if (!zoomOn) ww.classList.remove('wv-bar'); }; // hide the top bar while zoomed
+  // the top bar: away while something big plays, on any site; back in its place on a page with no video. (Paused: it stays away)
+  let plays = 0, none = 0;
+  const barClean = (on) => { if (wvPop()) on = false; /* (out on its own, the bar is the window's top) */ const ww = $('#webWrap'); if (ww.classList.contains('wv-clean') === on) return; ww.classList.toggle('wv-clean', on); if (!on) return ww.classList.remove('wv-peek'); try { if (!localStorage.getItem('sb-bar-told')) { localStorage.setItem('sb-bar-told', 1); toast('الشريط يختفي وأنت تتابع. ودّ الماوس لفوق الشاشة ويطلع لك', 6000); } } catch {} };
+  const barLook = (st) => { if (st?.big && st.d > 60 && (st.playing || plays > 1)) { plays++; none = 0; } else if (++none > 2) plays = 0; if (plays > 1 || !plays) barClean(plays > 1 || !!zoomOn); };
+  $('#webWrap').classList.remove('wv-clean', 'wv-peek');
+  const applyZoomUI = () => { const ww = $('#webWrap'); if (!ww) return; barClean(!!zoomOn || plays > 1); }; // (the top bar is out of the way while zoomed)
   const resetZoom = () => { if (zoomOn) { try { wv.setZoomFactor(1); } catch {} } zoomOn = false; $('#wvZoom')?.classList.remove('on'); applyZoomUI(); if (zoomPick) { zoomPick.remove(); zoomPick = null; } };
   // auto-zoom to the player (used when carrying your zoom to the next episode): find the biggest video/iframe and fill the view with it
   async function autoZoomToVideo() {
@@ -2044,8 +2080,12 @@ function openWeb(item) {
   wv.addEventListener('did-finish-load', () => { if (item._away) return; wv.executeJavaScript(`(() => { const m = document.querySelector('meta[property="og:image"],meta[name="twitter:image"]'); return m && m.content ? new URL(m.content, location.href).href : ''; })()`).then((u) => { if (/^https?:/.test(u || '') && !/logo|default|favicon/i.test(u) && !item._away && u !== item.epImg) { item.epImg = u; save(); } }).catch(() => {}); });
   // the site's own full-screen button: the video takes the whole screen, no bar or line above it
   let wasFull = false;
-  wv.addEventListener('enter-html-full-screen', async () => { if (filled) return; document.body.classList.add('wv-full'); resetZoom(); wasFull = !!(await pv.isFullscreen?.().catch(() => false)); /* (measuring the window got this wrong on a scaled screen: leaving the video also threw the app out of full screen) */ if (!wasFull) pv.fullscreen?.(true).catch(() => {}); });
-  wv.addEventListener('leave-html-full-screen', () => { if (filled) return; document.body.classList.remove('wv-full'); if (!wasFull) pv.fullscreen?.(false).catch(() => {}); });
+  wv.addEventListener('enter-html-full-screen', async () => { if (filled) return; wvFullOn(true); resetZoom(); wasFull = await isWinFull(); /* (measuring the window got this wrong on a scaled screen: leaving the video also threw the app out of full screen) */ if (!wasFull) winFull(true).catch(() => {}); });
+  // the next episode is another page, and that ends the site's own full screen: the app keeps the screen full and stretches the new video
+  let navStart = 0; wv.addEventListener('did-start-navigation', (e) => { if (e.isMainFrame && !e.isInPlace) navStart = Date.now(); });
+  wv.addEventListener('leave-html-full-screen', () => { if (filled) return;
+    if (Date.now() - navStart < 10000 && openItem === item) { filled = true; fillK = '?'; fillWas = wasFull; const t = navStart; setTimeout(() => { if (filled && fillK === '?' && openItem === item && navStart === t) wvFill(false); }, 25000); showX(); return; }
+    wvFullOn(false); if (!wasFull) winFull(false).catch(() => {}); });
 
   // ⛶ the app's own full screen, for sites whose button is missing or does nothing (see videoFill in main.js)
   let filled = false, fillK = '', fillBusy = false, fillWas = false, xT = 0;
@@ -2059,17 +2099,17 @@ function openWeb(item) {
         resetZoom(); await new Promise((r) => setTimeout(r, 60));
         if (!(await pv.videoFill(wcId, true).catch(() => false))) { toast('شغّل الفيديو أول، وبعدها اضغط ملء الشاشة'); return; }
         if (openItem !== item) return;
-        filled = true; fillK = window.__wvVideo?.st?.k || ''; document.body.classList.add('wv-full'); showX();
-        fillWas = !!(await pv.isFullscreen?.().catch(() => false)); if (!fillWas) pv.fullscreen?.(true).catch(() => {});
+        filled = true; fillK = window.__wvVideo?.st?.k || ''; wvFullOn(true); showX();
+        fillWas = await isWinFull(); if (!fillWas) winFull(true).catch(() => {});
       } else {
-        filled = false; clearTimeout(xT); $('#wvFullX').hidden = true; document.body.classList.remove('wv-full');
-        if (!fillWas) pv.fullscreen?.(false).catch(() => {});
+        filled = false; clearTimeout(xT); $('#wvFullX').hidden = true; wvFullOn(false);
+        if (!fillWas) winFull(false).catch(() => {});
         await pv.videoFill(wcId, false).catch(() => {});
       }
     } finally { fillBusy = false; }
   };
   wvFill.move = () => { if (filled) showX(); };
-  $('#wvFull').onclick = () => wvFill(); $('#wvFullX').onclick = () => wvFill(false); $('#wvFullX').hidden = true;
+  $('#wvOut').onclick = detachWatch; $('#wvSplit').onclick = () => (wvPop() ? attachWatch() : popWatch()); $('#wvSplit').textContent = wvPop() ? '↩ رجّعها' : '⧉ افصلها'; $('#wvFull').onclick = () => wvFill(); $('#wvFullX').onclick = () => wvFill(false); $('#wvFullX').hidden = true;
   // the next episode, or another server, while the screen is full: it's stretched again as soon as its video is there
   const refill = async (st) => { if (!filled || fillBusy || !st || st.k === fillK) return; fillBusy = true; try { if (await pv.videoFill(wcId, true).catch(() => false)) fillK = st.k; } finally { fillBusy = false; } };
   wv.addEventListener('did-navigate', () => { if (filled) fillK = '?'; });
@@ -2243,7 +2283,7 @@ function openWeb(item) {
     if (window.SB_PAUSED?.() === 'game') return; // a game with no video open. (Full screen counts as "watch": the minute is kept there too; it used to stop, so the home and the phone showed an old place)
     const st = await pv.videoState(wcId).catch(() => null);
     window.__wvVideo = { st, at: Date.now(), wcId }; // "watch with me" reads this instead of asking the page a second time
-    refill(st);
+    refill(st); barLook(st);
     // the site changed page without loading a new one: the old video can still be there for a moment, and isn't this page's
     const old = st && before && Date.now() - navAt < 15000 && Math.abs(st.d - before.d) < 0.5 && st.t > 8 && st.t >= before.t - 1;
     if (old) return;
@@ -2335,7 +2375,6 @@ function openWeb(item) {
   $('#wvReload').onclick = nav(() => wv.reload());
   $('#wvHome').onclick = () => goTo(siteNow(item.target));
   $('#wvExternal') && ($('#wvExternal').onclick = () => { let u = ''; try { u = wv.getURL(); } catch {} if (!/^https?:/i.test(u)) return toast('ما فيه صفحة أفتحها'); pv.openExternal(u); toast('🌐 فتحتها في متصفحك — كمّل التحقق هناك'); });
-  $('#wvBarToggle') && ($('#wvBarToggle').onclick = () => $('#webWrap').classList.toggle('wv-bar'));
   $('#wvZoom').onclick = () => {
     if (zoomOn || zoomPick) return resetZoom(); // already zoomed (or picking) → back to normal
     const host = $('#wvHost');
@@ -2381,7 +2420,7 @@ async function lastVideoState() { // one last look at the player before the tab 
 }
 async function closeWeb() {
   await wvFill?.(false);
-  document.body.classList.remove('wv-full');
+  wvFullOn(false); document.body.classList.remove('wv-full'); if (window.wvOff === 'win') { const w = $('#webWrap'); await lastVideoState(); clearInterval(videoPoll); clearWatchSleep(); $('#wvHost').innerHTML = ''; openItem = null; window.POP.done('watch'); w.hidden = true; window.Music?.resumeIfPaused(); render(); pushRemote(); return; }
   clearWatchSleep();
   await lastVideoState();
   clearInterval(videoPoll);
@@ -2393,6 +2432,19 @@ async function closeWeb() {
 }
 function closeWebIfOpen() { if (!$('#webWrap').hidden) { wvFill?.(false); clearWatchSleep(); lastVideoState(); save(); clearInterval(videoPoll); $('#webWrap').hidden = true; $('#wvHost').innerHTML = ''; openItem = null; if (renderWaits) setTimeout(() => { if (renderWaits) render(); }, 0); } }
 $('#wvClose').onclick = closeWeb;
+{ // the top bar over a page that's playing: it comes when the mouse touches the top edge, and goes a moment after it leaves
+  const ww = $('#webWrap'), bar = ww.querySelector('.webbar'); let t = 0; const show = () => { clearTimeout(t); ww.classList.add('wv-peek'); setTimeout(() => pv.webPeek?.(wvId()), 250); }, go = () => { clearTimeout(t); t = setTimeout(() => { if (!bar.matches(':hover')) ww.classList.remove('wv-peek'); }, 450); };
+  $('#wvEdge').onpointerenter = show; bar.onpointerenter = show; bar.onpointerleave = go; $('#wvEdge').onpointerleave = go; }
+{ const b = document.createElement('div'); b.id = 'wvOffPill'; b.hidden = true; b.innerHTML = '<button data-b title="رجّعها للبرنامج"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H5M11 6l-6 6 6 6"/></svg><b dir="auto"></b></button><button data-x title="وقّفها وسكّرها"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>'; document.body.append(b);
+  b.querySelector('[data-b]').onclick = () => attachWatch(); b.querySelector('[data-x]').onclick = () => { if (window.wvOff !== 'win') attachWatch(); closeWeb(); }; }
+window.POP?.grab($('#webWrap .webbar'), popWatch);
+// how fast this PC really draws the app (see gpu:speed in main.js): three seconds, when nothing else is going on
+setTimeout(async function look() {
+  if (!inElectron || !pv.gpuDue || !(await pv.gpuDue().catch(() => false))) return; if (document.hidden || !document.hasFocus() || window.SB_PAUSED?.() || !$('#webWrap').hidden || musWv) return void setTimeout(look, 60000);
+  const d = document.createElement('i'); d.style.cssText = 'position:fixed;left:0;bottom:0;width:2px;height:2px;z-index:9;pointer-events:none'; document.body.append(d);
+  const run = async (f) => { let n = 0; const t = performance.now(); while (performance.now() - t < 600) { await new Promise(requestAnimationFrame); n++; f?.(n); } return Math.round(n / .6); };
+  const flip = (n) => { d.style.background = n % 2 ? '#0001' : '#0002'; }, idle = Math.max(await run(), await run()), drawn = Math.max(await run(flip), await run(flip), await run(flip)); d.remove(); const r = await pv.gpuSpeed({ idle, draw: drawn }); if (r?.busy) return void setTimeout(look, 120000); if (r?.better) toast('لقيت طريقة عرض أسرع لجهازك، تشتغل من الفتحة الجاية', 6000);
+}, 14000);
 
 // ---------- Category picker (tap to choose; no typing needed) ----------
 const CAT_PRESETS = {
@@ -2929,7 +2981,7 @@ function editGenres(item) {
   document.body.appendChild(d); d.addEventListener('close', () => d.remove()); draw(); d.showModal();
 }
 function showCtx(e, entries) {
-  e.preventDefault();
+  e.preventDefault(); { const d = window.POP?.doc(e) || document; if (ctx.ownerDocument !== d) d.body.append(ctx); }
   ctx.innerHTML = '';
   for (const en of entries) {
     if (en === '-') { ctx.appendChild(document.createElement('hr')); continue; }
@@ -2941,8 +2993,8 @@ function showCtx(e, entries) {
   }
   ctx.hidden = false;
   const r = ctx.getBoundingClientRect();
-  ctx.style.left = Math.max(8, Math.min(e.clientX, innerWidth - r.width - 8)) + 'px';
-  ctx.style.top = Math.max(8, Math.min(e.clientY, innerHeight - r.height - 8)) + 'px';
+  const V = ctx.ownerDocument.defaultView; ctx.style.left = Math.max(8, Math.min(e.clientX, V.innerWidth - r.width - 8)) + 'px';
+  ctx.style.top = Math.max(8, Math.min(e.clientY, V.innerHeight - r.height - 8)) + 'px';
 }
 function hideCtx() { ctx.hidden = true; }
 document.addEventListener('click', (e) => { if (!ctx.contains(e.target)) hideCtx(); });
@@ -3025,8 +3077,8 @@ function musLoad(url) {
 }
 function musPlace() { // the site sits exactly over its place on the music page
   const clip = window.Tunes?.on() ? window.Tunes.clipArea() : null, full = clip === 'full';
-  const area = full ? document.documentElement : clip || (currentPageId === 'music' && document.querySelector('#spDockArea.mus-web'));
-  const on = !!area && !!musWv && ($('#webWrap').hidden || !!clip && window.Tunes.side());
+  const out = musHost.ownerDocument !== document, area = full ? musHost.ownerDocument.documentElement : clip || (currentPageId === 'music' && document.querySelector('#spDockArea.mus-web'));
+  const on = !!area && !!musWv && (out || $('#webWrap').hidden || !!clip && window.Tunes.side());
   musHost.classList.toggle('side', !!clip && window.Tunes.side());
   musHost.classList.toggle('away', !on); if (!on) return;
   const b = area.getBoundingClientRect();
@@ -3073,7 +3125,7 @@ function drawMusicPage() {
   const m = musicNow(); $('#subtitle').textContent = m && !musWant ? m.name : 'اختر اللي تسمع منه';
   if (!m || musWant === 'pick') { drawMusicPicker(); musPlace(); spDockSync(false); return; }
   if (m.native) { spDockSync(false); $('#subtitle').textContent = ''; window.Tunes.page(view); return; }
-  const bar = `<div class="mus-bar"><span class="chip on" dir="ltr">${musicDot(m)}${esc(m.name)}</span><button class="chip" id="musChange">غيّر برنامج السمع</button>${m.kind === 'web' ? '<button class="chip" id="musHome">الرئيسية</button><button class="chip" id="musBack">رجوع</button>' : ''}</div>`;
+  const bar = `<div class="mus-bar"><button class="chip" id="musSb">رجوع لأغاني Silver Bullet</button><span class="chip on" dir="ltr">${musicDot(m)}${esc(m.name)}</span><button class="chip" id="musChange">غيّر برنامج السمع</button>${m.kind === 'web' ? '<button class="chip" id="musHome">الرئيسية</button><button class="chip" id="musBack">رجوع</button>' : ''}</div>`;
   if (m.kind === 'web') { view.innerHTML = bar + '<div id="spDockArea" class="mus-web"></div>'; musLoad(); musPlace(); $('#musHome').onclick = () => musLoad(m.url); $('#musBack').onclick = () => { try { if (musWv?.canGoBack()) musWv.goBack(); } catch {} }; }
   else if (m.id === 'spotify') {
     view.innerHTML = bar + `<div id="spDockArea"><div class="spd-msg"><span class="mus-dot" style="--c:#1db954;width:44px;height:44px"></span><b>جاري فتح سبوتيفاي…</b><small>لو ما طلع خلال ثواني، تأكد إن برنامج سبوتيفاي مثبت</small></div></div>`; spDockSync(true);
@@ -3081,6 +3133,7 @@ function drawMusicPage() {
     view.innerHTML = bar + `<div id="spDockArea" class="mus-web"><div class="mus-now" style="--c:${esc(m.color || '#777')}"></div></div>`; drawMusicNow();
     musAppOf(m).then((t) => { if (!t && currentPageId === 'music' && m.get) { const b = view.querySelector('.mus-now [data-open]'); if (b) { b.textContent = `${m.name} مو مثبت، حمّله`; b.onclick = () => pv.launch(m.get); } } });
   }
+  $('#musSb').onclick = () => pickMusic({ id: 'sb' });
   $('#musChange').onclick = () => { musWant = 'pick'; renderPage(); };
 }
 function drawMusicNow() { // a program of its own: what it's playing, and its buttons
@@ -3103,6 +3156,7 @@ function drawSpotify() {
   const t = $('#spText');
   const bar = $('#spotifyBar');
   bar.classList.toggle('playing', !!spState.playing);
+  bar.classList.toggle('own', !!window.Tunes?.on());
   bar.classList.toggle('off', !spState.running);
   t.innerHTML = !spState.running ? `<span>${esc(window.Tunes?.on() ? 'اختر أغنية' : musicNow() ? 'افتح ' + musicNow().name : 'اختر برنامج السمع')}</span>`
     : spState.playing ? `<span class="sp-track">${esc(spState.track)}</span><small>${esc(spState.artist || '')}</small>`
@@ -3175,7 +3229,9 @@ spPop.innerHTML = `
   <div class="spp-info"><b class="spp-title">—</b><small class="spp-artist"></small><small class="spp-album"></small></div>
   <input type="range" class="spp-seek" min="0" max="100" step="0.5" value="0">
   <div class="spp-times"><span class="spp-cur">0:00</span><span class="spp-dur">0:00</span></div>
-  <div class="spp-ctrl"><button data-k="prev">⏮</button><button data-k="playpause" class="spp-pp">⏯</button><button data-k="next">⏭</button></div>
+  <div class="spp-ctrl" dir="ltr"><button data-tn="shuffle" title="عشوائي"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3.500c5 0 5 10 10 10H20M4 17h3.500c1.700 0 2.800-1.200 3.700-2.600M13.300 9.300C14.200 8 15.500 7 17.500 7H20M17.500 4.500L20 7l-2.500 2.500M17.500 14.500L20 17l-2.500 2.500"/></svg></button><button data-k="prev" title="السابقة"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor" stroke="none"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button><button data-k="playpause" class="spp-pp" title="تشغيل / إيقاف"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor" stroke="none"><path class="ic-play" d="M8 5v14l11-7z"/><path class="ic-pause" d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg></button><button data-k="next" title="التالية"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor" stroke="none"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button><button data-tn="repeat" title="تكرار"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12V9.500A2.500 2.500 0 0 1 7.500 7H19M16.500 4.500L19 7l-2.500 2.500M19 12v2.500a2.500 2.500 0 0 1-2.500 2.500H5M7.500 14.500L5 17l2.500 2.500"/></svg><sup>1</sup></button></div>
+  <div class="spp-more" dir="ltr"><button data-tn="likenow" title="عجبتني"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7.500-4.600-7.500-10A4.200 4.200 0 0 1 12 7.500 4.200 4.200 0 0 1 19.500 10c0 5.400-7.500 10-7.500 10z"/></svg></button><label title="الصوت"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10v4h3l4 3.500v-11L8 10zM15.500 9.200a4 4 0 0 1 0 5.600M17.800 7a7 7 0 0 1 0 10"/></svg><input type="range" class="spp-vol" min="0" max="100" aria-label="الصوت"></label><button data-tn="fx" title="جودة الصوت"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9v6M9.500 5v14M14.500 8v8M19 10.500v3"/></svg></button><button data-tn="tools" title="السرعة، كرّر مقطع، مؤقت"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h9M17 8h3M4 16h3M11 16h9"/><circle cx="15" cy="8" r="2"/><circle cx="9" cy="16" r="2"/></svg></button><button data-tn="popout" title="افصلها في نافذة صغيرة"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 5h6v6M19 5l-8 8M11 6H6v12h12v-5"/></svg></button></div>
+  <small class="spp-next" dir="auto"></small>
   <div class="spp-lists"><div class="spp-lh"><b>قوائمك</b><button class="spp-add" title="أضف قائمة">＋</button></div><div class="spp-ll"></div></div>`;
 $('#spotifyBar').appendChild(spPop);
 // ---- your playlists: pick what to listen to right from the bar ----
@@ -3260,13 +3316,11 @@ async function refreshPop() {
     spPop.querySelector('.spp-album').textContent = '';
     return;
   }
-  spPop.classList.remove('empty');
+  spPop.classList.remove('empty'); // (the bar may have met this song first: the names are written every time)
+  spPop.querySelector('.spp-title').textContent = r.title || ''; spPop.querySelector('.spp-artist').textContent = r.artist || ''; spPop.querySelector('.spp-album').textContent = r.album && r.album !== r.title ? r.album : '';
   const key = `${r.title}|${r.artist}`;
   if (key !== spMediaKey) {
     spMediaKey = key;
-    spPop.querySelector('.spp-title').textContent = r.title || '';
-    spPop.querySelector('.spp-artist').textContent = r.artist || '';
-    spPop.querySelector('.spp-album').textContent = r.album && r.album !== r.title ? r.album : '';
     spPop.querySelector('.spp-art img').removeAttribute('src'); spPop.classList.remove('has-art');
     spArtTries = 0;
   }
@@ -3275,11 +3329,13 @@ async function refreshPop() {
   spPop.classList.toggle('playing', !!r.playing);
   drawPopTime();
 }
-function openPop() {
+// the same card under the small song button on the other pages
+function popAt(el) { const pill = el?.id === 'tnPill', bar = document.querySelector('.topbar'); if (pill) { const r = el.getBoundingClientRect(), b = bar.getBoundingClientRect(); if (spPop.parentElement !== bar) bar.appendChild(spPop); spPop.classList.add('pill'); spPop.style.left = Math.max(12, Math.min(innerWidth - 342, r.left + r.width / 2 - 165)) - b.left + 'px'; spPop.style.top = r.bottom - b.top + 10 + 'px'; } else { if (spPop.parentElement !== $('#spotifyBar')) $('#spotifyBar').appendChild(spPop); spPop.classList.remove('pill'); spPop.style.left = spPop.style.top = ''; } }
+function openPop(e) {
   clearTimeout(spPopTimer);
   if (currentPageId === 'music' || document.querySelector('#tnPanel.show')) return; // the music itself is on screen
   if (!spPop.hidden) return;
-  spPop.hidden = false;
+  popAt(e?.currentTarget); spPop.dir = data.settings.lang === 'en' ? 'ltr' : 'rtl'; spPop.hidden = false; window.spPopSync();
   requestAnimationFrame(() => spPop.classList.add('show'));
   drawSpLists();
   refreshPop();
@@ -3295,9 +3351,10 @@ function closePop(now) {
     setTimeout(() => { if (!spPop.classList.contains('show')) spPop.hidden = true; }, 180);
   }, now ? 0 : 350);
 }
-window.spPopOpen = openPop;
+window.spPopOpen = openPop; window.spPopClose = closePop;
 $('#spotifyBar').addEventListener('mouseenter', openPop);
 $('#spotifyBar').addEventListener('mouseleave', () => { if (!spDragging) closePop(); });
+spPop.addEventListener('mouseenter', () => clearTimeout(spPopTimer)); spPop.addEventListener('mouseleave', () => { if (!spDragging && spPop.classList.contains('pill')) closePop(); });
 // the mouse can leave without a mouseleave (window hidden, another app in front): the popup (and its Spotify polling) doesn't stay stuck open
 window.addEventListener('blur', () => { if (!spDragging) closePop(true); });
 document.documentElement.addEventListener('mouseleave', () => { if (!spDragging) closePop(); });
@@ -3316,7 +3373,15 @@ spPop.addEventListener('click', (e) => e.stopPropagation());
   });
   window.addEventListener('pointerup', () => { if (spDragging) setTimeout(() => { spDragging = false; if (!$('#spotifyBar').matches(':hover')) closePop(); }, 50); });
 }
-spPop.querySelectorAll('.spp-ctrl button').forEach((b) => {
+// our own player: everything it can do, right here (window.Tunes.bar says how things stand)
+window.spPopSync = () => {
+  const s = window.Tunes?.on() ? window.Tunes.bar() : null; spPop.classList.toggle('tunes', !!s); if (!s || spPop.hidden) return; spPop.classList.toggle('playing', s.on);
+  const T = (k) => spPop.querySelector(`[data-tn="${k}"]`); T('shuffle').classList.toggle('on', s.shuffle); T('repeat').classList.toggle('on', !!s.rep); T('repeat').classList.toggle('one', s.rep === 'one'); T('likenow').classList.toggle('on', s.liked); T('fx').classList.toggle('on', s.fx); T('tools').classList.toggle('on', s.tools);
+  const v = spPop.querySelector('.spp-vol'); if (document.activeElement !== v || !v.matches(':active')) v.value = s.vol; v.style.setProperty('--p', v.value + '%'); const n = spPop.querySelector('.spp-next'); n.textContent = s.next ? `بعدها: ${s.next}` : ''; n.hidden = !s.next;
+};
+spPop.querySelectorAll('[data-tn]').forEach((b) => { b.onclick = (e) => { e.stopPropagation(); window.Tunes?.act(b.dataset.tn, e); window.spPopSync(); }; });
+spPop.querySelector('.spp-vol').oninput = (e) => { window.Tunes?.setVol(Number(e.target.value)); e.target.style.setProperty('--p', e.target.value + '%'); };
+spPop.querySelectorAll('.spp-ctrl [data-k]').forEach((b) => {
   b.onclick = async (e) => { e.stopPropagation(); await spKey(b.dataset.k); spMediaKey = ''; setTimeout(refreshPop, 600); setTimeout(refreshPop, 1500); };
 });
 
@@ -3337,7 +3402,7 @@ function openSettings(tab = 'general') {
   if (tab === 'phone') drawRemote();
   if (tab === 'keys') keysStatus();
   if (tab === 'plugins') drawPlugins();
-  if (tab === 'advanced') { pv.drivesList?.().then((ds) => { const sel = $('#advDrive'); if (!sel || !ds) return; sel.innerHTML = '<option value="">اسألني كل مرة</option>' + ds.map((x) => `<option value="${esc(x.root)}">${esc(x.root)} — فاضي ${(x.free / 1073741824).toFixed(0)} GB</option>`).join(''); sel.value = data.settings.installDrive || ''; }); drawDevice(); $('#advLite').checked = !!data.settings.lite; $('#advTorGame').value = data.settings.torGame || ''; drawTurbo(); $('#advReduceFx').checked = !!data.settings.noBlur; $('#advAutoNext').checked = data.settings.autoNext !== false; $('#advSpWeb').checked = !!data.settings.spWeb; $('#advYtKey').value = data.settings.ytKey || ''; $('#advYtHint').textContent = data.settings.ytKey ? '✓ البحث واستيراد القوائم شغّال' : 'بدونه تقدر بس تلصق روابط يوتيوب. للبحث: فعّل YouTube Data API v3 في console.cloud.google.com وانسخ المفتاح.'; if ($('#advDiscordId')) $('#advDiscordId').value = data.settings.discordId || ''; }
+  if (tab === 'advanced') { pv.drivesList?.().then((ds) => { const sel = $('#advDrive'); if (!sel || !ds) return; sel.innerHTML = '<option value="">اسألني كل مرة</option>' + ds.map((x) => `<option value="${esc(x.root)}">${esc(x.root)} — فاضي ${(x.free / 1073741824).toFixed(0)} GB</option>`).join(''); sel.value = data.settings.installDrive || ''; }); drawDevice(); $('#advSongKey').textContent = SongKey.name(); $('#advLite').checked = !!data.settings.lite; $('#advTorGame').value = data.settings.torGame || ''; drawTurbo(); $('#advReduceFx').checked = !!data.settings.noBlur; $('#advAutoNext').checked = data.settings.autoNext !== false; $('#advSpWeb').checked = !!data.settings.spWeb; $('#advYtKey').value = data.settings.ytKey || ''; $('#advYtHint').textContent = data.settings.ytKey ? '✓ البحث واستيراد القوائم شغّال' : 'بدونه تقدر بس تلصق روابط يوتيوب. للبحث: فعّل YouTube Data API v3 في console.cloud.google.com وانسخ المفتاح.'; if ($('#advDiscordId')) { $('#advDiscordId').value = data.settings.discordId || ''; $('#advDcSong').checked = dcOn('dcSong') && !!dcId(); $('#advDcGame').checked = dcOn('dcGame') && !!dcId(); if (DISCORD_APP) $('#advDiscordId').closest('label').hidden = $('#advDiscordHint').hidden = true; } }
   $('#setLang').value = data.settings.lang || 'ar';
   if (tab === 'moods') window.renderMoodSettings?.($('#setMoods'));
   if (tab === 'controls') window.renderControlSettings?.($('#setControls'));
@@ -3594,7 +3659,38 @@ function drawPlugins() {
 // ---- advanced ----
 $('#advAutoNext').onchange = () => { data.settings.autoNext = $('#advAutoNext').checked; save(); };
 $('#advYtKey').onchange = () => { data.settings.ytKey = $('#advYtKey').value.trim(); save(); pv.remoteYtKey?.(data.settings.ytKey); $('#advYtHint').textContent = data.settings.ytKey ? '✓ انحفظ المفتاح' : 'انشال المفتاح'; pushRemote(); };
-$('#advDiscordId') && ($('#advDiscordId').onchange = () => { data.settings.discordId = $('#advDiscordId').value.replace(/\D/g, ''); save(); $('#advDiscordHint').textContent = data.settings.discordId ? '✓ انحفظ — بيبيّن لعبتك على دسكورد وانت تلعب' : 'انشال'; });
+$('#advDiscordId') && ($('#advDiscordId').onchange = () => { data.settings.discordId = $('#advDiscordId').value.replace(/\D/g, ''); save(); $('#advDiscordHint').textContent = data.settings.discordId ? '✓ انحفظ' : 'انشال'; window.dcSong(true); });
+for (const [id, k] of [['advDcSong', 'dcSong'], ['advDcGame', 'dcGame']]) $('#' + id).onchange = (e) => { data.settings[k] = e.target.checked; save(); if (k === 'dcSong') window.dcSong(true); else if (!e.target.checked) dcGame(null); if (e.target.checked && !dcId()) toast('حط معرّف تطبيق ديسكورد تحت أول'); };
+// ---------- Discord: people see what you listen to and what you play (each one on or off; off until you ask for it) ----------
+const DISCORD_APP = '1586472298603487284'; // the app's own id (a public number), so nobody has to make one
+function dcId() { return data?.settings?.discordId || DISCORD_APP; }
+const dcOn = (k) => (data?.settings?.[k] ?? !!data?.settings?.discordId);
+// everybody has it, and everybody is asked once, when Discord is open: it's their profile. No answer = off; it's in the settings
+async function dcAsk() { const S = data?.settings; if (!S || S.dcAsked || S.dcSong != null || S.dcGame != null || S.discordId || !(await pv.discordHere?.())) return; S.dcAsked = 1; save(); toast('تبي أصحابك في ديسكورد يشوفون وش تسمع ووش تلعب؟', 15000, { label: 'إيه', run: () => { S.dcSong = S.dcGame = true; save(); window.dcSong(true); toast('تمام، تقدر تطفيها من الإعدادات ← متقدم'); } }); }
+function dcGame(item) { if (!dcId()) return; if (item) dcAsk(); pv.discordGame?.(dcId(), item && dcOn('dcGame') ? { t: item.name, th: item.image || item.hero || '', at: Date.now() } : null); }
+pv.onRest?.((m) => { if (!m) dcGame(null); });
+// ---------- A key of your choice brings the song's small window at the bottom right, from anywhere, for five seconds ----------
+const SongKey = {
+  get: () => data?.settings?.songKey ?? 'Control+Alt+M', name: (k = SongKey.get()) => (k ? k.replace('Control', 'Ctrl').replace(/\bnum(\d)/, 'Num $1').replace(/\+/g, ' + ') : 'بدون'),
+  of(e) { const c = e.code, M = { Backquote: '`', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', Space: 'Space', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', Insert: 'Insert', Delete: 'Delete', Home: 'Home', End: 'End', PageUp: 'PageUp', PageDown: 'PageDown', NumpadAdd: 'numadd', NumpadSubtract: 'numsub', NumpadMultiply: 'nummult', NumpadDivide: 'numdiv', NumpadDecimal: 'numdec', ScrollLock: 'Scrolllock' };
+    const k = /^Key[A-Z]$/.test(c) ? c[3] : /^Digit\d$/.test(c) ? c[5] : /^F\d+$/.test(c) ? c : /^Numpad\d$/.test(c) ? 'num' + c[6] : M[c]; if (!k) return null;
+    const mods = [e.ctrlKey && 'Control', e.altKey && 'Alt', e.shiftKey && 'Shift'].filter(Boolean); return { k: [...mods, k].join('+'), free: /^(F\d+|num|Insert|Home|End|Page|Scroll)/.test(k) || e.ctrlKey || e.altKey }; },
+  async set(k) { const ok = await pv.songHotkey?.(k); if (ok === false) { toast('هالزر ماخوذ من برنامج ثاني، جرّب غيره'); pv.songHotkey?.(SongKey.get()); return false; } data.settings.songKey = k; save(); const b = $('#advSongKey'); if (b) b.textContent = SongKey.name(); toast(k ? `اضغط ${SongKey.name()} من أي مكان وتطلع لك` : 'شلت الزر'); return true; },
+  ask() {
+    const d = document.createElement('dialog'); d.className = 'tn-ask song-key'; d.innerHTML = `<h2>زر نافذة الأغنية</h2><p class="hint">اضغط الزر اللي تبيه الحين (مثلًا F8 أو Ctrl مع حرف). تطلع لك نافذة الأغنية تحت يمين، وتختفي بعد 5 ثواني إذا ما جاها الماوس.</p><b class="sk-now" dir="ltr">${SongKey.name()}</b><div class="actions"><button class="btn ghost" data-n>بدون زر</button><button class="btn ghost" data-x>إلغاء</button></div>`; pv.songHotkey?.('');
+    const key = async (e) => { if (e.code === 'Escape' || e.code === 'Tab') return; e.preventDefault(); e.stopImmediatePropagation(); const r = SongKey.of(e); if (!r) return; d.querySelector('.sk-now').textContent = SongKey.name(r.k); if (!r.free) return toast('هذا تستخدمه بالكتابة. اضغطه مع Ctrl أو Alt'); if (await SongKey.set(r.k)) d.close(); };
+    window.addEventListener('keydown', key, true); d.addEventListener('close', () => { window.removeEventListener('keydown', key, true); pv.songHotkey?.(SongKey.get()); d.remove(); }); document.body.appendChild(d); d.showModal(); d.querySelector('[data-x]').onclick = () => d.close(); d.querySelector('[data-n]').onclick = async () => { await SongKey.set(''); d.close(); };
+  },
+};
+$('#advSongKey').onclick = () => SongKey.ask(); window.SongKey = SongKey; { const w = setInterval(() => { if (typeof data === 'undefined' || !data?.settings) return; clearInterval(w); pv.songHotkey?.(SongKey.get()); }, 500); }
+// another music program (Spotify, Apple Music…): the small window shows and drives that one instead
+{ let t = 0; const send = async () => { const r = await pv.mediaNow(false).catch(() => null), g = getComputedStyle(document.body), v = (n) => g.getPropertyValue(n).trim(); pv.miniState?.({ flash: true, t: r?.title || (musicNow() ? musicNow().name : 'ما فيه شي شغّال'), a: r?.artist || '', th: spArtNow, on: !!r?.playing, pos: r?.pos && r.playing && r.updated ? r.pos + (Date.now() - r.updated) / 1000 : r?.pos || 0, dur: r?.dur || 0, plain: true, rtl: data.settings.lang !== 'en', css: { '--p': v('--panel'), '--t': v('--panel-text'), '--a': v('--accent'), '--at': v('--accent-text') } }); };
+  pv.onMini?.((c, v) => { if (window.Tunes?.on()) return; if (c === 'flash') { clearInterval(t); for (const m of [0, 400, 1200]) setTimeout(send, m); t = setInterval(window.keepAwake(send), 1500); } else if (c === 'hidden' || c === 'closed') clearInterval(t); else if (c === 'pp' || c === 'next' || c === 'prev') { spKey(c === 'pp' ? 'playpause' : c); setTimeout(send, 700); } else if (c === 'seek') pv.mediaSeek(Number(v)); else if (c === 'back') openSpotify(); }); }
+{ let k = '', t = 0; window.dcSong = (now) => { // called whenever the player changes; Discord hears only about a new song, a jump or a stop
+  if (t && !now) return; clearTimeout(t); t = setTimeout(() => { t = 0; // (it's called twice a second: the first call counts, the rest wait for it)
+    if (!dcId()) return; const s = window.Tunes?.on() ? window.Tunes.state() : null; if (s?.on && !s.wait) dcAsk(); const c = dcOn('dcSong') && s?.on && !s.wait && !s.ad ? s.cur : null, from = c ? Math.round((Date.now() / 1000 - s.pos) / 4) : 0, key = c ? c.t + c.a + s.dur + '|' + from : ''; if (!now && (key === k || (c && k.startsWith(c.t + c.a + s.dur + '|') && Math.abs(from - Number(k.split('|').pop())) < 2))) return; k = key;
+    pv.discordSong?.(dcId(), c ? { t: c.t, a: c.a, al: c.al || '', th: String(c.th || '').replace(/=w\d+-h\d+/, '=w500-h500'), pos: s.pos, dur: s.dur, u: window.Tunes.linkOf(c), btn: data.settings.lang === 'en' ? 'Listen' : 'اسمعها' } : null);
+  }, 1200); }; }
 let emuUpdating = false;
 pv.onEmuUpdateProgress?.((m) => { const h = $('#advEmuUpdateHint'); if (!h) return;
   if (m.step === 'download') h.textContent = `⬇ ${m.name}… ${m.pct || 0}% (${m.idx}/${m.n})`;
@@ -3653,7 +3749,7 @@ function toast(msg, ms = 2600, act) { // act: { label, run } puts a button in it
   t.textContent = msg; t.classList.toggle('has-act', !!act);
   if (act) { const b = document.createElement('button'); b.className = 'btn primary sm'; b.textContent = act.label; b.onclick = () => { t.classList.remove('show', 'has-act'); act.run(); }; t.append(b); }
   // on top of everything, an open window included (it used to show behind it: you pressed something and saw nothing)
-  const host = [...document.querySelectorAll('dialog[open]')].pop() || document.body; if (t.parentElement !== host) host.append(t); // inside the open window, or its button couldn't be pressed
+  const D_ = window.POP?.doc() || document, host = [...D_.querySelectorAll('dialog[open]')].pop() || D_.body; if (t.parentElement !== host) host.append(t); // inside the open window, or its button couldn't be pressed
   try { t.popover = 'manual'; if (t.matches(':popover-open')) t.hidePopover(); t.showPopover(); } catch {}
   t.classList.add('show');
   clearTimeout(toastTimer);
@@ -3707,7 +3803,7 @@ window.addEventListener('unhandledrejection', (e) => { if (/ERR_ABORTED|\(-3\)/.
     f.item.playtime = (f.item.playtime || 0) + secs;
     if (secs >= 30) { f.item.lastPlayed = Date.now(); (data.playLog ||= []).push({ id: f.item.id, t: Date.now(), s: secs }); if (data.playLog.length > 3000) data.playLog.splice(0, data.playLog.length - 3000); }
     save();
-    if (data.settings.discordId) pv.discordSet?.(data.settings.discordId, null); // session ended → clear Discord status
+    dcGame(null);
     if (currentPageId === f.page.id) renderPage();
     if (secs >= 60) toast(`لعبت ${f.item.name} ${fmtTime(Math.round(secs / 60))}`);
   });
@@ -4039,7 +4135,7 @@ pv.onBye(() => {
 // ---------- Updates go in by themselves (main.js decides when; this says whether you're in the middle of something) ----------
 window.sbBusy = async (opening) => {
   if (!data) return 'loading';
-  if (!$('#webWrap').hidden) return 'watching';
+  if (!$('#webWrap').hidden || window.wvOff) return 'watching';
   if ([...document.querySelectorAll('video,audio')].some((v) => !v.paused && !v.muted && !v.ended)) return 'playing';
   if (musWv && (spState.playing || window.Tunes?.state().on)) return 'music';
   if (window.Party?.on) return 'party';
@@ -4246,7 +4342,7 @@ async function pushRemote() {
   // the battery of the controllers and headsets (shown fixed at the top of the phone page) and your Spotify playlists (playable on the phone itself)
   const bat = window.Pad?.chips?.() || [];
   const spl = (data.spLists || []).map((x) => ({ name: x.name, icon: x.icon || '🎵', uri: String(x.uri || ''), url: String(x.uri || '').replace(/^spotify:collection:tracks$/, 'https://open.spotify.com/collection/tracks').replace(/^spotify:(playlist|album|artist|track|show|episode):(\w+).*$/, 'https://open.spotify.com/$1/$2') })).filter((x) => /^https:/.test(x.url));
-  pv.remoteState({ acc: getComputedStyle(document.body).getPropertyValue('--accent').trim(), games, lib, watch, shows, shots, torrents, bat, spl, spWeb: !!data.settings.spWeb, musicApp: musicNow()?.id || 'spotify', ytl: data.ytLists || [], ytStats: ytLite(), name: data.user?.name || '', lang: data.settings.lang || 'ar' });
+  pv.remoteState({ acc: getComputedStyle(document.body).getPropertyValue('--accent').trim(), games, lib, watch, shows, shots, torrents, bat, spl, spWeb: !!data.settings.spWeb, musicApp: musicNow()?.id || 'spotify', ytl: (data.ytLists || []).map((l) => (l.tracks.some((x) => /^sc:/.test(x.v)) ? { ...l, tracks: l.tracks.map((x) => (/^sc:/.test(x.v) ? { ...x, v: '' } : x)) } : l)), ytStats: ytLite(), /* (the phone plays from YouTube only) */ name: data.user?.name || '', lang: data.settings.lang || 'ar' });
 }
 setInterval(() => pushRemote(), 15000); setTimeout(pushRemote, 4000); setTimeout(() => { if (data?.settings?.ytKey) pv.remoteYtKey?.(data.settings.ytKey); }, 2500);
 // keep each stored track tiny
@@ -4258,7 +4354,7 @@ function ytStat(c) {
   const sec = Math.max(0, Math.min(1800, Number(c.sec) || 0)); if (sec < 20) return; // ignore quick skips
   const k = ytDayKey(); (st.days[k] ||= [0, 0]); st.days[k][0] += sec; st.days[k][1] += 1;
   const keys = Object.keys(st.days); if (keys.length > 420) keys.sort((a, b) => new Date(a) - new Date(b)).slice(0, keys.length - 420).forEach((x) => delete st.days[x]);
-  if (c.v) { const sg = (st.songs[c.v] ||= { t: c.t, a: c.a, n: 0, sec: 0 }); sg.n++; sg.sec += sec; sg.t = c.t || sg.t; sg.a = c.a || sg.a; }
+  if (c.v) { const sg = (st.songs[c.v] ||= { t: c.t, a: c.a, n: 0, sec: 0 }); sg.n++; sg.sec += sec; sg.t = c.t || sg.t; if (c.th) sg.th = c.th; sg.a = c.a || sg.a; }
   if (c.a) { const ar = (st.artists[c.a] ||= { n: 0, sec: 0 }); ar.n++; ar.sec += sec; }
   save();
 }
@@ -4267,7 +4363,7 @@ function ytLite() {
   if (!st) return { week, total: 0, songs: [], artists: [] };
   let total = 0; for (const k in st.days) total += st.days[k][0];
   const top = (o) => Object.entries(o || {}).sort((a, b) => b[1].sec - a[1].sec).slice(0, 8);
-  return { week, total: Math.round(total / 60), songs: top(st.songs).map(([v, x]) => ({ v, t: x.t, a: x.a, n: x.n, m: Math.round(x.sec / 60) })), artists: top(st.artists).map(([a, x]) => ({ a, n: x.n, m: Math.round(x.sec / 60) })) };
+  return { week, total: Math.round(total / 60), songs: top(Object.fromEntries(Object.entries(st.songs || {}).filter(([v]) => !/^sc:/.test(v)))).map(([v, x]) => ({ v, t: x.t, a: x.a, n: x.n, m: Math.round(x.sec / 60) })), artists: top(st.artists).map(([a, x]) => ({ a, n: x.n, m: Math.round(x.sec / 60) })) };
 }
 function ytWeekMin() { const st = data.ytStats; if (!st) return 0; let s = 0; for (let i = 0; i < 7; i++) { const d = st.days[ytDayKey(Date.now() - i * 864e5)]; if (d) s += d[0]; } return Math.round(s / 60); }
 window.ytStats = () => data.ytStats || { days: {}, songs: {}, artists: {} };
@@ -4286,7 +4382,7 @@ pv.onRemote((c) => {
     return;
   }
   // started on the phone while it was playing here: this one waits
-  if (c.type === 'webPause') { if (openItem?.id === c.id && !$('#webWrap').hidden) { try { pv.videoCtl($('#wvHost webview').getWebContentsId(), 'pause'); } catch {} } return; }
+  if (c.type === 'webPause') { if (openItem?.id === c.id && (window.wvOff || !$('#webWrap').hidden)) { try { pv.videoCtl($('#wvHost webview').getWebContentsId(), 'pause'); } catch {} } return; }
   if (c.type === 'musicOpen') { openSpotify(); const m = musicNow(); if (m?.kind === 'app' && m.id !== 'spotify') openMusicApp(m); return; }
   if (c.type === 'musicPlay') { if (c.uri) return void playList({ uri: c.uri, name: c.name || '' }); const x = (data.spLists || [])[c.i]; if (x) playList(x); return; }
   if (c.type === 'musicFind') { const m = musicNow(); if (window.Tunes?.on()) return void window.Tunes.find(c.q); if (m?.search) { if (musWv) musLoad(m.search + encodeURIComponent(c.q)); else (data.settings.musicAt ||= {})[m.id] = m.search + encodeURIComponent(c.q); goPage('music'); } else if (m) openMusicApp(m); return; }
@@ -4304,7 +4400,7 @@ pv.onRemote((c) => {
   if (c.type === 'fav') { const f = findItem(c.id); if (f) { f.item.fav = !!c.on; save(); if (page()?.id === f.page.id) renderPage(); pushRemote(); } return; }
   if (c.type === 'launch') { const f = findItem(c.id); pv.log('phone: open ' + (f ? f.item.name : 'missing ' + c.id)); if (f) {
     // already on the screen at that episode: it plays, instead of loading all over again (unless you moved on on the phone)
-    if (openItem === f.item && !$('#webWrap').hidden && !(f.item._phoneAt > (f.item._openAt || 0))) { try { pv.videoCtl($('#wvHost webview').getWebContentsId(), 'play'); } catch {} }
+    if (openItem === f.item && (window.wvOff || !$('#webWrap').hidden) && !(f.item._phoneAt > (f.item._openAt || 0))) { try { pv.videoCtl($('#wvHost webview').getWebContentsId(), 'play'); } catch {} }
     else launchItem(f.item);
     toast(`📱 ${f.item.name} من الجوال`);
   } }

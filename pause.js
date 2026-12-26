@@ -86,7 +86,7 @@ window.DTF = (loc, opts) => { const c = {}; return { format: (d) => { const l = 
   window.addEventListener('DOMContentLoaded', () => {
     // A game started while you watch something here (on a second screen): the video keeps playing at full speed and only
     // the rest of the app rests. Close the video and the full pause takes over.
-    const webOpen = () => { const w = document.getElementById('webWrap'); return !!w && !w.hidden; };
+    const webOpen = () => { const w = document.getElementById('webWrap') || window.POP?.q('#webWrap'); return !!w && (!w.hidden || w.classList.contains('wv-off')); }; // (wv-off: the video is out in its own small window)
     let gameOn = false;
     const settle = (why) => {
       if (gameOn && webOpen()) { pv.restWeb?.(true); apply('watch', why || 'game + video'); }
@@ -97,9 +97,9 @@ window.DTF = (loc, opts) => { const c = {}; return { format: (d) => { const l = 
     const ww = document.getElementById('webWrap');
     // a site open in the app: everything behind it (moving scenery, blur, animations) stops drawing, so moving the mouse
     // over the video or its bar (which makes the player redraw) doesn't make it stutter
-    const webOn = () => document.body.classList.toggle('web-on', webOpen());
+    const webOn = () => document.body.classList.toggle('web-on', !!ww && !ww.hidden);
     if (ww) { new MutationObserver(webOn).observe(ww, { attributes: true, attributeFilter: ['hidden'] }); webOn(); }
-    if (ww) new MutationObserver(() => { if (gameOn) settle('video ' + (webOpen() ? 'opened' : 'closed')); }).observe(ww, { attributes: true, attributeFilter: ['hidden'] });
+    if (ww) new MutationObserver(() => { if (gameOn) settle('video ' + (webOpen() ? 'opened' : 'closed')); }).observe(ww, { attributes: true, attributeFilter: ['hidden', 'class'] });
     pv.restGet?.().then((m) => { if (m) { gameOn = true; settle('already on'); } }).catch(() => {});
     // watching full screen inside the app: the rest of the app rests
     new MutationObserver(() => {

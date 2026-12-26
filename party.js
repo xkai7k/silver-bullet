@@ -13,7 +13,7 @@
     // a free relay for when the two networks can't reach each other directly (mobile data, strict routers): without it the
     // picture never arrived there, only the "what's playing" messages
     { urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443', 'turns:openrelay.metered.ca:443?transport=tcp'], username: 'openrelayproject', credential: 'openrelayproject' }];
-  const $ = (s) => document.querySelector(s);
+  const $ = (s) => document.querySelector(s) || window.POP?.q(s) || null;
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const api = window.api || {};
 
@@ -279,11 +279,11 @@
   // ---- your side: the panel and the "watching with you" strip ----
   function toastP(m) { try { window.toast ? window.toast(m) : null; } catch {} const t = $('#toast'); if (t && !window.toast) { t.textContent = m; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 2600); } }
   function drawViewers() {
-    const bar = $('#partyBar'); if (!bar) return;
+    // it's told on the "watch with me" button itself (a strip of its own used to stay over the video, in full screen too)
+    const btn = $('#wvParty'); if (!btn) return;
     const names = party ? [...party.guests.values()].filter(isOpen).map((g) => g.name) : [];
-    bar.hidden = !party;
-    bar.innerHTML = party ? `<span class="pb-dot ${party.online ? 'on' : ''}"></span>${names.length ? `👀 يتابع معك: <b>${names.map(esc).join('، ')}</b>` : 'تابع معي شغّال… محد دخل للحين'}${party.sharing ? '<span class="pb-live">🔴 شاشتك ظاهرة لهم</span>' : ''}` : '';
-    bar.onclick = () => openPanel();
+    btn.innerHTML = party ? `<span class="pb-dot ${party.sharing ? 'live' : party.online ? 'on' : ''}"></span>👥 تابع معي${names.length ? ` <b>${names.length}</b>` : ''}` : '👥 تابع معي';
+    btn.title = !party ? 'خل غيرك يتابع معك برابط أو باركود' : names.length ? names.join('، ') : 'محد دخل للحين';
     drawPanel();
   }
   function drawPanel() {
@@ -353,7 +353,7 @@
 
   // the app is closing / reloading: tell the friends, so their page reconnects instead of waiting
   window.addEventListener('beforeunload', () => { if (!party) return; for (const g of party.guests.values()) { try { sendTo(g, '{"t":"restart"}'); } catch {} } });
-  const btn = $('#wvParty'); if (btn) btn.onclick = start;
+  const btn = $('#wvParty'); if (btn) btn.onclick = () => (party && $('#partyPanel') ? $('#partyPanel').remove() : start());
   // leaving the watch screen ends it
   $('#wvClose')?.addEventListener('click', () => stop());
   window.Party = { start, stop, get on() { return !!party; } };

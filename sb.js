@@ -301,7 +301,7 @@
   // opened again, Windows woke up) a stopped or broken background video starts again by itself
   const ownCheck = () => {
     const B = document.body.classList, v0 = own.querySelector('video');
-    if (B.contains('win-away') || B.contains('web-on')) { v0?.pause(); return; } // nobody sees it: it rests
+    if (B.contains('win-away') || B.contains('web-on') || B.contains('bg-rest')) { v0?.pause(); return; } // nobody sees it: it rests
     if (B.contains('sb-rest') || document.hidden) return;
     const f = data?.settings?.customBg; if (!f) return; // (no data yet while the app is starting)
     if (own.dataset.src !== f || !own.firstElementChild) { own.dataset.src = ''; SB.applyLook(); return; }
@@ -309,6 +309,12 @@
     if (v.error || (v.readyState === 0 && v.networkState === 3)) { own.dataset.src = ''; SB.applyLook(); return; }
     if (v.paused) v.play().catch(() => {});
   };
+  // a video behind everything is drawn again with the whole window on every frame: it holds still while you scroll, on the songs
+  // page, and while you're in another program, so what you're doing gets the full speed
+  { let why = {}, t = 0, bt = 0; const rest = (k, on) => { if (!!why[k] === on) return; why[k] = on; document.body.classList.toggle('bg-rest', Object.values(why).some(Boolean)); };
+    window.addEventListener('scroll', () => { rest('scroll', true); clearTimeout(t); t = setTimeout(() => rest('scroll', false), 500); }, { capture: true, passive: true });
+    window.addEventListener('blur', () => { clearTimeout(bt); bt = setTimeout(() => rest('blur', true), 8000); }); window.addEventListener('focus', () => { clearTimeout(bt); rest('blur', false); });
+    SB.bgRest = rest; }
   ['focus', 'pageshow'].forEach((ev) => window.addEventListener(ev, () => setTimeout(ownCheck, 400)));
   document.addEventListener('visibilitychange', () => setTimeout(ownCheck, 400));
   new MutationObserver(ownCheck).observe(document.body, { attributes: true, attributeFilter: ['class'] });

@@ -74,7 +74,7 @@ if (!isSecondCopy) {
   }
   gpuSafe = (readJson(GPU_FILE)?.until || 0) > Date.now();
   if (gpuSafe) { app.disableHardwareAcceleration(); log('graphics card off for this app (it kept crashing)'); }
-  runNote = { start: Date.now(), seen: Date.now(), gpu: 0, clean: false }; writeJson(RUN_FILE, runNote);
+  runNote = { start: Date.now(), looked: Date.now(), gpu: 0, clean: false }; writeJson(RUN_FILE, runNote);
   setInterval(() => { runNote.seen = Date.now(); if (!runNote.clean) writeJson(RUN_FILE, runNote); }, 60000);
   process.on('exit', () => { runNote.clean = true; writeJson(RUN_FILE, runNote); });
 }
@@ -87,6 +87,36 @@ app.on('child-process-gone', (_e, d) => {
   log('graphics crashed', gpuFalls.length, 'times in 5 minutes: opening again without the graphics card');
   writeJson(GPU_FILE, { until: Date.now() + 14 * 864e5 }); byeSaid = true;
   Promise.race([saveQ, new Promise((r) => setTimeout(r, 1500))]).finally(() => { app.relaunch(fs.existsSync(INSTALLED_EXE) && !TEST_COPY ? { execPath: INSTALLED_EXE, args: [] } : undefined); app.exit(0); });
+});
+
+// ---------- A slow way of drawing ----------
+// Capture and "tweak" programs (NVIDIA's overlay, Windhawk…) hook the usual way Windows programs draw, and on some PCs that holds
+// every program like this one to ~30 pictures a second. Drawing through Vulkan goes around them. The page measures it once in a
+// while (gpu:speed); the way that turned out faster is used from the next start. If Vulkan ever crashes, it's given up for good.
+const DRAW_FILE = path.join(app.getPath('userData'), 'draw.json');
+let draw = {}; try { draw = JSON.parse(fs.readFileSync(DRAW_FILE, 'utf8')); } catch {}
+const saveDraw = (o) => { Object.assign(draw, o); try { fs.writeFileSync(DRAW_FILE, JSON.stringify(draw)); } catch {} };
+const vulkan = process.platform === 'win32' && !gpuSafe && draw.vulkan === true;
+if (vulkan) app.commandLine.appendSwitch('use-angle', 'vulkan');
+app.on('child-process-gone', (_e, d) => { if (vulkan && d.type === 'GPU' && !/clean-exit|killed/.test(d.reason)) { saveDraw({ vulkan: false, gaveUp: true }); log('drawing: Vulkan crashed, back to the usual way from the next start'); } });
+ipcMain.handle('gpu:speed', (_e, r = {}) => { // { idle, draw } pictures a second
+  log('drawing speed', JSON.stringify(r), vulkan ? 'vulkan' : 'usual'); if (process.platform !== 'win32' || gpuSafe) return { ok: false };
+  if (r.idle < 50) return { ok: false, busy: true }; // the PC was busy with something else: this says nothing
+  if (!vulkan) { saveDraw({ usual: r.draw, looked: Date.now() }); if (!draw.gaveUp && r.idle >= 50 && r.draw < r.idle * .55 && r.draw < 45) { saveDraw({ vulkan: true, fast: 0 }); return { ok: true, better: true }; } }
+  else { saveDraw({ fast: r.draw, looked: Date.now() }); if (r.draw < (draw.usual || 0) * 1.1) { saveDraw({ vulkan: false, gaveUp: true }); log('drawing: Vulkan is no faster here, back to the usual way'); } }
+  return { ok: true };
+});
+ipcMain.handle('gpu:due', () => (vulkan && !draw.fast) || Date.now() - (draw.looked || 0) > (vulkan ? 7 : 1) * 864e5);
+
+const popWins = new Map(), POP_FILE = () => path.join(app.getPath('userData'), 'pop.json');
+ipcMain.on('pop:focus', (_e, n) => { const w = n ? popWins.get(n) : mainWin; if (!w) return; if (w.isMinimized()) w.restore(); w.show(); w.focus(); });
+ipcMain.on('pop:full', (_e, n, on) => popWins.get(n)?.setFullScreen(!!on));
+// pulled out of the app with the mouse: it stays under it until the button is let go. Let go at the edge: that half of the screen, or all of it from the top
+const popHold = { win: null, t: 0, stop() { clearInterval(popHold.t); popHold.win = null; } };
+ipcMain.on('pop:follow', (_e, n, on) => {
+  if (on) { const w = popWins.get(n); if (!w) return; const a = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea, W = Math.min(1100, Math.round(a.width * .55)), H = Math.round(W * .62); popHold.stop(); popHold.win = w; const put = () => { try { const c = screen.getCursorScreenPoint(); w.setBounds({ x: Math.round(c.x - W / 2), y: c.y - 20, width: W, height: H }); } catch { popHold.stop(); } }; put(); popHold.t = setInterval(put, 12); return; }
+  const w = popHold.win; popHold.stop(); if (!w || w.isDestroyed()) return; const c = screen.getCursorScreenPoint(), a = screen.getDisplayNearestPoint(c).workArea, h = Math.round(a.width / 2);
+  if (c.x >= a.x + a.width - 14) w.setBounds({ x: a.x + a.width - h, y: a.y, width: h, height: a.height }); else if (c.x <= a.x + 14) w.setBounds({ x: a.x, y: a.y, width: h, height: a.height }); else if (c.y <= a.y + 8) w.maximize(); w.focus();
 });
 
 function createWindow() {
@@ -108,6 +138,18 @@ function createWindow() {
       backgroundThrottling: false, // the episode stays smooth while you're in another window
     },
   });
+  // the watch page or the songs out in a window of their own (pop.js): a real window, at the right half of the screen the mouse is on
+  win.webContents.setWindowOpenHandler(({ url, frameName }) => {
+    const n = /^sb-pop-(\w+)$/.exec(frameName || '')?.[1]; if (!n || url !== 'about:blank') return { action: 'deny' };
+    const a = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea, w = Math.max(560, Math.round(a.width / 2)); let b = { x: a.x + a.width - w, y: a.y, width: w, height: a.height };
+    try { const k = JSON.parse(fs.readFileSync(POP_FILE(), 'utf8'))[n]; if (k && screen.getAllDisplays().some((d) => k.x < d.bounds.x + d.bounds.width - 80 && k.x + k.width > d.bounds.x + 80 && k.y >= d.bounds.y - 10 && k.y < d.bounds.y + d.bounds.height - 60)) b = k; } catch {}
+    return { action: 'allow', overrideBrowserWindowOptions: { ...b, minWidth: 460, minHeight: 300, show: false, frame: true, titleBarStyle: 'hidden', titleBarOverlay: { color: '#12151c', symbolColor: '#e9edf5', height: 46 }, autoHideMenuBar: true, backgroundColor: '#0b0d12', icon: path.join(__dirname, 'assets', 'icon.png'), alwaysOnTop: false, parent: undefined, webPreferences: { webviewTag: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } } };
+  });
+  win.webContents.on('did-create-window', (pw, { frameName }) => {
+    const n = String(frameName).slice(7); popWins.set(n, pw); pw.setMenu(null); pw.showInactive(); let t = 0; const keep = () => { clearTimeout(t); t = setTimeout(() => { try { if (pw.isFullScreen() || pw.isMinimized() || pw.isMaximized()) return; let o = {}; try { o = JSON.parse(fs.readFileSync(POP_FILE(), 'utf8')); } catch {} o[n] = pw.getBounds(); fs.writeFileSync(POP_FILE(), JSON.stringify(o)); } catch {} }, 600); };
+    pw.on('move', keep); pw.on('resize', keep); pw.on('closed', () => { clearTimeout(t); if (popWins.get(n) === pw) popWins.delete(n); if (popHold.win === pw) popHold.stop(); });
+    pw.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  });
   win.webContents.on('console-message', (_e, level, message, line, sourceId) => {
     if (level >= 2) log('console:', message, `(${String(sourceId).split('/').pop()}:${line})`);
   });
@@ -119,6 +161,7 @@ function createWindow() {
   win.on('responsive', () => { if (hang) log('window responding again'); clearTimeout(hang); hang = null; });
   win.webContents.on('did-fail-load', (_e, code, desc) => log('load failed:', code, desc));
   win.loadFile(path.join(__dirname, 'index.html'));
+  win.on('closed', () => { try { miniWin?.destroy(); } catch {} for (const w of popWins.values()) try { w.destroy(); } catch {} });
   win.on('close', (ev) => { // say goodbye first, then really quit
     if (byeSaid || win.webContents.isDestroyed()) return;
     ev.preventDefault(); byeSaid = true; win.webContents.send('app:bye');
@@ -972,46 +1015,8 @@ ipcMain.handle('emu:update', (ev) => {
   return emuInstalling;
 });
 
-// ---------- Discord Rich Presence (optional) ----------
-// Shows "playing <game>" on your Discord profile. Does nothing until a free Discord App ID is set in settings,
-// so it can never affect startup. Talks to the local Discord app over its own pipe; all of it is wrapped so a
-// failure is silent (Discord not open, old version, etc.).
-const discordRP = (() => {
-  const netSock = require('net'), os = require('os');
-  let sock = null, connected = false, clientId = '', connecting = false, pending;
-  const sockPath = (i) => (process.platform === 'win32' ? '\\\\?\\pipe\\discord-ipc-' + i : path.join(os.tmpdir(), 'discord-ipc-' + i));
-  const frame = (op, obj) => { const j = Buffer.from(JSON.stringify(obj)); const b = Buffer.alloc(8 + j.length); b.writeInt32LE(op, 0); b.writeInt32LE(j.length, 4); j.copy(b, 8); return b; };
-  const drop = () => { try { sock?.destroy(); } catch {} sock = null; connected = false; connecting = false; };
-  function tryPipe(i, cid, done) {
-    if (i > 9) { connecting = false; return done(false); }
-    let s, settled = false;
-    try { s = netSock.createConnection(sockPath(i)); } catch { return done(false); }
-    const next = () => { if (settled) return; settled = true; try { s.destroy(); } catch {} tryPipe(i + 1, cid, done); };
-    s.on('connect', () => { try { s.write(frame(0, { v: 1, client_id: cid })); } catch {} });
-    s.on('data', () => { if (settled) return; settled = true; sock = s; connected = true; connecting = false; done(true); });
-    s.on('error', next);
-    s.on('close', () => { if (s === sock) drop(); });
-  }
-  const push = (name) => {
-    if (!sock || !connected) return;
-    const activity = name ? { details: ('يلعب ' + name).slice(0, 120), state: 'عبر Silver Bullet', timestamps: { start: Date.now() }, assets: { large_image: 'logo', large_text: 'Silver Bullet' } } : null;
-    try { sock.write(frame(1, { cmd: 'SET_ACTIVITY', args: { pid: process.pid, activity }, nonce: String(Date.now()) })); } catch {}
-  };
-  return {
-    update(cid, name) {
-      try {
-        if (!cid) return; // no App ID yet → stay completely inert
-        if (connected && clientId === cid) return push(name);
-        pending = name;
-        if (connecting) return;
-        if (sock) drop();
-        clientId = cid; connecting = true;
-        tryPipe(0, cid, (ok) => { if (ok) push(pending); });
-      } catch {}
-    }
-  };
-})();
-ipcMain.handle('discord:set', (_e, cid, name) => { try { discordRP.update(cid || '', name || null); } catch {} return true; });
+// ---------- Discord: what you're listening to and playing (discord.js) ----------
+try { require('./discord')({ ipcMain, log, app }); } catch (e) { log('discord:', e.message); }
 
 function walk(dir, depth, out, exts, limit = 5000) {
   if (depth < 0 || out.length > limit) return;
@@ -2117,6 +2122,7 @@ function mediaHelper() {
 // What you listen with is your choice: Spotify, another program on the PC (Apple Music, Cider, TIDAL…) or a site that plays inside
 // the app (SoundCloud, YouTube Music…). The bar, the pad and the phone all ask here, whichever it is.
 let musicCfg = { kind: 'app', match: 'Spotify', proc: 'spotify' }, musicWcId = 0;
+const siteWcs = new Set(), isMusic = (id) => id === musicWcId || siteWcs.has(id); ipcMain.on('songs:site', (_e, id) => { const c = webContents.fromId(Number(id) || 0); if (c && !siteWcs.has(c.id)) { siteWcs.add(c.id); const n = c.id; c.once('destroyed', () => siteWcs.delete(n)); } }); // (a music site you're signing in to: its sign-in windows open)
 const musicWc = () => { const c = musicWcId ? webContents.fromId(musicWcId) : null; return c && !c.isDestroyed() ? c : null; };
 const musicJs = (code, wait = 4000) => { const c = musicWc(); return c ? Promise.race([c.executeJavaScript(`window.__sbMus ? window.__sbMus.${code} : null`, true).catch(() => null), new Promise((z) => setTimeout(() => z(null), wait))]) : Promise.resolve(null); };
 const musicClean = (x) => String(x || '').replace(/[^\w .|!-]/g, '').slice(0, 120);
@@ -3072,7 +3078,8 @@ ipcMain.handle('video:ctl', (_e, wcId, what, arg) => eachFrame(wcId, (f) => f.ex
 const VIDEO_JS = `(() => {
   ${PICK_VIDEO}
   if (!v) return null;
-  return { t: v.currentTime, d: len(v), playing: !v.paused, ended: v.ended, k: location.host + location.pathname };
+  const b = v.getBoundingClientRect();
+  return { t: v.currentTime, d: len(v), playing: !v.paused, ended: v.ended, k: location.host + location.pathname, big: b.width * b.height > innerWidth * innerHeight * .2 };
 })()`;
 // The frame that holds the video is remembered: asked first next time, so a site full of ad frames isn't searched every
 // second or two (that searching is what made pages stutter). When it isn't found, a full look happens at most every 6 s.
@@ -3112,7 +3119,7 @@ ipcMain.handle('video:state', (_e, wcId) => eachFrame(wcId, (f) => f.executeJava
 // each frame over the page around it, so the video fills the window (and the window fills the screen).
 const FS_PREP = `(() => { if (window.__sbFsP) return; window.__sbFsP = 1;
   const allow = (f) => { try { if (!f.hasAttribute('allowfullscreen')) f.setAttribute('allowfullscreen', ''); const a = f.getAttribute('allow') || '';
-    if (!/fullscreen \\*/.test(a)) f.setAttribute('allow', (a.split(';').filter((x) => x.trim() && !/^\\s*fullscreen/.test(x)).join(';') + '; fullscreen *').replace(/^; /, '')); } catch {} };
+    if (!/fullscreen \\*/.test(a) || !/picture-in-picture \\*/.test(a)) f.setAttribute('allow', (a.split(';').filter((x) => x.trim() && !/^\\s*(fullscreen|picture-in-picture)/.test(x)).join(';') + '; fullscreen *; picture-in-picture *').replace(/^; /, '')); } catch {} };
   document.querySelectorAll('iframe').forEach(allow);
   try { new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) { if (n.tagName === 'IFRAME') allow(n); else if (n.firstElementChild) n.querySelectorAll('iframe').forEach(allow); } }).observe(document, { childList: true, subtree: true }); } catch {}
   const say = (x) => console.debug('__sbfs:' + x);
@@ -3142,6 +3149,7 @@ const FS_LIB = `const clear = () => { document.getElementById('sbFsCss')?.remove
     for (let e = up(el); e && e !== document.documentElement; e = up(e)) e.classList.add('sbFsA');
     dispatchEvent(new Event('resize')); setTimeout(() => dispatchEvent(new Event('resize')), 300); };`;
 const fillOn = new Set(); // web tabs whose video the app is stretching
+const peekOn = new Set(); ipcMain.on('web:peek', (_e, id) => peekOn.add(id)); // the top bar is showing over this tab: said once, when the mouse is back on the page
 async function videoFill(wcId, on) {
   const wc = webContents.fromId(wcId); if (!wc || wc.isDestroyed()) return false;
   const all = () => { try { return wc.mainFrame.framesInSubtree; } catch { return []; } };
@@ -3170,6 +3178,40 @@ async function videoFill(wcId, on) {
   fillOn.add(wcId); return true;
 }
 ipcMain.handle('video:fill', (_e, wcId, on) => videoFill(wcId, on));
+// The video in a small window of its own (Chrome's own picture-in-picture): the same video goes on playing, nothing is loaded or
+// drawn twice, so it costs nothing. 'on' | 'err …'; asked with nothing, it says how it is
+ipcMain.handle('video:pip', async (_e, wcId, on) => (await eachFrame(wcId, (f) => f.executeJavaScript(`(async () => { ${PICK_VIDEO}
+  const p = document.pictureInPictureElement; ${on === undefined ? "const id = (x) => performance.timeOrigin + '|' + x.currentSrc; return p ? { on: true, paused: p.paused, id: id(p) } : v ? { on: false, paused: v.paused, id: id(v) } : null;" : on ? "if (!v) return null; if (p === v) return 'on'; v.removeAttribute('disablepictureinpicture'); try { v.disablePictureInPicture = false; } catch {} try { await v.requestPictureInPicture(); return 'on'; } catch (e) { return 'err ' + e.name + ' ' + e.message; }" : "if (p) await document.exitPictureInPicture().catch(() => {}); return p ? 'off' : null;"} })()`, true))) || null);
+
+// ---------- The songs in a small window of their own (always on top, moved and sized as you like) ----------
+// It stays (the button on the player), or comes at the bottom right for five seconds with a key you choose: over a game or another
+// program, without taking the keyboard from it. The mouse on it keeps it there
+let miniWin = null, miniFlash = false, miniT = 0; const MINI_FILE = () => path.join(app.getPath('userData'), 'mini.json');
+const miniGo = (ms) => { clearTimeout(miniT); miniT = setTimeout(() => { if (miniFlash) try { miniWin?.hide(); mainWin?.webContents.send('mini:cmd', 'hidden'); } catch {} }, ms); };
+const miniCorner = () => { const a = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea; return { width: 390, height: 172, x: a.x + a.width - 390 - 14, y: a.y + a.height - 172 - 14 }; };
+function miniOpen(flash) {
+  if (miniWin && !miniWin.isDestroyed()) {
+    if (flash && !miniFlash && miniWin.isVisible()) { miniWin.moveTop(); return true; } // it's already out to stay
+    miniFlash = flash; try { miniWin.setFocusable(!flash); if (flash) miniWin.setBounds(miniCorner()); else { clearTimeout(miniT); const b = miniSaved(); if (b) miniWin.setBounds(b); } miniWin.setAlwaysOnTop(true, flash ? 'screen-saver' : 'floating'); } catch {}
+    miniWin.showInactive(); miniWin.moveTop(); if (flash) miniGo(5000); return true;
+  }
+  miniFlash = flash; const b = (!flash && miniSaved()) || null, a = screen.getPrimaryDisplay().workArea;
+  miniWin = new BrowserWindow({ ...(flash ? miniCorner() : b || { width: 380, height: 148, x: a.x + a.width - 400, y: a.y + a.height - 170 }), minWidth: 300, minHeight: 112, frame: false, show: false, resizable: true, maximizable: false, fullscreenable: false, skipTaskbar: true, focusable: !flash, backgroundColor: '#12151c', title: 'Silver Bullet', icon: path.join(__dirname, 'assets', 'icon.png'),
+    webPreferences: { preload: path.join(__dirname, 'minipre.js'), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
+  miniWin.setAlwaysOnTop(true, flash ? 'screen-saver' : 'floating'); let t = 0; const keep = () => { if (miniFlash) return; clearTimeout(t); t = setTimeout(() => { try { if (!miniFlash) fs.writeFileSync(MINI_FILE(), JSON.stringify(miniWin.getBounds())); } catch {} }, 500); }; miniWin.on('move', keep); miniWin.on('resize', keep);
+  miniWin.once('ready-to-show', () => { miniWin?.showInactive(); if (miniFlash) miniGo(5000); }); miniWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  miniWin.on('closed', () => { miniWin = null; clearTimeout(miniT); try { mainWin?.webContents.send('mini:cmd', 'closed'); } catch {} }); miniWin.loadFile(path.join(__dirname, 'mini.html')); return true;
+}
+function miniSaved() { try { const b = JSON.parse(fs.readFileSync(MINI_FILE(), 'utf8')); return screen.getAllDisplays().some((d) => b.x > d.bounds.x - 50 && b.x < d.bounds.x + d.bounds.width - 60 && b.y >= d.bounds.y - 10 && b.y < d.bounds.y + d.bounds.height - 40) ? b : null; } catch { return null; } }
+ipcMain.handle('mini:open', (_e, flash) => miniOpen(!!flash));
+// the key itself, wherever you are. '' = none. Answers whether Windows gave it (another program may hold it)
+let songKey = ''; ipcMain.handle('song:hotkey', (_e, k) => {
+  try { if (songKey) globalShortcut.unregister(songKey); } catch {} songKey = ''; if (!k) return true;
+  try { if (globalShortcut.register(k, () => { if (miniFlash && miniWin?.isVisible()) { clearTimeout(miniT); miniWin.hide(); mainWin?.webContents.send('mini:cmd', 'hidden'); return; } miniOpen(true); mainWin?.webContents.send('mini:cmd', 'flash'); })) { songKey = k; return true; } } catch (e) { log('song key', e.message); } return false;
+});
+ipcMain.handle('mini:close', () => { try { miniWin?.close(); } catch {} return true; });
+ipcMain.on('mini:state', (_e, s) => { try { miniWin?.webContents.send('mini:state', s); } catch {} });
+ipcMain.on('mini:cmd', (e, c, v) => { if (!miniWin || e.sender !== miniWin.webContents) return; if (c === 'over') { if (miniFlash) v ? clearTimeout(miniT) : miniGo(5000); return; } if (c === 'close' && miniFlash) { clearTimeout(miniT); miniWin.hide(); mainWin?.webContents.send('mini:cmd', 'hidden'); return; } if (c === 'back') { try { if (mainWin.isMinimized()) mainWin.restore(); mainWin.show(); mainWin.focus(); } catch {} } mainWin?.webContents.send('mini:cmd', c, v); });
 ipcMain.handle('video:seek', (_e, wcId, t) => eachFrame(wcId, (f) => f.executeJavaScript(`(() => {
   ${PICK_VIDEO}
   if (!v) return null;
@@ -4085,7 +4127,7 @@ app.on('web-contents-created', (_e, contents) => {
   contents.once('destroyed', () => fillOn.delete(tabId));
   // full screen: permission for every frame as soon as it opens, and a player whose button is refused is stretched by the app instead
   const prep = (f) => { try { if (!inCheck(f)) f?.executeJavaScript(FS_PREP).catch(() => {}); } catch {} };
-  const tell = (w) => { try { contents.hostWebContents?.send('web:fill', w); } catch {} };
+  const tell = (w) => { try { mainWin?.webContents.send('web:fill', w); } catch {} };
   contents.on('did-frame-navigate', (_e2, _u, _c, _s, _main, pid, rid) => { try { prep(require('electron').webFrameMain.fromId(pid, rid)); } catch {} });
   contents.on('dom-ready', () => { try { for (const f of contents.mainFrame.framesInSubtree) prep(f); } catch {} });
   contents.on('did-navigate', () => fillOn.delete(tabId));
@@ -4094,13 +4136,13 @@ app.on('web-contents-created', (_e, contents) => {
     if (k.type !== 'keyDown') return;
     if (k.key === 'F11') { e.preventDefault(); tell('toggle'); } else if (k.key === 'Escape' && fillOn.has(tabId)) { e.preventDefault(); tell('off'); }
   });
-  let mvAt = 0; contents.on('input-event', (_e2, ie) => { if (ie.type === 'mouseMove' && fillOn.has(tabId) && Date.now() - mvAt > 800) { mvAt = Date.now(); tell('move'); } });
+  let mvAt = 0, moved = 0;
   contents.on('dom-ready', () => { const code = webFix(); if (code && !isCheck(contents.getURL())) contents.executeJavaScript(code).catch(() => {}); });
   // The page itself sent somewhere else (a full-page ad: "Use VPN to fix…", a betting site…) without you touching
   // anything: stopped, you stay on the episode. A link or button you pressed still works, and so does a site
   // moving to its own new address (topcinema.guru → topcinema.cam).
   let lastInput = 0;
-  contents.on('input-event', (_ev, ie) => { if (/^(mouseDown|mouseUp|keyDown|rawKeyDown|char|touchStart|gestureTap)$/.test(ie.type)) { lastInput = Date.now(); lastTap.set(tabId, lastInput); } });
+  contents.on('input-event', (_ev, ie) => { if (ie.type === 'mouseMove') { moved = Date.now(); if (peekOn.delete(tabId)) tell('page'); if (moved - mvAt > 800 && fillOn.has(tabId)) { mvAt = moved; tell('move'); } return; } if (/^(mouseDown|mouseUp|keyDown|rawKeyDown|char|touchStart|gestureTap)$/.test(ie.type)) { lastInput = Date.now(); lastTap.set(tabId, lastInput); } });
   const AD_HOST = /(doubleclick|googlesyndication|popads|popcash|propellerads|exoclick|exosrv|juicyads|adsterra|a-ads|hilltopads|adcash|onclickads|clickadu|trafficjunky|mgid|revcontent|taboola|outbrain|adnxs|monetag|highperformanceformat|bidgear|yllix|vpnapp|toggle-?vpn|bet|casino|1xbet|melbet|linebet|dating|clk|trk|track|redirect|go2|offer|promo|landing)/i;
   const brand = (h) => h.replace(/^www\./, '').split('.').slice(-2, -1)[0] || h;
   const near = (a, b) => { // two spellings of one site's name ("topcinema" / "topcineema"): at most one letter added or removed
@@ -4119,7 +4161,7 @@ app.on('web-contents-created', (_e, contents) => {
     try { if (detour.to && !near(brand(new URL(url).hostname), brand(new URL(detour.to).hostname))) { log(`web: landed on ad ${new URL(url).hostname}, going back`); goBackTo(); } else if (detour.to) detour.to = ''; } catch {} });
   const AD_URL = /(zoneid=|campaign|clickid|subid=|cost=|[?&]var=\d|[?&]z=\d{5,}|afu\.php|\/lander\/|popunder|smartlink)/i;
   const guard = (ev, url, kind) => {
-    if (contents.id === musicWcId) return; // music sites send you to their own sign-in pages
+    if (isMusic(contents.id)) return; // music sites send you to their own sign-in pages
     try {
       const base = kind === 'redirect' ? (navStart || contents.getURL()) : (contents.getURL() || navStart);
       const cur = new URL(base), next = new URL(url);
@@ -4139,13 +4181,13 @@ app.on('web-contents-created', (_e, contents) => {
       // then cut the chain at the next step and ask for the page again
       if (kind === 'redirect' && !detour.to && navStart && near(brand(new URL(navStart).hostname), brand(cur.hostname))) {
         if (Date.now() - detour.t > 60000) detour.n = 0;
-        if (detour.n < 3) { detour = { to: navStart, t: Date.now(), n: detour.n + 1 }; log(`web: ad detour ${cur.hostname} → ${next.hostname}, going back`); try { contents.hostWebContents?.send('web:blocked', next.hostname); } catch {} return; }
+        if (detour.n < 3) { detour = { to: navStart, t: Date.now(), n: detour.n + 1 }; log(`web: ad detour ${cur.hostname} → ${next.hostname}, going back`); try { mainWin?.webContents.send('web:blocked', next.hostname); } catch {} return; }
         // every visit goes to the ad, homepage included: the site has most likely moved to a new address
-        if (Date.now() - deadAt > 60000) { deadAt = Date.now(); log(`web: ${cur.hostname} sends every visit to ads — site moved?`); try { contents.hostWebContents?.send('web:dead', cur.hostname); } catch {} }
+        if (Date.now() - deadAt > 60000) { deadAt = Date.now(); log(`web: ${cur.hostname} sends every visit to ads — site moved?`); try { mainWin?.webContents.send('web:dead', cur.hostname); } catch {} }
       }
       ev.preventDefault();
       log(`web: blocked ${kind} ${cur.hostname} → ${next.hostname}`);
-      if (!detour.to) try { contents.hostWebContents?.send('web:blocked', next.hostname); } catch {}
+      if (!detour.to) try { mainWin?.webContents.send('web:blocked', next.hostname); } catch {}
       goBackTo();
     } catch {}
   };
@@ -4223,7 +4265,13 @@ app.on('web-contents-created', (_e, contents) => {
     };
     go();
   })()`;
-  const pfT = setInterval(() => { if (contents.isDestroyed()) return clearInterval(pfT); try { for (const f of contents.mainFrame.framesInSubtree) { if (!inCheck(f)) f.executeJavaScript(SMOOTH_FIX).catch(() => {}); if (f !== contents.mainFrame) runFix(f); } } catch {} }, 2000);
+  // (each frame gets them a few times while it loads, then only a look now and then; and never while the mouse is moving over the page:
+  // on a site full of ad frames this was a burst of work every 2 s, felt when you moved over the player's bar)
+  const seenF = new Map(); contents.on('did-frame-navigate', (_e2, _u, _c, _s, _main, pid, rid) => seenF.delete(pid + ':' + rid)); let round = 0;
+  const pfT = setInterval(() => {
+    if (contents.isDestroyed()) return clearInterval(pfT); if (Date.now() - moved < 700) return; round++;
+    try { const l = contents.mainFrame.framesInSubtree; if (seenF.size > 400) seenF.clear(); for (const f of l) { const k = fkey(f), n = seenF.get(k) || 0; if (n >= 4 && (round + k.length) % 6) continue; seenF.set(k, n + 1); if (n < 4 && !inCheck(f)) f.executeJavaScript(SMOOTH_FIX).catch(() => {}); if (f !== contents.mainFrame) runFix(f, k); } } catch {}
+  }, 2000);
   contents.once('destroyed', () => clearInterval(pfT));
   // a player that notices its ads aren't showing sends its own frame away (to google.com…): the episode vanishes.
   // A frame inside the page leaving for another site's front page by itself (you didn't click) is stopped.
@@ -4250,20 +4298,20 @@ app.on('web-contents-created', (_e, contents) => {
   contents.on('will-redirect', (ev, url, inPlace, isMainFrame) => { if ((ev.isMainFrame ?? isMainFrame) !== false) { redirecting = true; guard(ev, url || ev.url, 'redirect'); } });
   contents.setWindowOpenHandler(({ url }) => {
     // a music site's own sign-in window (Google, Apple, Facebook): a real window you can use
-    if (contents.id === musicWcId) return /^https:/i.test(url) && Date.now() - lastInput < 5000 ? { action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 720, autoHideMenuBar: true, parent: mainWin || undefined, title: 'Silver Bullet', webPreferences: { contextIsolation: true, nodeIntegration: false } } } : { action: 'deny' };
+    if (isMusic(contents.id)) return /^https:/i.test(url) && Date.now() - lastInput < 5000 ? { action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 720, autoHideMenuBar: true, parent: mainWin || undefined, title: 'Silver Bullet', webPreferences: { contextIsolation: true, nodeIntegration: false } } } : { action: 'deny' };
     try {
       const cur = new URL(contents.getURL()).hostname.replace(/^www\./, '');
       const next = new URL(url).hostname.replace(/^www\./, '');
       if (cur && (next === cur || next.endsWith('.' + cur))) { contents.loadURL(url); return { action: 'deny' }; }
     } catch {}
     // a server that opens in its own window (you pressed it): offered inside the app instead of being lost with the ads
-    if (looksPlayer(url) && Date.now() - lastInput < 1500 && !AD_HOST.test((() => { try { return new URL(url).hostname; } catch { return ''; } })())) { try { contents.hostWebContents?.send('web:popup', url); } catch {} }
+    if (looksPlayer(url) && Date.now() - lastInput < 1500 && !AD_HOST.test((() => { try { return new URL(url).hostname; } catch { return ''; } })())) { try { mainWin?.webContents.send('web:popup', url); } catch {} }
     // An ad window from a player: players wait for their ad to "open" before they play, and a refused window kept the
     // episode locked (every tap swallowed). So the window opens hidden, muted, and is closed straight away.
     return { action: 'allow', overrideBrowserWindowOptions: { show: false, width: 200, height: 200, skipTaskbar: true, focusable: false, webPreferences: { contextIsolation: true, nodeIntegration: false, backgroundThrottling: true } } };
   });
   contents.on('did-create-window', (w, d) => {
-    if (contents.id === musicWcId) return;
+    if (isMusic(contents.id)) return;
     try { w.webContents.setAudioMuted(true); } catch {}
     log('web: ad window closed unseen', String(d?.url || '').slice(0, 60));
     setTimeout(() => { try { w.destroy(); } catch {} }, 400);
@@ -4288,7 +4336,7 @@ ipcMain.handle('web:openExternal', (_e, url) => { try { if (/^https?:\/\//i.test
 // Only one Preview window: opening it again just brings the existing one to the front.
 const gotLock = !isSecondCopy;
 if (!gotLock) app.quit();
-const MAIN_FILES = ['main.js', 'preload.js', 'roms.js', 'modkit.js', 'bioskit.js', 'boot.js', 'remote.js', 'torrent.js', 'deals.js', 'webfix.js', 'songs.js'];
+const MAIN_FILES = ['main.js', 'preload.js', 'roms.js', 'modkit.js', 'bioskit.js', 'boot.js', 'remote.js', 'torrent.js', 'deals.js', 'webfix.js', 'songs.js', 'discord.js'];
 const codeStamp = () => MAIN_FILES.map((f) => { try { return fs.statSync(path.join(SRC_DIR, f)).size + ':' + Math.round(fs.statSync(path.join(SRC_DIR, f)).mtimeMs / 1000); } catch { return 0; } }).join();
 function copyPageFiles() { // html / css / js / ps from the project folder into the running app
   if (path.resolve(SRC_DIR) === path.resolve(__dirname)) return;
