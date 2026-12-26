@@ -4071,13 +4071,20 @@ const webFix = () => { if (webFixCode === null) { try { webFixCode = fs.readFile
 const PLAYER_URL = /\/(e|v|d|f|embed|player|play|iframe|watch|stream|video)\/[\w%=.-]{3,}|\/embed-[\w-]+|\/(embed|player|iframe)[\w-]*\.(html?|php)|[?&](vid|video|file|embed)=/i;
 const SHOP_HOST = /(aliexpress|shein|temu|amazon|noon|onelink|affiliate|click|promo|offer|casino|1xbet|melbet|(^|\.)ads?\d*\.)/i; // shops and ad links use the same short addresses ("s.click.aliexpress.com/e/…")
 const looksPlayer = (u) => { try { const x = new URL(u); return /^https?:$/.test(x.protocol) && !SHOP_HOST.test(x.hostname) && PLAYER_URL.test(x.pathname + x.search); } catch { return false; } };
+// "Verify you're human" pages (Cloudflare, hCaptcha, reCAPTCHA…). They refuse a browser whose page was changed, and the app's own
+// fixes (full screen, ad layers, smoothness) changed them too, so the check never passed however often you pressed it. On these pages the
+// app touches nothing: only the real services by name, or a page Cloudflare itself marks as a check. An ad dressed up as one gets nothing.
+const CHECK_URL = /^https:\/\/(challenges\.cloudflare\.com\/|([\w-]+\.)*hcaptcha\.com\/|(www\.)?(google\.com|recaptcha\.net|gstatic\.com)\/recaptcha\/|([\w-]+\.)*(arkoselabs|funcaptcha|captcha-delivery)\.com\/|[\w.-]+\/cdn-cgi\/challenge-platform\/)/i;
+const checkPages = new Set(), pageOf = (u) => String(u || '').split(/[?#]/)[0]; // pages that answered with a check, until they answer with themselves
+const isCheck = (u) => CHECK_URL.test(u || '') || checkPages.has(pageOf(u));
+const inCheck = (f) => { try { for (let i = 0; f && i < 6; i++, f = f.parent) { if (isCheck(f.url)) return true; if (/^https?:/.test(f.url)) return false; } } catch {} return false; }; // (a blank frame belongs to the one it's in)
 const lastTap = new Map(); // web tab id → when you last clicked or typed in it
 app.on('web-contents-created', (_e, contents) => {
   if (contents.getType() !== 'webview') return;
   const tabId = contents.id; contents.once('destroyed', () => lastTap.delete(tabId));
   contents.once('destroyed', () => fillOn.delete(tabId));
   // full screen: permission for every frame as soon as it opens, and a player whose button is refused is stretched by the app instead
-  const prep = (f) => { try { f?.executeJavaScript(FS_PREP).catch(() => {}); } catch {} };
+  const prep = (f) => { try { if (!inCheck(f)) f?.executeJavaScript(FS_PREP).catch(() => {}); } catch {} };
   const tell = (w) => { try { contents.hostWebContents?.send('web:fill', w); } catch {} };
   contents.on('did-frame-navigate', (_e2, _u, _c, _s, _main, pid, rid) => { try { prep(require('electron').webFrameMain.fromId(pid, rid)); } catch {} });
   contents.on('dom-ready', () => { try { for (const f of contents.mainFrame.framesInSubtree) prep(f); } catch {} });
@@ -4088,7 +4095,7 @@ app.on('web-contents-created', (_e, contents) => {
     if (k.key === 'F11') { e.preventDefault(); tell('toggle'); } else if (k.key === 'Escape' && fillOn.has(tabId)) { e.preventDefault(); tell('off'); }
   });
   let mvAt = 0; contents.on('input-event', (_e2, ie) => { if (ie.type === 'mouseMove' && fillOn.has(tabId) && Date.now() - mvAt > 800) { mvAt = Date.now(); tell('move'); } });
-  contents.on('dom-ready', () => { const code = webFix(); if (code) contents.executeJavaScript(code).catch(() => {}); });
+  contents.on('dom-ready', () => { const code = webFix(); if (code && !isCheck(contents.getURL())) contents.executeJavaScript(code).catch(() => {}); });
   // The page itself sent somewhere else (a full-page ad: "Use VPN to fix…", a betting site…) without you touching
   // anything: stopped, you stay on the episode. A link or button you pressed still works, and so does a site
   // moving to its own new address (topcinema.guru → topcinema.cam).
@@ -4159,7 +4166,7 @@ app.on('web-contents-created', (_e, contents) => {
     // another video server opened over this one (a page with its own list of servers): a real address that looks like a
     // player, or a frame that came right after you pressed something. Never hidden.
     let tapped = 0; addEventListener('pointerdown', (e) => { if (e.isTrusted && !(e.target && e.target.closest && e.target.closest('video'))) tapped = Date.now(); }, true);
-    const isServer = (f) => { if (f.tagName !== 'IFRAME') return false; const src = f.src || ''; if (!/^https?:/.test(src) || AD.test(src)) return false;
+    const isServer = (f) => { if (f.tagName !== 'IFRAME') return false; const src = f.src || ''; if (${CHECK_URL}.test(src)) return true; if (!/^https?:/.test(src) || AD.test(src)) return false;
       if (Date.now() - tapped < 4000) f.__sbMine = 1;
       return !!f.__sbMine || ${PLAYER_URL}.test(src.replace(/^https?:\\/\\/[^/]+/, '')); };
     const PROPS = ['display', 'pointer-events', 'visibility', 'width', 'height'];
@@ -4202,7 +4209,7 @@ app.on('web-contents-created', (_e, contents) => {
   })()`;
   // also every 2 s into every frame (a player can load in ways that skip the event above); it runs once per page
   const playerFrames = new Set(); const fkey = (f) => { try { return f.processId + ':' + f.routingId; } catch { return ''; } };
-  const runFix = (f, key = fkey(f)) => f.executeJavaScript(PLAYER_FIX).then((v) => { if (v) playerFrames.add(key); else playerFrames.delete(key); }).catch(() => {});
+  const runFix = (f, key = fkey(f)) => inCheck(f) ? null : f.executeJavaScript(PLAYER_FIX).then((v) => { if (v) playerFrames.add(key); else playerFrames.delete(key); }).catch(() => {});
   // Sites loop decoration animations forever (a pulsing button over a full-screen background): in the app that made the
   // whole page redraw, and the episode dropped half its frames (the page drew 20 times a second instead of 160). Endless
   // loops are paused, every 2 s; nothing near the video is touched, and one-time animations (menus opening) still run.
@@ -4216,13 +4223,13 @@ app.on('web-contents-created', (_e, contents) => {
     };
     go();
   })()`;
-  const pfT = setInterval(() => { if (contents.isDestroyed()) return clearInterval(pfT); try { for (const f of contents.mainFrame.framesInSubtree) { f.executeJavaScript(SMOOTH_FIX).catch(() => {}); if (f !== contents.mainFrame) runFix(f); } } catch {} }, 2000);
+  const pfT = setInterval(() => { if (contents.isDestroyed()) return clearInterval(pfT); try { for (const f of contents.mainFrame.framesInSubtree) { if (!inCheck(f)) f.executeJavaScript(SMOOTH_FIX).catch(() => {}); if (f !== contents.mainFrame) runFix(f); } } catch {} }, 2000);
   contents.once('destroyed', () => clearInterval(pfT));
   // a player that notices its ads aren't showing sends its own frame away (to google.com…): the episode vanishes.
   // A frame inside the page leaving for another site's front page by itself (you didn't click) is stopped.
   contents.on('will-frame-navigate', (e) => {
     try {
-      if (e.isMainFrame) return;
+      if (e.isMainFrame || isCheck(e.url) || inCheck(e.frame)) return;
       // the page around the player gave the frame a new address: that's you picking another server
       if (e.initiator && e.frame && fkey(e.initiator) !== fkey(e.frame)) return;
       const cur = new URL(e.frame?.url || 'about:blank'), next = new URL(e.url);
@@ -4456,11 +4463,13 @@ app.whenReady().then(() => {
     // a site that forbids full screen in its headers: that line alone is dropped, the rest stays
     wses.webRequest.onHeadersReceived({ urls: ['*://*/*'], types: ['mainFrame', 'subFrame'] }, (d, cb) => {
       const h = d.responseHeaders || {}; let hit = false;
+      if (Object.keys(h).some((k) => /^cf-mitigated$/i.test(k) && /challenge/i.test(h[k]))) { checkPages.add(pageOf(d.url)); log('web: verification page', pageOf(d.url).slice(0, 80)); } else checkPages.delete(pageOf(d.url));
       for (const k of Object.keys(h)) if (/^(permissions|feature)-policy$/i.test(k) && h[k].some((x) => /fullscreen/i.test(x))) { hit = true; const sep = /^p/i.test(k) ? ',' : ';'; h[k] = h[k].map((x) => x.split(sep).filter((y) => !/^\s*fullscreen/i.test(y)).join(sep)).filter((x) => x.trim()); if (!h[k].length) delete h[k]; }
       cb(hit ? { responseHeaders: h } : {});
     });
     wses.webRequest.onBeforeRequest({ urls: ['*://*/*'], types: ['script', 'subFrame', 'image', 'ping', 'stylesheet', 'webSocket'] }, (d, cb) => {
       seenTypes[d.resourceType] = (seenTypes[d.resourceType] || 0) + 1;
+      if (CHECK_URL.test(d.url)) return cb({}); // a real check always loads
       let host = ''; try { host = new URL(d.url).hostname; } catch {}
       if (isAd(host)) {
         if (d.resourceType === 'subFrame') {
