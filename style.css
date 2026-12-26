@@ -1951,3 +1951,26 @@ body.home #view .hl-resume .resume-row { gap: 10px 12px; }
 .upd-cover b { display: block; font-size: 26px; margin-bottom: 8px; }
 .upd-cover span { opacity: .75; font-size: 16px; }
 @keyframes updIn { from { opacity: 0; } }
+/* the music page: pick what you listen with */
+.mus-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 10px; }
+.mus-bar .chip { display: inline-flex; align-items: center; gap: 7px; }
+.mus-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--c, #888); flex: none; }
+#view:has(.mus-bar) #spDockArea { height: calc(100vh - 78px - 40px - 52px); }
+#spDockArea.mus-web { background: var(--card); }
+#musHost { position: fixed; z-index: 4; overflow: hidden; border-radius: 14px; background: #111; }
+#musHost.away { left: -20000px !important; pointer-events: none; }
+#musHost webview { width: 100%; height: 100%; display: flex; }
+.mus-pick { max-width: 1100px; margin: 10px auto; }
+.mus-pick h3 { margin: 18px 2px 10px; font-size: 17px; }
+.mus-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+.mus-card { display: flex; align-items: center; gap: 12px; padding: 14px 16px; min-height: 68px; border-radius: 16px; border: 1px solid var(--border); background: var(--card); color: inherit; font: inherit; cursor: pointer; text-align: start; }
+.mus-card:hover, .mus-card:focus-visible { background: var(--card-hover); }
+.mus-card.on { outline: 2px solid var(--accent); }
+.mus-card i, .mus-now i.big { width: 38px; height: 38px; border-radius: 12px; background: var(--c, #666); display: grid; place-items: center; font-style: normal; font-size: 19px; color: #fff; flex: none; }
+.mus-card b { display: block; font-size: 15px; } .mus-card small { color: var(--muted); font-size: 12.5px; }
+.mus-now { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; padding: 20px; }
+.mus-now img { width: min(280px, 38vh); aspect-ratio: 1; object-fit: cover; border-radius: 18px; box-shadow: 0 18px 50px #0008; }
+.mus-now i.big { width: 110px; height: 110px; font-size: 52px; border-radius: 30px; }
+.mus-now b { font-size: 24px; } .mus-now small { color: var(--muted); font-size: 16px; }
+.mus-ctrl { display: flex; gap: 12px; align-items: center; } .mus-ctrl button { min-width: 52px; min-height: 48px; font-size: 20px; }
+#spotifyBar .sp-logo .mus-logo { width: 24px; height: 24px; border-radius: 50%; background: var(--c, #666); color: #fff; display: grid; place-items: center; font-size: 13px; }

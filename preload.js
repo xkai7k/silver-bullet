@@ -49,6 +49,8 @@ contextBridge.exposeInMainWorld('api', {
   videoCtl: (wcId, what, arg) => ipcRenderer.invoke('video:ctl', wcId, what, arg),
   qrSvg: (text) => ipcRenderer.invoke('qr:svg', text),
   mediaKey: (k) => ipcRenderer.invoke('media:key', k),
+  musicSet: (c, id) => ipcRenderer.invoke('music:set', c, id),
+  musicApps: () => ipcRenderer.invoke('music:apps'),
   spotifyNow: () => ipcRenderer.invoke('spotify:now'),
   mediaNow: (thumb) => ipcRenderer.invoke('media:now', thumb),
   spDockShow: (r) => ipcRenderer.invoke('spdock:show', r),

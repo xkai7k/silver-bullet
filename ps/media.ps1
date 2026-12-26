@@ -1,5 +1,5 @@
 # Reads what Spotify (or any player) is playing from Windows' media controls.
-# Commands on stdin, one JSON answer per line on stdout:  get [thumb] | seek <seconds>
+# Commands on stdin, one JSON answer per line on stdout:  get [thumb] | seek <seconds> | play | key next/prev/playpause | use <program name>
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 [Console]::InputEncoding = [System.Text.Encoding]::UTF8
@@ -13,8 +13,20 @@ function Await($op, [Type]$t) { $task = $asTask.MakeGenericMethod($t).Invoke($nu
 [Windows.Storage.Streams.IContentTypeProvider, Windows.Storage.Streams, ContentType = WindowsRuntime] | Out-Null
 $mgr = Await ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
 
+$want = 'Spotify'
 function Session {
   $all = $mgr.GetSessions()
+  if ($script:want -ne 'Spotify') {
+    # another program: by its name ("Apple Music" = AppleMusic...); if Windows calls it something else, whatever is playing now, but never a browser or this app
+    foreach ($w in $script:want.Split('|')) {
+      $k = ($w -replace '[^A-Za-z0-9]', '').ToLower(); if (-not $k) { continue }
+      $m = $all | Where-Object { (($_.SourceAppUserModelId -replace '[^A-Za-z0-9]', '').ToLower()).Contains($k) } | Select-Object -First 1
+      if ($m) { return $m }
+    }
+    $c = $mgr.GetCurrentSession()
+    if ($c -and $c.SourceAppUserModelId -notmatch 'spotify|chrome|brave|msedge|firefox|opera|electron|silver') { return $c }
+    return $null
+  }
   $sp = $all | Where-Object { $_.SourceAppUserModelId -like '*Spotify*' } | Select-Object -First 1
   if ($sp) { return $sp }
   # Spotify's web player playing in Brave (the app can run it there in the background instead of the Spotify app)
@@ -29,10 +41,17 @@ while ($true) {
   if ($null -eq $line) { break }
   # every request starts with an id, and the answer carries it back (answers can't get mixed up)
   $id = ''; if ($line -match '^(\d+) (.*)$') { $id = $Matches[1]; $line = $Matches[2] }
+  if ($line -like 'use *') { $script:want = $line.Substring(4).Trim(); continue }
   try {
     $s = Session
     if (-not $s) { Out @{ id = $id; ok = $true; none = $true }; continue }
     $parts = $line.Split(' ')
+    if ($parts[0] -eq 'key') {
+      if ($parts[1] -eq 'next') { $r = Await ($s.TrySkipNextAsync()) ([bool]) }
+      elseif ($parts[1] -eq 'prev') { $r = Await ($s.TrySkipPreviousAsync()) ([bool]) }
+      else { $r = Await ($s.TryTogglePlayPauseAsync()) ([bool]) }
+      Out @{ id = $id; ok = $r }; continue
+    }
     if ($parts[0] -eq 'play') { $r = Await ($s.TryPlayAsync()) ([bool]); Out @{ id = $id; ok = $r }; continue }
     if ($parts[0] -eq 'seek') {
       $ticks = [long]([double]$parts[1] * 10000000)

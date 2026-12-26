@@ -278,6 +278,7 @@ module.exports = function setupRemote({ ipcMain, app, net, log, wakeHelper, webR
       return { ok: true, running: true, playing: !!r.playing, title: r.title || '', artist: r.artist || '', album: r.album || '', pos: Number(r.pos) || 0, dur: Number(r.dur) || 0, at: Number(r.updated) || Date.now(), art: await songArt(r.title, r.artist), vol: cfg.vol ?? null };
     }
     if (c.type === 'spPc') { // a playlist from the phone opens in Spotify on the PC
+      if (!c.uri && !/^spotify:/.test((state.spl || [])[Number(c.i)]?.uri || '')) { send({ type: 'musicPlay', i: Number(c.i) }); return { ok: true }; }
       const x = c.uri && /^spotify:[a-z]+(:[\w]+)*$/.test(c.uri) ? { uri: c.uri, name: '💚' } : (state.spl || [])[Number(c.i)]; if (!x || !/^spotify:/.test(x.uri)) return { ok: false };
       if (state.spWeb && global.sbSpWeb) await global.sbSpWeb(x.uri); else await require('electron').shell.openExternal(x.uri).catch(() => {});
       send({ type: 'toast', msg: `📱 🎵 ${x.name}` }); return { ok: true };
@@ -353,11 +354,12 @@ module.exports = function setupRemote({ ipcMain, app, net, log, wakeHelper, webR
 
     if (c.type === 'spFind') { // look for a song in Spotify on the PC
       const q = String(c.q || '').slice(0, 100).trim(); if (!q) return { ok: false };
+      if (state.musicApp && state.musicApp !== 'spotify') { send({ type: 'musicFind', q }); return { ok: true }; }
       if (state.spWeb && global.sbSpWeb) await global.sbSpWeb('https://open.spotify.com/search/' + encodeURIComponent(q)); else await require('electron').shell.openExternal('spotify:search:' + encodeURIComponent(q)).catch(() => {});
       return { ok: true };
     }
     if (c.type === 'musicSeek') { const r = await mediaAsk('seek ' + Math.max(0, Number(c.t) || 0)); return { ok: !!r?.ok }; }
-    if (c.type === 'musicOpen') { if (state.spWeb && global.sbSpWeb) await global.sbSpWeb('spotify:'); else await require('electron').shell.openExternal('spotify:').catch(() => {}); send({ type: 'toast', msg: '📱 🎵 فتحت سبوتيفاي' }); return { ok: true }; }
+    if (c.type === 'musicOpen') { if (state.musicApp && state.musicApp !== 'spotify') { send({ type: 'musicOpen' }); return { ok: true }; } if (state.spWeb && global.sbSpWeb) await global.sbSpWeb('spotify:'); else await require('electron').shell.openExternal('spotify:').catch(() => {}); send({ type: 'toast', msg: '📱 🎵 فتحت سبوتيفاي' }); return { ok: true }; }
     if (c.type === 'media' && /^(playpause|next|prev)$/.test(c.key)) { await mediaKey(c.key); return ({ ok: true }); }
     if (c.type === 'volume') { const v = Math.max(0, Math.min(100, Math.round(Number(c.level) || 0))); cfg.vol = v; saveCfg(); const r = await setVolume(v, 'spotify'); if (r === 'none') await setVolume(v, 'master'); return ({ ok: true, vol: v }); }
     if (c.type === 'magnet' && /^magnet:\?/i.test(c.link || '')) { const r = await torAdd(c.link); send({ type: 'toast', msg: '📱 بدأ تحميل من الجوال' }); return (r || { ok: false }); }

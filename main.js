@@ -2097,6 +2097,7 @@ function mediaHelper() {
   const script = path.join(__dirname, 'ps', 'media.ps1');
   if (!fs.existsSync(script)) return null;
   mediaProc = spawn('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script], { windowsHide: true });
+  if (musicCfg.match !== 'Spotify') mediaProc.stdin.write(`0 use ${musicCfg.match}\n`);
   mediaProc.stdout.setEncoding('utf8');
   mediaProc.stdout.on('data', (d) => {
     mediaBuf += d;
@@ -2113,7 +2114,37 @@ function mediaHelper() {
   mediaProc.on('exit', () => { mediaProc = null; for (const j of mediaJobs.values()) j.resolve({ ok: false }); mediaJobs.clear(); });
   return mediaProc;
 }
-function mediaAsk(cmd, wait = 8000) {
+// What you listen with is your choice: Spotify, another program on the PC (Apple Music, Cider, TIDAL…) or a site that plays inside
+// the app (SoundCloud, YouTube Music…). The bar, the pad and the phone all ask here, whichever it is.
+let musicCfg = { kind: 'app', match: 'Spotify', proc: 'spotify' }, musicWcId = 0;
+const musicWc = () => { const c = musicWcId ? webContents.fromId(musicWcId) : null; return c && !c.isDestroyed() ? c : null; };
+const musicJs = (code, wait = 4000) => { const c = musicWc(); return c ? Promise.race([c.executeJavaScript(`window.__sbMus ? window.__sbMus.${code} : null`, true).catch(() => null), new Promise((z) => setTimeout(() => z(null), wait))]) : Promise.resolve(null); };
+const musicClean = (x) => String(x || '').replace(/[^\w .|!-]/g, '').slice(0, 120);
+ipcMain.handle('music:set', (_e, c = {}, wcId) => {
+  musicCfg = { kind: c.kind === 'web' ? 'web' : 'app', match: musicClean(c.match) || 'Spotify', proc: musicClean(c.proc) };
+  musicWcId = Number(wcId) || 0; if (mediaProc) try { mediaProc.stdin.write(`0 use ${musicCfg.match}\n`); } catch {}
+  return true;
+});
+// the listening programs on this PC (whatever is in the Start menu)
+const MUSIC_PROG = /(spotify|apple music|^itunes|cider|tidal|deezer|amazon music|anghami|sound ?cloud|youtube music|yt music|qobuz|musicbee|foobar2000|aimp|winamp|media ?monkey|vlc|^media player|windows media player|groove|plexamp|nuclear|audirvana|roon|clementine|strawberry|dopamine|harmonoid|feishin|tunein|podcast)/i;
+let musicProgs = { at: 0, list: [] };
+ipcMain.handle('music:apps', () => new Promise((resolve) => {
+  if (process.platform !== 'win32' || Date.now() - musicProgs.at < 60000) return resolve(musicProgs.list);
+  const ps = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-StartApps | % { $_.Name + \"`t\" + $_.AppID }";
+  execFile('powershell', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true, timeout: 20000, maxBuffer: 4e6 }, (_err, out) => {
+    const list = String(out || '').split(/\r?\n/).map((l) => l.split('\t')).filter(([n, id]) => n && id && MUSIC_PROG.test(n) && !/uninstall|website|release notes|skinned|reset|https?:/i.test(n + ' ' + id)).map(([name, id]) => ({ name: name.trim(), id: id.trim() }));
+    musicProgs = { at: list.length ? Date.now() : 0, list }; resolve(list);
+  });
+}));
+async function mediaAsk(cmd, wait = 8000) {
+  if (musicCfg.kind === 'web') {
+    if (/^get/.test(cmd)) return (await musicJs('get()')) || { ok: true, none: true };
+    if (/^seek /.test(cmd)) return { ok: !!(await musicJs(`seek(${Number(cmd.slice(5)) || 0})`)) };
+    return { ok: !!(await musicJs("key('play')")) };
+  }
+  return mediaAskPc(cmd, wait);
+}
+function mediaAskPc(cmd, wait = 8000) {
   return new Promise((resolve) => {
     const p = mediaHelper();
     if (!p) return resolve({ ok: false });
@@ -2210,7 +2241,7 @@ app.on('will-quit', () => { try { dockProc?.stdin.end(); } catch {} });
 
 // ---------- Spotify: what's playing (read from the Spotify window title) ----------
 ipcMain.handle('spotify:now', async () => { // asks the media helper that's already running: no new PowerShell every few seconds
-  if (process.platform !== 'win32') return { running: false };
+  if (process.platform !== 'win32' && musicCfg.kind !== 'web') return { running: false };
   const r = await mediaAsk('get', 6000);
   if (!r || !r.ok || r.none) return { running: false };
   return { running: true, playing: !!r.playing, artist: r.artist || '', track: r.title || '' };
@@ -2986,7 +3017,14 @@ ipcMain.handle('file:trash', async (_e, files) => { let n = 0; for (const f of f
 ipcMain.handle('data:open', () => shell.openPath(app.getPath('userData')));
 // Spotify's own volume in the Windows mixer (or the whole PC when Spotify isn't making sound)
 ipcMain.handle('media:volume', (_e, level, target) => setAppVolume(level, target));
-function setAppVolume(level, target) { return new Promise((resolve) => {
+async function setAppVolume(level, target) {
+  if (!target || target === 'spotify') { // "the music", whatever plays it
+    if (musicCfg.kind === 'web') return (await musicJs(`vol(${Math.max(0, Math.min(100, Number(level) || 0)) / 100})`)) ? 'music' : 'none';
+    target = musicCfg.proc || 'spotify';
+  }
+  return volumeRun(level, target);
+}
+function volumeRun(level, target) { return new Promise((resolve) => {
   if (process.platform !== 'win32') return resolve('none');
   execFile('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'ps', 'volume.ps1'), String(Math.round(Number(level) || 0)), String(target || 'spotify')], { windowsHide: true, timeout: 15000 }, (err, out, errOut) => {
     const last = String(out || '').trim().split(/\r?\n/).pop() || '';
@@ -3177,7 +3215,15 @@ ipcMain.handle('video:hash', async (_e, wcId) => {
 // ---------- Music (media keys control Spotify or whatever player is active) ----------
 const MEDIA_VK = { playpause: 0xB3, next: 0xB0, prev: 0xB1, volup: 0xAF, voldown: 0xAE };
 ipcMain.handle('media:key', (_e, key) => mediaKeyPress(key));
-function mediaKeyPress(key) { return new Promise((resolve) => {
+async function mediaKeyPress(key) {
+  if (/^(playpause|next|prev)$/.test(key)) {
+    if (musicCfg.kind === 'web' && musicWc()) return !!(await musicJs(`key('${key}')`));
+    // another program: told directly (the keyboard's media keys go to whatever played last); the keys are the fallback
+    if (musicCfg.kind === 'app' && musicCfg.match !== 'Spotify') { const r = await mediaAskPc('key ' + key, 5000); if (r?.ok && !r.none) return true; }
+  }
+  return mediaVk(key);
+}
+function mediaVk(key) { return new Promise((resolve) => {
   const vk = MEDIA_VK[key];
   if (!vk || process.platform !== 'win32') return resolve(false);
   const ps = `Add-Type -Name K -Namespace W -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte b, byte s, uint f, System.UIntPtr e);'; [W.K]::keybd_event(${vk},0,1,[UIntPtr]::Zero); [W.K]::keybd_event(${vk},0,3,[UIntPtr]::Zero)`;
@@ -4053,6 +4099,7 @@ app.on('web-contents-created', (_e, contents) => {
     try { if (detour.to && !near(brand(new URL(url).hostname), brand(new URL(detour.to).hostname))) { log(`web: landed on ad ${new URL(url).hostname}, going back`); goBackTo(); } else if (detour.to) detour.to = ''; } catch {} });
   const AD_URL = /(zoneid=|campaign|clickid|subid=|cost=|[?&]var=\d|[?&]z=\d{5,}|afu\.php|\/lander\/|popunder|smartlink)/i;
   const guard = (ev, url, kind) => {
+    if (contents.id === musicWcId) return; // music sites send you to their own sign-in pages
     try {
       const base = kind === 'redirect' ? (navStart || contents.getURL()) : (contents.getURL() || navStart);
       const cur = new URL(base), next = new URL(url);
@@ -4182,6 +4229,8 @@ app.on('web-contents-created', (_e, contents) => {
   contents.on('will-navigate', (ev, url) => { if ((ev.isMainFrame ?? true) !== false) guard(ev, url || ev.url, 'navigate'); });
   contents.on('will-redirect', (ev, url, inPlace, isMainFrame) => { if ((ev.isMainFrame ?? isMainFrame) !== false) { redirecting = true; guard(ev, url || ev.url, 'redirect'); } });
   contents.setWindowOpenHandler(({ url }) => {
+    // a music site's own sign-in window (Google, Apple, Facebook): a real window you can use
+    if (contents.id === musicWcId) return /^https:/i.test(url) && Date.now() - lastInput < 5000 ? { action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 720, autoHideMenuBar: true, parent: mainWin || undefined, title: 'Silver Bullet', webPreferences: { contextIsolation: true, nodeIntegration: false } } } : { action: 'deny' };
     try {
       const cur = new URL(contents.getURL()).hostname.replace(/^www\./, '');
       const next = new URL(url).hostname.replace(/^www\./, '');
@@ -4194,6 +4243,7 @@ app.on('web-contents-created', (_e, contents) => {
     return { action: 'allow', overrideBrowserWindowOptions: { show: false, width: 200, height: 200, skipTaskbar: true, focusable: false, webPreferences: { contextIsolation: true, nodeIntegration: false, backgroundThrottling: true } } };
   });
   contents.on('did-create-window', (w, d) => {
+    if (contents.id === musicWcId) return;
     try { w.webContents.setAudioMuted(true); } catch {}
     log('web: ad window closed unseen', String(d?.url || '').slice(0, 60));
     setTimeout(() => { try { w.destroy(); } catch {} }, 400);
