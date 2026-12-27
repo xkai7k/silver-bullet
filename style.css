@@ -254,6 +254,7 @@ html body #ctx.ctx { animation-play-state: running !important; } /* (the app's a
 .ctx-tiles { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 5px; padding: 0 2px; }
 .ctx .ctx-tiles button { flex-direction: column; justify-content: center; gap: 3px; padding: 9px 4px 8px; font-size: 12.5px; background: rgba(127, 127, 127, .13); } .ctx .ctx-tiles button:hover { background: rgba(127, 127, 127, .26); } .ctx .ctx-tiles button > i { font-size: 19px; } .ctx .ctx-tiles button > span { max-width: 100%; } .ctx .ctx-tiles .on { background: color-mix(in srgb, var(--accent) 28%, transparent); }
 .ctx:has(.ctx-tiles) { width: 292px; }
+.tn-acts .btn.on { background: color-mix(in srgb, var(--accent) 24%, transparent); color: var(--accent); border-color: var(--accent); } .tn-acts .tn-rb.on { background: color-mix(in srgb, var(--accent) 24%, transparent); color: var(--accent); }
 .ctx button:hover { background: rgba(127, 127, 127, .2); }
 .ctx button.danger { color: #ff6b6b; }
 .ctx hr { border: 0; border-top: 1px solid var(--border); margin: 5px 8px; }

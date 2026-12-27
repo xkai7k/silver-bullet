@@ -76,17 +76,17 @@
     fresh(v);
   }
   async function prepare() { // the next song's page, before it's needed
-    const x = rep() === 'one' || sleep === 'song' ? null : Q[qi + 1] || (rep() === 'all' ? Q[0] : null), k = x && x.t + x.v + clip + seq; if (!x || (!wv && !sp) || ripe === k) return; ripe = k; if (spOf(x)) return; const me = seq;
+    const x = (rep() === 'one' && !arm) || sleep === 'song' ? null : Q[qi + 1] || (rep() === 'all' ? Q[0] : null), k = x && x.t + x.v + clip + seq; if (!x || (!wv && !sp) || ripe === k) return; ripe = k; if (spOf(x)) return; const me = seq;
     if (!x.v) { const m = await ask('match', { t: { t: x.t, a: x.a, d: x.d } }); if (!m) return; Object.assign(x, { v: m.v, th: m.th || x.th, d: x.d || m.d }); } if (clip) await findClip(x); if (me !== seq || !st.on) return;
     if (x.u) scUrl.set(x.v, x.u); const v = playV(x); if (v === wv?._v || nxt?._v === v) return; dropNext(); nxt = view(v, true);
   }
   const stopEngine = () => { spStop(); dropNext(); if (wv) { wv.remove(); if (musWv === wv) musWv = null; wv = null; ready = false; musTell(); } };
   function send() { const c = cur(); if (!ready || !c?.v) return; const at = resumeAt; resumeAt = 0; js(`load(${JSON.stringify({ v: playV(c), id: c.v, t: c.t, a: c.a, al: c.al || '', d: c.d || 0, th: art(c, 500), at })})`); }
-  const count = () => { const c = cur(); if (heardAt) { heard += (Date.now() - heardAt) / 1000; heardAt = 0; } if (c?.v && heard >= 20) ytStat({ v: c.v, t: c.t, a: c.a, th: c.th, sec: heard }); heard = 0; };
+  let heardOf = null; const count = () => { const c = heardOf;  if (heardAt) { heard += (Date.now() - heardAt) / 1000; heardAt = 0; } if (c?.v && heard >= 20) ytStat({ v: c.v, t: c.t, a: c.a, th: c.th, sec: heard }); heard = 0; };
 
   async function start(at = 0) { // plays Q[qi]
     const c = cur(), me = ++seq; if (!c) return;
-    if (abOf !== c) { ab = null; abOf = c; } count(); window.Music?.pauseForApp?.(); clearTimeout(idleT);
+    if (abOf !== c) { ab = null; abOf = c; } count(); heardOf = c; window.Music?.pauseForApp?.(); clearTimeout(idleT);
     st = { on: true, wait: true, pos: at, dur: c.d || 0, at: Date.now(), ad: false, skip: false }; resumeAt = at; lyr = null; paint(true);
     if (spOf(c)) { D().recent = [slim(c), ...(D().recent || []).filter((x) => !same(x, c))].slice(0, 60); save(); keepQ(); tellApp(); if (!c.v) ask('match', { t: { t: c.t, a: c.a, d: c.d } }).then((m) => { if (m && !c.v) { Object.assign(c, { v: m.v, th: m.th || c.th }); if (cur() === c) { paint(true); if (nowTab === 'lyr') loadLyrics(); } } }); if (nowTab === 'lyr') loadLyrics(); if (D().more !== false && !rep() && Q.length - qi <= 2) fill(); return spStart(c, at, me); } spStop();
     if (c.o && !real().asked && inElectron) askReal(); if (c.u) scUrl.set(c.v, c.u);
@@ -143,7 +143,7 @@
     draw_(); here().appendChild(d); d.addEventListener('close', () => d.remove()); d.showModal();
   }
   // speed, a part that repeats, a soft change between songs
-  const sendMore = () => { js(`rate(${rate})`); js(`fade(${!!D().fade})`); };
+  const sendMore = () => { js(`rate(${rate})`); js(`fade(${!!D().fade})`); js(`deck(${D().skin === 'cd' && D().scr !== 0})`); };
   function tools() {
     const c = cur(), d = document.createElement('dialog'); d.className = 'tn-fx tn-more'; let a = ab?.[0] ?? null;
     const sw = (k, t, s_, on_) => `<button type="button" class="tn-sw2" data-k="${k}" role="switch" aria-checked="${on_}"><span><b>${t}</b><small>${s_}</small></span><i></i></button>`;
@@ -163,7 +163,7 @@
     const add = l.filter((x) => !Q.some((y) => same(x, y))).slice(0, 25).map((x) => ({ ...slim(x), auto: true })); if (add.length) { Q.push(...add); keepQ(); drawQueue(); }
   }
   async function next(auto, skipBad) {
-    if (!Q.length) return;
+    if (!Q.length) return; if (arm && Q.length > 1) return armNow(); arm = null;
     if (auto && !skipBad && rep() === 'one') return start();
     if (qi + 1 >= Q.length && D().more !== false && rep() !== 'all') await fill();
     if (qi + 1 < Q.length) qi++; else if (rep() === 'all') qi = 0; else { st.on = st.wait = false; js("key('pause')"); count(); paint(); tellApp(); return; }
@@ -179,11 +179,31 @@
   }
   function key(k) { if (k === 'next') next(); else if (k === 'prev') prev(); else toggle(k === 'play' ? true : k === 'pause' ? false : undefined); }
   const mix = (l) => { l = [...l]; for (let i = l.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [l[i], l[j]] = [l[j], l[i]]; } return l; };
+  // An option you press (shuffle, smart shuffle, mix, repeat...) is switched on, it doesn't cut the song you're hearing: that one ends first and
+  // then what you chose begins. Pressing it again switches it off. With nothing playing it starts right away.
+  let arm = null, mode = null, making = '';
+  const kOf = (a, l) => a + (a === 'station' ? '' : '|' + l.length + '|' + (l[0]?.t || '')), isOn = (a, l) => (making || arm?.k || mode?.k || '') === kOf(a, l);
+  const newTail = () => { ripe = ''; dropNext(); keepQ(); drawQueue(); paint(); };
+  function later(a, base, l, rep_) { // true: it waits for the end of this song
+    const k = kOf(a, base), c = cur(); making = ''; l = l.filter((x) => x.t); if (!l.length) return false;
+    if (!c || !st.on) { D().rep = rep_; save(); play(l, 0, { asis: true }); mode = { k, base }; paint(); return false; }
+    const was = arm?.was || { q: Q, i: qi, mode }, n = l.findIndex((x) => same(x, c));
+    if (n >= 0) l = rep_ === 'all' ? [...l.slice(n + 1), ...l.slice(0, n + 1)] : l.length > 1 ? l.filter((x) => !same(x, c)) : l;
+    Q = [c, ...l.map(slim)]; qi = 0; arm = { k, base, rep: rep_, was }; newTail(); toast('تفعّل، ويبدأ أول ما تخلص الأغنية'); return true;
+  }
+  function armNow(i = 1) { const a = arm; arm = null; mode = { k: a.k, base: a.base }; Q.splice(0, 1); qi = Math.max(0, i - 1); D().rep = a.rep; save(); keepQ(); start(); drawQueue(); }
+  function turnOff() {
+    making = ''; if (arm) { Q = arm.was.q; qi = arm.was.i; mode = arm.was.mode; arm = null; }
+    else if (mode) { const b = mode.base, n = b.findIndex((x) => same(x, cur())); mode = null; if (rep()) D().rep = ''; Q = [...Q.slice(0, qi + 1), ...[...b.slice(n + 1), ...b.slice(0, Math.max(0, n))].map(slim)]; save(); }
+    newTail(); toast('انطفى');
+  }
+  const shuf = (l) => { if (isOn('mixall', l)) return turnOff(); later('mixall', l, mix(l), rep() === 'one' ? '' : rep()); };
+  const marks = () => { for (const a of ['mixall', 'smartall', 'loopall', 'mixlike', 'station']) { const b = body.querySelector(`[data-act="${a}"]`); if (!b) continue; const v = isOn(a, open_?.tracks || []); if (b.classList.contains('on') !== v) { b.classList.toggle('on', v); b.setAttribute('aria-pressed', v); } } };
   function play(list, i = 0, o = {}) { // a list from song i on (shuffled when shuffle is on), or one song and then songs like it
     list = (list || []).filter((x) => x.t); if (!list.length) return;
     const first = list[i] || list[0]; let q = list.map(slim), at = Math.max(0, list.indexOf(first));
     if (!o.asis && (o.shuffle || (D().shuffle && list.length > 1))) { const f = q[at]; q = o.shuffle && !o.keep ? mix(q) : [f, ...mix(q.filter((x) => x !== f))]; at = 0; }
-    Q = q; qi = at; bad = 0; start(); drawQueue();
+    arm = mode = null; making = ''; Q = q; qi = at; bad = 0; start(); drawQueue();
   }
   const playOne = (x) => { play([x]); };
   const addNext = (x) => { if (!cur()) return playOne(x); Q.splice(qi + 1, 0, slim(x)); keepQ(); drawQueue(); toast(`"${x.t}" بعد هذي`); };
@@ -221,7 +241,7 @@
     d.innerHTML = `<h2>شفل بين قوائمك</h2><p class="hint">علّم على القوائم اللي تبيها، من أي موقع كانت، وتنخلط مع بعض بدون تكرار.</p><div class="tn-bl">${all.map((x, i) => `<button type="button" data-i="${i}" role="checkbox"><span class="tn-th">${img(art({ th: x.cover || (x.bare ? '' : x.tracks[0]?.th || x.tracks[0]?.cv) }, 120)) || `<i>${x.like ? IC.heart : IC.note}</i>`}</span><span class="tn-tt"><b dir="auto">${esc(x.name)}</b><small>${num(x.tracks.length)}${site(x.src) ? ` • <bdi>${esc(site(x.src))}</bdi>` : ''}</small></span><i class="tick"></i></button>`).join('')}</div><div class="actions"><button type="button" class="btn ghost" data-every></button><button type="button" class="btn ghost" data-save>اجمعها في قائمة</button><button type="button" class="btn primary" data-go></button></div>`;
     const go_ = d.querySelector('[data-go]'), ev = d.querySelector('[data-every]'), paint_ = () => { const n = songs().length; d.querySelectorAll('[data-i]').forEach((b) => b.setAttribute('aria-checked', on_.has(all[b.dataset.i]))); go_.textContent = n ? `شفل ${num(n)}` : 'شفل'; go_.disabled = d.querySelector('[data-save]').disabled = !n; ev.textContent = on_.size === all.length ? 'شيل الكل' : 'علّم الكل'; };
     d.querySelectorAll('[data-i]').forEach((b) => b.onclick = () => { const x = all[b.dataset.i]; on_.has(x) ? on_.delete(x) : on_.add(x); paint_(); }); ev.onclick = () => { if (on_.size === all.length) on_.clear(); else all.forEach((x) => on_.add(x)); paint_(); };
-    go_.onclick = () => { const l = songs(); D().blend = all.filter((x) => on_.has(x)).map((x) => x.src || x.name); D().rep = ''; save(); d.close(); play(l, 0, { shuffle: true }); toast(`شفل بين ${on_.size === 1 ? 'قائمة وحدة' : on_.size === 2 ? 'قائمتين' : on_.size + (on_.size < 11 ? ' قوائم' : ' قائمة')}، ${num(l.length)}`, 4000); };
+    go_.onclick = () => { const l = songs(); D().blend = all.filter((x) => on_.has(x)).map((x) => x.src || x.name); save(); d.close(); later('blend', l, mix(l), ''); toast(`شفل بين ${on_.size === 1 ? 'قائمة وحدة' : on_.size === 2 ? 'قائمتين' : on_.size + (on_.size < 11 ? ' قوائم' : ' قائمة')}، ${num(l.length)}`, 4000); };
     d.querySelector('[data-save]').onclick = () => { const l = songs(), n = [...on_].map((x) => x.name).slice(0, 3).join(' + ').slice(0, 60); d.close(); lists().push({ name: n, tracks: l.map((x) => ({ ...x })), cover: l.find((x) => x.th)?.th || '', ...(l.some((x) => !x.v && !x.no) ? { todo: true } : {}) }); save(); pushRemote(); go({ k: 'mine', n: lists().length - 1 }); lookUp(); };
     here().appendChild(d); d.addEventListener('close', () => d.remove()); paint_(); d.showModal();
   }
@@ -406,9 +426,9 @@
   }
   function skinBox() {
     const d = document.createElement('dialog'); d.className = 'tn-skins'; d.innerHTML = `<h2>شكل صفحة الأغاني</h2><div>${SKINS.map(([k, n]) => `<button type="button" data-k="${k}" class="${(D().skin || '') === k ? 'on' : ''}"><span class="tn-pv" data-skin="${k}"><u></u><i></i><i></i><i></i><i></i><i></i><i></i><s></s><em></em></span><b>${n}</b></button>`).join('')}</div><div class="tn-day" ${D().skin ? '' : 'hidden'}><span>الإضاءة</span><div class="seg"><button type="button" data-day="">ليلي</button><button type="button" data-day="1">نهاري</button></div></div><div class="tn-day tn-scr" hidden><span>امسك الأسطوانة وحكّها، ويطلع صوتها</span><div class="seg"><button type="button" data-scr="1">شغّال</button><button type="button" data-scr="0">مطفي</button></div></div><div class="actions"><button type="button" class="btn primary" data-x>تم</button></div>`;
-    const day = () => { d.querySelectorAll('[data-day]').forEach((b) => b.classList.toggle('on', !!b.dataset.day === !!D().day)); d.querySelector('.tn-day').hidden = !D().skin; d.querySelector('.tn-scr').hidden = D().skin !== 'cd'; d.querySelectorAll('[data-scr]').forEach((b) => b.classList.toggle('on', (b.dataset.scr === '1') === (D().scr !== 0))); }, put_ = () => { save(); applySkin(); root.classList.remove('grown'); day(); paint(true); draw(); musPlace(); };
+    const day = () => { d.querySelectorAll('[data-day]').forEach((b) => b.classList.toggle('on', !!b.dataset.day === !!D().day)); d.querySelector('.tn-day').hidden = !D().skin; d.querySelector('.tn-scr').hidden = D().skin !== 'cd'; d.querySelectorAll('[data-scr]').forEach((b) => b.classList.toggle('on', (b.dataset.scr === '1') === (D().scr !== 0))); }, put_ = () => { save(); applySkin(); sendMore(); root.classList.remove('grown'); day(); paint(true); draw(); musPlace(); };
     here().appendChild(d); d.addEventListener('close', () => d.remove()); d.showModal(); day(); d.querySelector('[data-x]').onclick = () => d.close(); d.querySelectorAll('.tn-day [data-day]').forEach((b) => b.onclick = () => { D().day = b.dataset.day ? 1 : 0; put_(); });
-    d.querySelectorAll('[data-scr]').forEach((b) => b.onclick = () => { D().scr = Number(b.dataset.scr); save(); day(); });
+    d.querySelectorAll('[data-scr]').forEach((b) => b.onclick = () => { D().scr = Number(b.dataset.scr); save(); day(); sendMore(); });
     d.querySelectorAll('[data-k]').forEach((b) => b.onclick = () => { D().skin = b.dataset.k; d.querySelectorAll('[data-k]').forEach((x) => x.classList.toggle('on', x === b)); put_(); });
   }
 
@@ -419,7 +439,7 @@
       <div class="seg tn-seg"><button data-act="home">اكتشف</button><button data-act="lib">مكتبتي</button></div>
       <button class="tn-ib tn-out" data-act="pop" title="افصلها في نافذة لحالها (أو امسكها من فوق واسحبها)">${IC.win}</button><button class="tn-ib" data-act="skin" title="شكل الصفحة">${IC.paint}</button><button class="tn-ib" data-act="menu" title="خيارات">${IC.dots}</button><button class="tn-ib tn-pb" data-act="page" title="افتحها كصفحة">${IC.big}</button><button class="tn-ib tn-pb" data-act="close" title="إغلاق">${IC.x}</button></header>
     <div class="tn-sug" hidden></div><div class="tn-body"></div></section>
-    <button class="tn-ib tn-bx" data-act="big" title="رجوع">${IC.x}</button><aside class="tn-now"><div class="tn-art" data-act="grow"><img alt="" hidden><i>${IC.note}</i><svg class="tn-arm" viewBox="0 0 200 200" aria-hidden="true"><defs><linearGradient id="tnM" x1="0" x2="1"><stop offset="0" stop-color="#8d9096"/><stop offset=".45" stop-color="#fbfbfc"/><stop offset="1" stop-color="#8b8e94"/></linearGradient><radialGradient id="tnB" cx=".38" cy=".32"><stop offset="0" stop-color="#fff"/><stop offset=".55" stop-color="#b9bcc2"/><stop offset="1" stop-color="#6c6f75"/></radialGradient></defs><circle cx="180" cy="26" r="15" fill="#0005"/><circle cx="180" cy="24" r="14" fill="url(#tnB)"/><g class="tn-armg"><rect x="174" y="2" width="12" height="13" rx="3" fill="url(#tnM)"/><path d="M180 14V92C180 112 176 120 171 131" fill="none" stroke="#0004" stroke-width="4.500" transform="translate(-2 2)"/><path d="M180 14V92C180 112 176 120 171 131" fill="none" stroke="url(#tnM)" stroke-width="3.600" stroke-linecap="round"/><g transform="rotate(24 171 131)"><rect x="166.500" y="128" width="9" height="18" rx="2" fill="#1b1c1f"/><rect x="169.500" y="143" width="3" height="5" rx="1" fill="#d8b45c"/></g></g><circle cx="180" cy="24" r="6" fill="#2a2b2e"/><circle cx="180" cy="24" r="2.600" fill="#d9dbdf"/></svg></div><div class="seg tn-sc"><button data-act="song">الأغنية</button><button data-act="clip">الكليب</button></div>
+    <button class="tn-ib tn-bx" data-act="big" title="رجوع">${IC.x}</button><aside class="tn-now"><div class="tn-art" data-act="grow"><span class="tn-vin" aria-hidden="true"><svg viewBox="-100 -100 200 200"><g fill="none"><circle r="97.600" class="tn-dots" stroke-width="1.700" stroke-dasharray="1.700 3.411"/><circle r="84" stroke="#000" stroke-width="1.5" opacity=".5"/><circle r="72" stroke="#000" stroke-width="1.5" opacity=".5"/><circle r="60" stroke="#000" stroke-width="1.5" opacity=".5"/><circle r="49" stroke="#000" stroke-width="1.5" opacity=".5"/><g stroke="#fff" stroke-width="1.100" stroke-linecap="round"><circle r="91" stroke-dasharray="60 512" stroke-dashoffset="10" opacity="0.16"/><circle r="86" stroke-dasharray="120 420" stroke-dashoffset="300" opacity="0.1"/><circle r="80" stroke-dasharray="38 465" stroke-dashoffset="120" opacity="0.2"/><circle r="74" stroke-dasharray="90 375" stroke-dashoffset="40" opacity="0.12"/><circle r="69" stroke-dasharray="30 403" stroke-dashoffset="260" opacity="0.2"/><circle r="63" stroke-dasharray="70 326" stroke-dashoffset="180" opacity="0.13"/><circle r="57" stroke-dasharray="44 314" stroke-dashoffset="30" opacity="0.18"/><circle r="52" stroke-dasharray="60 267" stroke-dashoffset="220" opacity="0.12"/></g></g><path d="M0 0L-15 -94A95 95 0 0 1 15 -94Z M0 0L11 94A95 95 0 0 1 -19 93Z" fill="#fff" opacity=".035"/><circle r="44" class="tn-lab"/><circle r="42.300" fill="none" stroke="#0003" stroke-width=".6"/><path id="tnRing" d="M0 35.300A35.300 35.300 0 1 1 .01 35.300" fill="none"/><text direction="ltr" class="tn-ltx"><textPath href="#tnRing" textLength="218" lengthAdjust="spacing">SILVER BULLET • 33⅓ RPM • STEREO • LONG PLAY • </textPath></text></svg></span><img alt="" hidden><i>${IC.note}</i><span class="tn-shine" aria-hidden="true"></span><svg class="tn-arm" viewBox="0 0 200 200" aria-hidden="true"><defs><linearGradient id="tnM" x1="0" x2="1"><stop offset="0" stop-color="#8d9096"/><stop offset=".45" stop-color="#fbfbfc"/><stop offset="1" stop-color="#8b8e94"/></linearGradient><radialGradient id="tnB" cx=".38" cy=".32"><stop offset="0" stop-color="#fff"/><stop offset=".55" stop-color="#b9bcc2"/><stop offset="1" stop-color="#6c6f75"/></radialGradient></defs><circle cx="180" cy="26" r="15" fill="#0005"/><circle cx="180" cy="24" r="14" fill="url(#tnB)"/><g class="tn-armg"><rect x="174" y="2" width="12" height="13" rx="3" fill="url(#tnM)"/><path d="M180 14V92C180 112 176 120 171 131" fill="none" stroke="#0004" stroke-width="4.500" transform="translate(-2 2)"/><path d="M180 14V92C180 112 176 120 171 131" fill="none" stroke="url(#tnM)" stroke-width="3.600" stroke-linecap="round"/><g transform="rotate(24 171 131)"><rect x="166.500" y="128" width="9" height="18" rx="2" fill="#1b1c1f"/><rect x="169.500" y="143" width="3" height="5" rx="1" fill="#d8b45c"/></g></g><circle cx="180" cy="24" r="6" fill="#2a2b2e"/><circle cx="180" cy="24" r="2.600" fill="#d9dbdf"/></svg></div><div class="seg tn-sc"><button data-act="song">الأغنية</button><button data-act="clip">الكليب</button></div>
       <div class="tn-tx"><b dir="auto"></b><small dir="auto"></small></div><button class="tn-ib tn-like" data-act="likenow" title="عجبتني">${IC.heart}</button>
       <div class="tn-bar"><input type="range" min="0" max="100" step="0.5" value="0" aria-label="مكان الأغنية"><div><span></span><em></em><span></span></div></div>
       <div class="tn-ctl" dir="ltr"><button class="tn-ib" data-act="shuffle" title="عشوائي">${IC.shuffle}</button><button class="tn-ib" data-act="prev" title="السابقة">${IC.prev}</button><button class="tn-pp" data-act="pp" title="تشغيل / إيقاف">${IC.play}</button><button class="tn-ib" data-act="next" title="التالية">${IC.next}</button><button class="tn-ib" data-act="repeat" title="تكرار">${IC.repeat}<sup>1</sup></button></div>
@@ -494,6 +514,7 @@
 
   // ---------- What's playing (side of the page) ----------
   let painted = '';
+  let plate_ = false; // (the record's own part, further down, is ready)
   function paint(full) {
     const c = cur(), k = `${c?.v}|${c?.t}`;
     root.classList.toggle('tn-none', !c); root.classList.toggle('playing', !!(c && st.on)); root.classList.toggle('loading', !!(c && st.on && st.wait && !st.ad)); root.classList.toggle('clip', clip && hasClip(c)); root.classList.toggle('findclip', clip && !!c && !hasClip(c));
@@ -505,7 +526,7 @@
       if (nowTab === 'q') drawQueue(); drawNav();
     }
     const T = D(); $$('[data-act="shuffle"]').classList.toggle('on', !!T.shuffle); const R = $$('[data-act="repeat"]'); R.classList.toggle('on', !!T.rep); R.classList.toggle('one', T.rep === 'one'); $$('[data-act="fx"]').classList.toggle('on', fxNow().on); $$('[data-act="tools"]').classList.toggle('on', !!sleep || !!ab || rate !== 1); $$('[data-act="song"]').classList.toggle('on', !clip); $$('[data-act="clip"]').classList.toggle('on', clip); $$('[data-act="popout"]').classList.toggle('on', pip || mini); $$('[data-act="full"]').hidden = !clip || pip;
-    root.classList.toggle('out', pip || mini); const u_ = art(cur(), 226); if (paint.u !== u_ && D().skin) { paint.u = u_; root.style.setProperty('--cover', u_ ? `url("${u_.replace(/["\\]/g, '')}")` : 'none'); if (D().skin === 'sc') root.style.setProperty('--wave', wave(cur()?.t || '')); setTone('--tone', u_, cur()?.t || ''); if (['home', 'lib', 'q', 'mood', 'year'].includes(view_.k)) setTone('--page', u_, cur()?.t || 'home'); } paintTime(); paintPill(); toMini(); window.spPopSync?.(); window.dcSong?.();
+    root.classList.toggle('out', pip || mini); const u_ = art(cur(), 226); if (paint.u !== u_ && D().skin) { paint.u = u_; root.style.setProperty('--cover', u_ ? `url("${u_.replace(/["\\]/g, '')}")` : 'none'); if (D().skin === 'sc') root.style.setProperty('--wave', wave(cur()?.t || '')); setTone('--tone', u_, cur()?.t || ''); if (['home', 'lib', 'q', 'mood', 'year'].includes(view_.k)) setTone('--page', u_, cur()?.t || 'home'); } paintTime(); paintPill(); toMini(); marks(); if (plate_) spin(); window.spPopSync?.(); window.dcSong?.();
   }
   let drag = false;
   function paintTime() {
@@ -538,7 +559,7 @@
   // ---------- Pressing things ----------
   const songMenu = (e, x, l) => {
     const m = view_.k === 'mine' && l !== 'q' ? lists()[view_.n] : null;
-    showCtx(e, [headOf(art(x, 120), x.t, x.a), { tiles: [{ ic: '▶️', label: 'تشغيل', run: () => playOne(x) }, { ic: '🔁', label: 'كرّرها', run: () => { D().rep = 'one'; save(); playOne(x); toast('أكررها لين توقفها'); } }, { ic: '✨', label: 'ميكس', run: () => { D().rep = ''; playOne(x); fill(); toast('بعدها أغاني تشبهها'); } }, { ic: isLiked(x) ? '❤️' : '🤍', label: 'عجبتني', on: isLiked(x), run: () => like(x) }] }, '-',
+    showCtx(e, [headOf(art(x, 120), x.t, x.a), { tiles: [{ ic: '▶️', label: 'تشغيل', run: () => playOne(x) }, { ic: '🔁', label: 'كرّرها', on: same(x, cur()) && rep() === 'one' && !arm, run: () => { if (!same(x, cur())) return isOn('one', [x]) ? turnOff() : void later('one', [x], [x], 'one'); D().rep = rep() === 'one' ? '' : 'one'; save(); paint(); toast(rep() ? 'أكررها لين توقفها' : 'التكرار طافي'); } }, { ic: '✨', label: 'ميكس', run: () => mixFrom([x]) }, { ic: isLiked(x) ? '❤️' : '🤍', label: 'عجبتني', on: isLiked(x), run: () => like(x) }] }, '-',
       { ic: '⏭️', label: 'شغّلها بعد هذي', run: () => addNext(x) }, { ic: '➕', label: 'ضيفها للطابور', run: () => addLast(x) }, { ic: '📁', label: 'ضيفها لقائمة…', run: () => pickList(e, [x]) }, '-',
       ...(x.aid ? [{ ic: '🎤', label: 'صفحة الفنان', run: () => go({ k: 'artist', id: x.aid }) }] : x.a ? [{ ic: '🎤', label: 'أغاني نفس الفنان', run: () => { box.value = x.a; go({ k: 'q', id: x.a }); box.value = x.a; } }] : []),
       ...(x.v ? [{ ic: '🔗', label: 'نسخ الرابط', run: () => { pv.copyText?.(isSc(x.v) ? x.u || 'https://soundcloud.com' : 'https://music.youtube.com/watch?v=' + x.v); toast('انتسخ الرابط'); } }] : []),
@@ -551,28 +572,28 @@
   // everything you can do with a list of yours (right-click on it, or ⋯ inside it)
   const listMenu = (e, n, inside) => { // (inside the list, playing it is already on the big buttons)
      const L = lists()[n]; if (!L) return; const has = L.tracks.length > 0;
-    showCtx(e, [headOf(art({ th: L.cover || (L.bare ? '' : L.tracks[0]?.th) }, 120), L.name, num(L.tracks.length)), ...(has && !inside ? [{ tiles: [{ label: 'تشغيل', run: () => play(L.tracks) }, { label: 'عشوائي', run: () => play(L.tracks, 0, { shuffle: true }) }, { label: 'كرّرها', run: () => loop(L.tracks) }, { label: 'ميكس', run: () => mixFrom(L.tracks) }] }, '-', { label: 'ضيفها للطابور', run: () => { if (!cur()) return play(L.tracks); let i = Q.findIndex((y, k) => k > qi && y.auto); if (i < 0) i = Q.length; Q.splice(i, 0, ...L.tracks.map(slim)); keepQ(); drawQueue(); toast(`انضافت ${num(L.tracks.length)} للطابور`); } }, '-'] : []),
+    showCtx(e, [headOf(art({ th: L.cover || (L.bare ? '' : L.tracks[0]?.th) }, 120), L.name, num(L.tracks.length)), ...(has && !inside ? [{ tiles: [{ label: 'تشغيل', run: () => play(L.tracks) }, { label: 'عشوائي', run: () => shuf(L.tracks) }, { label: 'كرّرها', run: () => loop(L.tracks) }, { label: 'ميكس', run: () => mixFrom(L.tracks) }] }, '-', { label: 'ضيفها للطابور', run: () => { if (!cur()) return play(L.tracks); let i = Q.findIndex((y, k) => k > qi && y.auto); if (i < 0) i = Q.length; Q.splice(i, 0, ...L.tracks.map(slim)); keepQ(); drawQueue(); toast(`انضافت ${num(L.tracks.length)} للطابور`); } }, '-'] : []),
       ...(L.src && linkFor(L.src) ? [{ label: 'حدّثها من موقعها', run: () => refreshList(n) }] : []), '-', { label: 'غيّر الاسم…', run: () => rename(n) }, { label: L.cover ? 'غيّر الغلاف…' : 'حط غلاف…', run: () => listCover(n) }, ...(L.cover ? [{ label: 'شيل الغلاف', run: () => { L.cover = ''; L.bare = 1; save(); pushRemote(); draw(); } }] : []),
       ...(has ? ['-', { label: 'رتّب الأغاني…', run: () => setTimeout(() => showCtx(e, [['🔤 حسب الاسم', (a, b) => a.t.localeCompare(b.t, 'ar')], ['🎤 حسب الفنان', (a, b) => a.a.localeCompare(b.a, 'ar') || a.t.localeCompare(b.t, 'ar')], ['⏱️ الأقصر أول', (a, b) => (a.d || 0) - (b.d || 0)], ['🔃 اقلب الترتيب', null]].map(([l, f]) => ({ label: l, run: () => { const was = [...L.tracks]; f ? L.tracks.sort(f) : L.tracks.reverse(); save(); pushRemote(); draw(); toast('ترتبت', 6000, { label: 'تراجع', run: () => { L.tracks = was; save(); pushRemote(); draw(); } }); } }))), 0) },
         { label: 'شيل المكرر', run: () => { const was = L.tracks, seen = new Set(); L.tracks = was.filter((x) => { const k = x.v || x.t + '|' + x.a; return !seen.has(k) && seen.add(k); }); save(); pushRemote(); draw(); toast(was.length === L.tracks.length ? 'ما فيها مكرر' : `شلت ${num(was.length - L.tracks.length)} مكررة`); } },
         { label: 'سوّ نسخة منها', run: () => { lists().splice(n + 1, 0, { ...L, src: undefined, name: (L.name + ' 2').slice(0, 60), tracks: L.tracks.map((x) => ({ ...x })) }); save(); pushRemote(); if (view_.k === 'lib') draw(); toast('انضافت نسخة'); } }] : []),
       ...(n > 0 ? [{ label: 'قدّمها', run: () => { lists().splice(n - 1, 0, lists().splice(n, 1)[0]); if (view_.k === 'mine') view_.n = n - 1; save(); pushRemote(); draw(); } }] : []), '-', { label: 'حذف القائمة', danger: true, run: () => delList(n) }]); };
   const rename = (n) => { const L = lists()[n]; ask1('غيّر الاسم', '', L.name, (x) => { L.name = x.slice(0, 60); save(); pushRemote(); draw(); }); };
-  const loop = (l) => { D().rep = 'all'; play(l); save(); paint(); toast(l.length === 1 ? 'أكررها لين توقفها' : `أكرر ${num(l.length)} لين توقفها`); };
-  async function smart(l) { // your list shuffled, with a song that fits it slipped in after every third one
+  const loop = (l) => { if (isOn('loopall', l)) return turnOff(); if (!later('loopall', l, D().shuffle ? mix(l) : l, 'all')) toast(l.length === 1 ? 'أكررها لين توقفها' : `أكرر ${num(l.length)} لين توقفها`); };
+  async function smart(l) { if (isOn('smartall', l)) return turnOff(); const k = making = kOf('smartall', l); paint(); // your list shuffled, with a song that fits it slipped in after every third one
     toast('أخلطها وأضيف لها أغاني تناسبها…'); const mine_ = mix(l), got = []; await Promise.all(mine_.slice(0, 3).map(async (x) => { const v = x.v || (await ask('match', { t: { t: x.t, a: x.a, d: x.d } }))?.v; if (v) got.push(...((await ask('radio', { v })) || []).slice(1, 12)); }));
-    const fresh = mix(got).filter((x, i, a) => !l.some((y) => same(x, y)) && a.findIndex((y) => same(x, y)) === i), out = []; mine_.forEach((x, i) => { out.push(x); if (i % 3 === 2 && fresh.length) out.push({ ...fresh.shift(), sug: 1 }); }); D().rep = ''; play(out, 0, { asis: true }); toast(got.length ? 'عشوائي ذكي شغّال' : 'شغّلتها عشوائي، ما قدرت أجيب إضافات');
+    const fresh = mix(got).filter((x, i, a) => !l.some((y) => same(x, y)) && a.findIndex((y) => same(x, y)) === i), out = []; mine_.forEach((x, i) => { out.push(x); if (i % 3 === 2 && fresh.length) out.push({ ...fresh.shift(), sug: 1 }); }); if (making !== k) return; if (!later('smartall', l, out, '') || !got.length) toast(got.length ? 'عشوائي ذكي شغّال' : 'شغّلتها عشوائي، ما قدرت أجيب إضافات');
   }
   function station() { // everything you like and play, as an endless mix
-    const l = [...(D().liked || []), ...(D().recent || []), ...lists().flatMap((x) => x.tracks)]; if (l.length < 3) return toast('اسمع كم أغنية أو حط قلب عليها، وأسوي لك محطة على ذوقك'); mixFrom(l);
+    const l = [...(D().liked || []), ...(D().recent || []), ...lists().flatMap((x) => x.tracks)]; if (l.length < 3) return toast('اسمع كم أغنية أو حط قلب عليها، وأسوي لك محطة على ذوقك'); mixFrom(l, 'station');
   }
-  async function mixFrom(l) { // songs like these ones, from a few of them picked at random, with some of yours in between
+  async function mixFrom(l, a = 'mixlike') { if (isOn(a, l)) return turnOff(); const k = making = kOf(a, l), lead = l.length === 1 && !same(l[0], cur()) ? [l[0]] : []; paint(); // songs like these ones, from a few of them picked at random, with some of yours in between
     toast('أجهّز لك ميكس…'); const seeds = mix(l).slice(0, 4), got = [];
     await Promise.all(seeds.map(async (x) => { const v = x.v || (await ask('match', { t: { t: x.t, a: x.a, d: x.d } }))?.v; if (v) got.push(...((await ask('radio', { v })) || []).slice(1, 16)); }));
-    const seen = new Set(), out = mix([...got, ...mix(l).slice(0, 10)]).filter((x) => { const k = (x.t + '|' + x.a).toLowerCase(); return !seen.has(k) && seen.add(k); }); if (!got.length) return toast('ما قدرت أجهّز الميكس، تأكد من النت'); D().rep = ''; play(out);
+    const seen = new Set(), out = mix([...got, ...mix(l).slice(0, 10)]).filter((x) => { const k = (x.t + '|' + x.a).toLowerCase(); return !seen.has(k) && seen.add(k); }); if (making !== k) return; if (!got.length) { making = ''; paint(); return toast('ما قدرت أجهّز الميكس، تأكد من النت'); } later(a, l, [...lead, ...out.filter((x) => !lead.some((y) => same(x, y)))], '');
   }
   const listCover = (n) => { const L = lists()[n]; if (L) window.Covers?.open({ title: L.name, now: L.cover, clear: L?.cover ? () => { L.cover = ''; L.bare = 1; save(); pushRemote(); draw(); } : null, clearLabel: 'شيل الغلاف', pick: (f) => { L.cover = f; delete L.bare; save(); pushRemote(); draw(); } }); };
-  async function playCard(v, how) { const o = v.k === 'liked' ? { tracks: D().liked } : v.k === 'mine' ? lists()[v.n] : v.k === 'sp' ? await ask('spotify', { link: v.id }) : await ask('open', { id: v.id }); if (o?.tracks?.length) how === 'mix' ? mixFrom(o.tracks) : how === 'loop' ? loop(o.tracks) : play(o.tracks, 0, { shuffle: how === 'shuffle' }); else toast('ما فيها أغاني أقدر أشغّلها'); }
+  async function playCard(v, how) { const o = v.k === 'liked' ? { tracks: D().liked } : v.k === 'mine' ? lists()[v.n] : v.k === 'sp' ? await ask('spotify', { link: v.id }) : await ask('open', { id: v.id }); if (o?.tracks?.length) how === 'mix' ? mixFrom(o.tracks) : how === 'loop' ? loop(o.tracks) : how === 'shuffle' ? shuf(o.tracks) : play(o.tracks); else toast('ما فيها أغاني أقدر أشغّلها'); }
   // picking several songs: press "اختر أغاني" (or Ctrl + click), then play, repeat, shuffle or mix just those
   let sel = null; const selBar = document.createElement('div'); selBar.className = 'tn-sel'; selBar.hidden = true;
   const shown = () => [...new Set([...body.querySelectorAll('.tn-row')].map(songAt).filter(Boolean).concat([...body.querySelectorAll('.tn-rest')].flatMap((e) => reg[e.dataset.of] || [])))], picked = () => shown().filter((x) => sel?.has(x));
@@ -583,12 +604,12 @@
   const ACT = {
     back: () => { const v = trail.pop(); if (v) { go(v, true); if (v.k === 'q') box.value = v.id; } }, home: () => go({ k: 'home' }), find: () => { box.focus(); box.select(); }, cardplay: (e) => playCard(JSON.parse(e.target.closest('[data-go]').dataset.go)), lib: () => go({ k: 'lib' }), again: () => draw(), close: () => closePanel(), page: () => { closePanel(true); goPage('music'); },
     srcsongs: () => go({ k: 'q', id: view_.id }, true), srcyt: () => go({ k: 'q', id: view_.id, src: 'yt' }, true), srcsc: () => go({ k: 'q', id: view_.id, src: 'sc' }, true), left: (e) => slide(e, -1), right: (e) => slide(e, 1),
-    allsongs: () => go({ ...view_, all: 1, top: 0 }, true), newlist: () => newList(), import: importLink, playall: () => play(open_.tracks), mixall: () => play(open_.tracks, 0, { shuffle: true }), savelist: () => saveList(open_),
+    allsongs: () => go({ ...view_, all: 1, top: 0 }, true), newlist: () => newList(), import: importLink, playall: () => play(open_.tracks), mixall: () => shuf(open_.tracks), savelist: () => saveList(open_),
     rename: () => rename(view_.n), signsp: () => siteWindow('https://open.spotify.com/' + String(view_.id).replace(/^spotify:/, '').replace(/:/g, '/')), station, smartall: () => smart(open_.tracks), tools, popout: (e) => popMenu(e), pop: () => popSongs(), song: () => setClip(false), skin: skinBox, listmenu: (e) => listMenu(e, view_.n, true), loopall: () => loop(open_.tracks), mixlike: () => mixFrom(open_.tracks), pick: () => setSel(sel ? null : new Set()),
-    selplay: () => { const l = picked(); setSel(null); play(l); }, selloop: () => { const l = picked(); setSel(null); loop(l); }, selshuf: () => { const l = picked(); setSel(null); play(l, 0, { shuffle: true }); }, selmix: () => { const l = picked(); setSel(null); mixFrom(l); }, seladd: (e) => { const l = picked(); setSel(null); pickList(e, l); }, seloff: () => setSel(null), selall: () => { const a = shown(); setSel(sel.size >= a.length ? new Set() : new Set(a)); },
+    selplay: () => { const l = picked(); setSel(null); play(l); }, selloop: () => { const l = picked(); setSel(null); loop(l); }, selshuf: () => { const l = picked(); setSel(null); shuf(l); }, selmix: () => { const l = picked(); setSel(null); mixFrom(l); }, seladd: (e) => { const l = picked(); setSel(null); pickList(e, l); }, seloff: () => setSel(null), selall: () => { const a = shown(); setSel(sel.size >= a.length ? new Set() : new Set(a)); },
     seldel: () => { const L = lists()[view_.n], was = [...L.tracks], l = new Set(picked()); L.tracks = L.tracks.filter((x) => !l.has(x)); setSel(null); save(); pushRemote(); draw(); toast(`انشالت ${num(l.size)}`, 6000, { label: 'تراجع', run: () => { L.tracks = was; save(); pushRemote(); draw(); } }); },
     pp: () => toggle(), next: () => next(), prev, likenow: () => cur() && like(cur()), skipad: () => js('skip()'),
-    shuffle: () => { D().shuffle = !D().shuffle; if (D().shuffle) Q = [...Q.slice(0, qi + 1), ...mix(Q.slice(qi + 1))]; save(); keepQ(); paint(); drawQueue(); toast(D().shuffle ? 'العشوائي شغّال' : 'العشوائي طافي'); }, repeat: () => { D().rep = { '': 'all', all: 'one', one: '' }[rep()]; save(); paint(); toast({ all: 'أكرر القائمة كلها', one: 'أكرر هالأغنية', '': 'التكرار طافي' }[rep()]); },
+    shuffle: () => { D().shuffle = !D().shuffle; if (D().shuffle) Q = [...Q.slice(0, qi + 1), ...mix(Q.slice(qi + 1))]; save(); keepQ(); paint(); drawQueue(); toast(D().shuffle ? 'العشوائي شغّال' : 'العشوائي طافي'); }, repeat: () => { D().rep = { '': 'all', all: 'one', one: '' }[rep()]; if (arm) arm.rep = rep(); save(); paint(); toast({ all: 'أكرر القائمة كلها', one: 'أكرر هالأغنية', '': 'التكرار طافي' }[rep()]); },
     real: realBox, big: () => setBig(!root.classList.contains('big')), blend: () => blend(), refresh: () => refreshList(view_.n), fx: soundBox, year: () => go({ k: 'year' }), yearget: () => yearGet(true), wrapped, yearsave: () => yearSave(), yearpl: () => yearList(),
     tabq: () => tab('q'), tabl: () => tab('lyr'), clip: () => setClip(true), full: () => setFs(true), grow: () => { if (clip) return; if (root.parentElement === panel) root.classList.toggle('grown'); else if (cur()) setBig(!root.classList.contains('big')); },
     menu: (e) => showCtx(e, [{ label: 'قائمة جديدة…', run: () => importLink() }, { label: 'شفل بين قوائمي…', run: () => blend() }, ...(SEASON() ? [{ label: 'سنتي في سبوتيفاي', run: () => go({ k: 'year' }) }] : []), '-', { label: 'ينحسب في حسابي الأصلي…', run: realBox }, { label: 'شكل الصفحة…', run: skinBox }, { label: 'جودة الصوت…', run: soundBox }, { label: 'مميزات التشغيل…', run: tools }, { label: 'زر النافذة الصغيرة…', run: () => window.SongKey.ask() }, '-', { label: 'غيّر برنامج السمع', run: () => { closePanel(true); musWant = 'pick'; goPage('music'); musWant = 'pick'; renderPage(); } }]),
@@ -604,7 +625,7 @@
     const lyl = e.target.closest('[data-at]'); if (lyl) return seek(Number(lyl.dataset.at));
     const b = e.target.closest('[data-act]'), r = e.target.closest('.tn-row');
     if (r && r.dataset.l !== 'q' && (sel || e.ctrlKey || e.metaKey) && !b) { const x = songAt(r), S = sel || new Set(); S.has(x) ? S.delete(x) : S.add(x); return setSel(S.size || sel ? S : null); }
-    if (r && (!b || !r.contains(b))) { const l = r.dataset.l, i = Number(r.dataset.i); if (l === 'q') { qi = i; start(); return; } const x = reg[l]?.[i]; if (!x) return; if (same(x, cur())) return toggle(); return view_.k === 'q' ? playOne(x) : play(reg[l], i); }
+    if (r && (!b || !r.contains(b))) { const l = r.dataset.l, i = Number(r.dataset.i); if (l === 'q') { if (arm && i > 0) return armNow(i); qi = i; start(); return; } const x = reg[l]?.[i]; if (!x) return; if (same(x, cur())) return toggle(); return view_.k === 'q' ? playOne(x) : play(reg[l], i); }
     if (r && b) { e.stopPropagation(); const x = songAt(r); return b.dataset.act === 'like' ? like(x) : songMenu(e, x, r.dataset.l); }
     if (b) { e.stopPropagation(); return ACT[b.dataset.act]?.(e); }
     const li = e.target.closest('#tnYear li[data-l]'); if (li) return play(reg[li.dataset.l], Number(li.dataset.i));
@@ -648,27 +669,28 @@
     const W = root.ownerDocument.defaultView, t = setTimeout(up, 280); W.addEventListener('pointermove', move); W.addEventListener('pointerup', end); W.addEventListener('pointercancel', off); W.addEventListener('keydown', esc_, true); r.addEventListener('touchmove', still, { passive: false });
   });
   // ---------- The record: hold it and rub it back and forth, and it sounds like it does under a DJ's hand ----------
-  // A second and a bit of "wah" is on the record; what's heard is that sound read exactly where your hand moves it, forwards and backwards.
-  let deck = null;
-  function deckOn() {
-    if (deck) { deck.c.resume(); return deck; }
-    const c = new AudioContext({ latencyHint: 'interactive' }), sr = c.sampleRate, n = Math.round(sr * 1.8), w = new Float32Array(n), out = c.createScriptProcessor(512, 1, 1), g = c.createGain(); let ph = 0, a1 = 0, a2 = 0, b1 = 0, b2 = 0, peak = 0;
-    for (let i = 0; i < n; i++) { // four "wah"s a turn: a buzzing voice whose mouth opens and closes
-      const k = (i / n * 4) % 1, open = Math.sin(Math.PI * k), f0 = 150 + 45 * open; ph = (ph + f0 / sr) % 1; const x = (ph * 2 - 1) * .8 + (Math.random() * 2 - 1) * .22, F = 2 * Math.sin(Math.PI * (380 + 950 * open) / sr), G = 2 * Math.sin(Math.PI * (900 + 1500 * open) / sr);
-      a1 += F * a2; a2 += F * (x - a1 - .22 * a2); b1 += G * b2; b2 += G * (x - b1 - .16 * b2); w[i] = (a2 + b2 * .55) * (.18 + .82 * open); peak = Math.max(peak, Math.abs(w[i]));
-    }
-    for (let i = 0; i < n; i++) w[i] /= peak || 1;
-    const S = deck = { c, g, want: 0, at: 0, v: 0, loud: 0 };
-    out.onaudioprocess = (e) => { const o = e.outputBuffer.getChannelData(0), goal = (S.want - S.at) / 1400; for (let i = 0; i < o.length; i++) { S.v += (goal - S.v) * .006; S.at += S.v; const sp_ = Math.abs(S.v); S.loud += (Math.min(1, sp_ * 1.6) - S.loud) * .01; const p = ((S.at % n) + n) % n, j = p | 0; o[i] = (w[j] + (w[(j + 1) % n] - w[j]) * (p - j)) * S.loud; } };
-    out.connect(g).connect(c.destination); S.turn = (deg) => { S.want += deg / 360 * n; }; return S;
+  // What's heard is the song itself: tuneview.js keeps its last seconds and plays them exactly where your hand moves the record.
+  const disc = $$('.tn-art'); let spun = 0, letGo = 0;
+  plate_ = true;
+  // it turns while the song plays, picks up speed and runs down like a real one, and stops at the angle it reached (turned from here, not by the
+  // styles: the "light" setting stops every movement in those, and this is the one that belongs to the song)
+  const plate = { l: [], doc: null, rate: 0, to: 0, raf: 0 };
+  const isDeck = () => D().skin === 'cd' && !root.classList.contains('side'); // (the panel at the side shows a plain cover)
+  function spin() {
+    if (!isDeck()) { if (plate.l.length) { cancelAnimationFrame(plate.raf); plate.raf = 0; plate.l.forEach((x) => x.cancel()); plate.l = []; plate.doc = null; } if (spun) { spun = 0; disc.querySelectorAll('.tn-vin, img, i').forEach((x) => { x.style.rotate = ''; }); } return; }
+    const on = !!(cur() && st.on && !root.classList.contains('held') && !root.classList.contains('clip') && root.isConnected && !document.body.matches('.sb-rest, .afk') && !matchMedia('(prefers-reduced-motion: reduce)').matches);
+    if (plate.doc !== root.ownerDocument) { if (!on) return; const at = plate.l[0]?.currentTime || 0; plate.l.forEach((x) => x.cancel()); plate.doc = root.ownerDocument; plate.l = [...disc.querySelectorAll('.tn-vin, img, i')].map((x) => { const a = x.animate([{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }], { duration: 2400, iterations: Infinity }); a.pause(); a.currentTime = at; return a; }); plate.rate = 0; }
+    
+    if (root.classList.contains('held')) { cancelAnimationFrame(plate.raf); plate.raf = 0; plate.rate = plate.to = 0; plate.l.forEach((x) => x.pause()); return; }
+    plate.to = on ? 1 : 0; if (plate.raf || plate.rate === plate.to) return; let was = performance.now(); if (on) plate.l.forEach((x) => x.play());
+    const go_ = (t) => { const d = Math.max(0, t - was) / (plate.to ? 700 : 1100); was = t; plate.rate = plate.to ? Math.min(1, plate.rate + d) : Math.max(0, plate.rate - d); plate.l.forEach((x) => { x.playbackRate = plate.rate; }); if (plate.rate === plate.to) { plate.raf = 0; if (!plate.to) plate.l.forEach((x) => x.pause()); return; } plate.raf = requestAnimationFrame(go_); }; plate.raf = requestAnimationFrame(go_);
   }
-  const disc = $$('.tn-art'); let spun = 0;
   disc.addEventListener('pointerdown', (e) => {
-    if (e.button || D().skin !== 'cd' || root.classList.contains('clip') || !cur()) return; const b = disc.getBoundingClientRect(), cx = b.left + b.width * .46, cy = b.top + b.height * .54, R = b.width * .44; if (b.width < 120 || Math.hypot(e.clientX - cx, e.clientY - cy) > R) return;
-    const W = root.ownerDocument.defaultView, im = [...disc.querySelectorAll('img, i')], ang = (m) => Math.atan2(m.clientY - cy, m.clientX - cx) * 180 / Math.PI; let last = ang(e), went = 0, held = false, was = false, S = null; e.preventDefault();
-    const grab = () => { if (held) return; clearTimeout(t); held = true; was = st.on; root.classList.add('held'); if (was) toggle(false); if (D().scr !== 0) { S = deckOn(); S.g.gain.value = 1.15 * Math.pow((D().vol ?? 70) / 100, 1.3); } };
-    const move = (m) => { if (m.pointerId !== e.pointerId) return; for (const q of m.getCoalescedEvents?.() || [m]) { if (Math.hypot(q.clientX - cx, q.clientY - cy) < R * .06) continue; const a = ang(q); let d = a - last; d -= Math.round(d / 360) * 360; last = a; went += Math.abs(d); spun += d; if (went > 4) grab(); if (held) S?.turn(d); } if (held) im.forEach((x) => { x.style.rotate = spun + 'deg'; }); };
-    const end = (m) => { if (m && m.pointerId !== e.pointerId) return; clearTimeout(t); W.removeEventListener('pointermove', move); W.removeEventListener('pointerup', end); W.removeEventListener('pointercancel', end); if (!held) return; root.classList.remove('held'); eatClick(); if (was && !st.on) toggle(true); if (S) setTimeout(() => { if (!root.classList.contains('held')) S.c.suspend(); }, 500); };
+    if (e.button || !isDeck() || root.classList.contains('clip') || !cur()) return; const b = disc.getBoundingClientRect(), cx = b.left + b.width * .46, cy = b.top + b.height * .54, R = b.width * .44; if (b.width < 120 || Math.hypot(e.clientX - cx, e.clientY - cy) > R) return;
+    const W = root.ownerDocument.defaultView, im = [...disc.querySelectorAll('.tn-vin, img, i')], ang = (m) => Math.atan2(m.clientY - cy, m.clientX - cx) * 180 / Math.PI; let last = ang(e), went = 0, held = false, was = false, sum = 0, tick_ = 0; e.preventDefault(); const push = () => { tick_ = 0; if (sum && held && !sp) js(`turn(${sum.toFixed(2)})`); sum = 0; };
+    const grab = () => { if (held) return; clearTimeout(t); held = true; was = st.on || Date.now() - letGo < 1500; root.classList.add('held'); spin(); if (!sp && D().scr !== 0) js('grab(true)'); if (was) toggle(false); };
+    const move = (m) => { if (m.pointerId !== e.pointerId) return; for (const q of m.getCoalescedEvents?.() || [m]) { if (Math.hypot(q.clientX - cx, q.clientY - cy) < R * .06) continue; const a = ang(q); let d = a - last; d -= Math.round(d / 360) * 360; last = a; went += Math.abs(d); spun += d; if (went > 4) grab(); sum += d; } if (held && !tick_) tick_ = W.requestAnimationFrame(push); if (held) im.forEach((x) => { x.style.rotate = spun + 'deg'; }); };
+    const end = (m) => { if (m && m.pointerId !== e.pointerId) return; clearTimeout(t); W.removeEventListener('pointermove', move); W.removeEventListener('pointerup', end); W.removeEventListener('pointercancel', end); if (!held) return; W.cancelAnimationFrame(tick_); root.classList.remove('held'); eatClick(); if (!sp) js('grab(false)'); if (was) { letGo = Date.now(); toggle(true); } spin(); };
     const t = setTimeout(grab, 220); W.addEventListener('pointermove', move); W.addEventListener('pointerup', end); W.addEventListener('pointercancel', end);
   });
   $$('.tn-ctl [data-act="next"]').addEventListener('pointerenter', () => { if (st.on) prepare(); }); // about to be pressed: it starts opening now

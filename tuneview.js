@@ -22,7 +22,7 @@ const hook = function () {
   let first; try { Object.defineProperty(window, 'ytInitialPlayerResponse', { configurable: true, get: () => first, set: (v) => { first = clean(v); } }); } catch {}
   const ms = navigator.mediaSession, set = ms && ms.setActionHandler.bind(ms), say = (o) => window.postMessage({ __sbTune: o }, '*');
   if (ms) ms.setActionHandler = () => {}; // the keyboard's media keys go to the app's queue
-  let cur = null, want = false, rate = 1, ab = null, fade = false, mult = 1, at = 0, over = false, since = 0, vol = 70, clip = false, nudges = 0, lastSay = '', hooked = null, moved = 0, was = '';
+  let cur = null, want = false, rate = 1, ab = null, fade = false, mult = 1, at = 0, over = false, since = 0, vol = 70, clip = false, nudges = 0, rose = 0, lastSay = '', hooked = null, moved = 0, was = '';
   const mp = () => { if (SC) return document.body ? SC : null; const p = document.getElementById('movie_player'); return p && p.loadVideoById && p.getPlayerState ? p : null; };
   const data = (p) => { try { return p.getVideoData() || {}; } catch { return {}; } };
   const isAd = (p) => p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting');
@@ -30,11 +30,11 @@ const hook = function () {
   const quality = (p) => { try { p.setPlaybackQualityRange(clip ? 'hd1080' : 'small', clip ? 'hd1080' : 'small'); } catch {} };
   const loud = (p) => { try { p.unMute(); p.setVolume(Math.round(vol * mult)); } catch {} };
   // a soft change from song to song: down over the last seconds, up over the first one
-  setInterval(() => { const p = mp(); if (!p || (!fade && mult === 1)) return; let m = 1; if (fade && cur && want && !isAd(p)) { const t = p.getCurrentTime() || 0, d = p.getDuration() || 0; m = d > 20 && d - t < 4 && !ab ? Math.max(0, (d - t) / 4) : Math.min(1, .15 + (t - (at || 0)) / 1.6); } if (Math.abs(m - mult) > .02 || (m === 1 && mult !== 1)) { mult = m; loud(p); } }, 120);
+  setInterval(() => { const p = mp(); if (!p || (!fade && mult === 1)) return; let m = 1; if (fade && cur && want && !isAd(p)) { const t = p.getCurrentTime() || 0, d = p.getDuration() || 0; m = d > 20 && d - t < 4 && !ab ? Math.max(0, (d - t) / 4) : Math.min(1, .15 + (Date.now() - (rose || (p.getPlayerState() === 1 ? rose = Date.now() : Date.now()))) / 1600); } if (Math.abs(m - mult) > .02 || (m === 1 && mult !== 1)) { mult = m; loud(p); } }, 120);
   // the sound: an equaliser, a wider stage and an even loudness, with a limiter at the end so nothing cracks. Off = the sound as it came
   const HZ = [60, 170, 400, 1000, 3500, 10000]; let fx = null, A = null;
   function sound() {
-    const v = mp()?.querySelector('video'); if (!v || !fx || (!A && !fx.on)) return;
+    const v = mp()?.querySelector('video'); if (!v || !fx || (!A && !fx.on && !deck)) return;
     if (!A || A.v !== v) {
       try {
         const own = v.__sbSrc, c = own?.c || (!SC && A?.c) || new AudioContext({ latencyHint: 'playback' }), src = own?.src || (SC_take ? SC_take.call(c, v) : c.createMediaElementSource(v)), end = own?.tap || c.destination, n = { c, v, src, dry: c.createGain(), pre: c.createGain(), out: c.createGain() };
@@ -45,7 +45,7 @@ const hook = function () {
         if (own) src.disconnect(own.tap); src.connect(n.dry); n.dry.connect(end); src.connect(n.pre); let at = n.pre; for (const b of n.eq) { at.connect(b); at = b; } at.connect(n.even); n.even.connect(split);
         for (const i of [0, 1]) { split.connect(n.same[i], i); n.same[i].connect(join, 0, i); split.connect(n.cross[i], i); n.cross[i].connect(join, 0, 1 - i); }
         const room = c.createConvolver(), len = Math.round(c.sampleRate * .5), ir = c.createBuffer(2, len, c.sampleRate); for (const ch of [0, 1]) { const d = ir.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 5); } room.buffer = ir; n.wet = c.createGain();
-        join.connect(n.lim); join.connect(room); room.connect(n.wet); n.wet.connect(n.lim); n.lim.connect(n.out); n.meter = c.createAnalyser(); n.lim.connect(n.meter); n.out.connect(end); A = n;
+        join.connect(n.lim); join.connect(room); room.connect(n.wet); n.wet.connect(n.lim); n.lim.connect(n.out); n.meter = c.createAnalyser(); n.lim.connect(n.meter); n.out.connect(end); A = n; if (deck) tape();
       } catch (e) { fx = { on: false }; say({ e: 'nosound', why: String(e.message || e) }); return; }
     }
     if (A.c.state === 'suspended' && want) A.c.resume().catch(() => {});
@@ -53,6 +53,25 @@ const hook = function () {
     to(A.dry.gain, fx.on ? 0 : 1); to(A.out.gain, fx.on ? 1 : 0); to(A.pre.gain, Math.pow(10, -Math.max(0, ...eq) * .6 / 20)); A.eq.forEach((b, i) => to(b.gain, eq[i] || 0));
     const w = fx.wide ? .28 : 0; for (const i of [0, 1]) { to(A.same[i].gain, 1 + w * .5); to(A.cross[i].gain, -w); } to(A.wet.gain, fx.wide ? .06 : 0);
     A.even.threshold.value = fx.even ? -28 : 0; A.even.ratio.value = fx.even ? 4 : 1; A.even.knee.value = 24; A.even.attack.value = .01; A.even.release.value = .3;
+  }
+  // the record player: the last seconds you heard are kept, and while your hand is on the record they're played from under it, backwards and forwards
+  let deck = false, T = null;
+  function tape() {
+    if (!A || T?.c === A.c && T.of === A) return; const c = A.c, n = Math.round(c.sampleRate * 8), r = c.createScriptProcessor(4096, 2, 2); T?.r.disconnect();
+    T = { c, of: A, r, n, w: 0, full: 0, b: [new Float32Array(n), new Float32Array(n)], hand: false };
+    r.onaudioprocess = (e) => { if (!T || T.r !== r || T.hand || !want) return; const x = e.inputBuffer, k = x.length, L = x.getChannelData(0), R = x.getChannelData(1); for (let i = 0; i < k; i++) { T.b[0][T.w] = L[i]; T.b[1][T.w] = R[i]; T.w = (T.w + 1) % n; } T.full = Math.min(n, T.full + k); };
+    A.dry.connect(r); A.out.connect(r); r.connect(c.destination);
+  }
+  let H = null; // the hand
+  function grab(on) {
+    if (!on) { if (H) { H.off = true; const h = H; setTimeout(() => { if (H === h) { H = null; h.out.disconnect(); h.c.close().catch(() => {}); } }, 90); } if (T) { T.hand = false; T.full = 0; } return true; }
+    if (H) { H.out.disconnect(); H.c.close().catch(() => {}); H = null; } if (!T || T.full < T.c.sampleRate * .5) return false;
+    const len = T.full, sr = T.c.sampleRate, from = (T.w - len + T.n) % T.n, s = T.b.map((b) => { const o = new Float32Array(len); for (let i = 0; i < len; i++) o[i] = b[(from + i) % T.n]; return o; }); T.hand = true;
+    const c = new AudioContext({ latencyHint: 'interactive', sampleRate: sr }), out = c.createScriptProcessor(512, 1, 2), h = H = { c, out, want: len - 1, at: len - 1, v: 0, g: 0, sr, len, peak: 0, off: false };
+    const fold = (x) => { const m = 2 * (len - 1); x = ((x % m) + m) % m; return x < len - 1 ? x : m - x; }; // (past either end it turns round, so there's always music under the hand)
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 11000; lp.Q.value = .5;
+    out.onaudioprocess = (e) => { const L = e.outputBuffer.getChannelData(0), R = e.outputBuffer.getChannelData(1); for (let i = 0; i < L.length; i++) { h.v += ((h.want - h.at) / (sr * .028) - h.v) * .004; h.v = Math.max(-6, Math.min(6, h.v)); h.at += h.v; h.g += ((h.off ? 0 : Math.min(1, Math.abs(h.v) * 2.2)) - h.g) * .004; const p = fold(h.at), j = Math.min(len - 2, p | 0), f = p - j; L[i] = (s[0][j] + (s[0][j + 1] - s[0][j]) * f) * h.g; R[i] = (s[1][j] + (s[1][j + 1] - s[1][j]) * f) * h.g; const q = Math.abs(L[i]); if (q > h.peak) h.peak = q; } };
+    out.connect(lp).connect(c.destination); return true;
   }
   const css = document.createElement('style');
   css.textContent = `html.sb-clip body{overflow:hidden!important}html.sb-clip body :has(#movie_player){display:block!important;transform:none!important;contain:none!important;filter:none!important;will-change:auto!important;overflow:visible!important;opacity:1!important;visibility:visible!important}
@@ -98,7 +117,7 @@ const hook = function () {
   setInterval(tick, 500); document.addEventListener('timeupdate', (e) => { const v = e.target; if (ab ? v.currentTime >= ab[1] : v.duration && v.duration - v.currentTime < .8) tick(); }, true);
   const S = window.__sbMus = {
     hold(o) { cur = o; held = true; want = false; tick(); return true; },
-    load(o) { if (!cur || cur.id !== o.id) ab = null; held = false; cur = o; if (fade) mult = .15; at = Number(o.at) || 0; want = true; over = false; since = Date.now(); if (hooked) go(); if (ms) try { ms.metadata = new MediaMetadata({ title: o.t, artist: o.a, album: o.al || '', artwork: o.th ? [{ src: o.th }] : [] }); } catch {} return true; },
+    load(o) { if (!cur || cur.id !== o.id) ab = null; held = false; cur = o; if (fade) mult = .15; rose = 0; at = Number(o.at) || 0; want = true; over = false; since = Date.now(); if (hooked) go(); if (ms) try { ms.metadata = new MediaMetadata({ title: o.t, artist: o.a, album: o.al || '', artwork: o.th ? [{ src: o.th }] : [] }); } catch {} return true; },
     get() { const p = mp(); if (!cur) return { ok: true, none: true }; const ad = p && isAd(p); return { ok: true, title: cur.t, artist: cur.a, album: cur.al || '', thumb: cur.th || '', pos: p && !ad ? p.getCurrentTime() || 0 : 0, dur: (p && !ad && p.getDuration()) || cur.d || 0, updated: Date.now(), playing: want && !over }; },
     key(k) {
       const p = mp();
@@ -110,6 +129,7 @@ const hook = function () {
     vol(v) { vol = Math.round(Math.max(0, Math.min(1, v)) * 100); const p = mp(); if (p) loud(p); say({ e: 'vol', vol }); return true; },
     rate(x) { rate = Number(x) || 1; tick(); return true; }, ab(x) { ab = x; if (x) S.seek(x[0]); return true; }, fade(x) { fade = !!x; return true; },
     fx(o) { fx = o; sound(); return true; }, info() { const p = mp(); let s = {}; try { s = p.getStatsForNerds() || {}; } catch {} let level = null; if (A) { const d = new Float32Array(2048); A.meter.getFloatTimeDomainData(d); level = +Math.sqrt(d.reduce((x, y) => x + y * y, 0) / d.length).toFixed(4); } return { codecs: s.codecs, ctx: A?.c.state, on: !!fx?.on, level }; },
+    deck(on) { deck = !!on; if (deck) { sound(); tape(); } else if (T) { try { T.r.disconnect(); T.of.dry.disconnect(T.r); T.of.out.disconnect(T.r); } catch {} T = null; } return true; }, grab, turn(deg) { if (H) H.want += deg / 360 * 1.8 * H.sr; return true; }, hand: () => ({ tape: T ? +(T.full / T.c.sampleRate).toFixed(1) : null, on: !!H, peak: H ? +H.peak.toFixed(3) : 0, v: H ? +H.v.toFixed(2) : 0, vol: mp()?.getVolume?.(), mult }),
     clip(on) { clip = !!on; document.documentElement.classList.toggle('sb-clip', clip); const p = mp(); if (p) quality(p); place(); setTimeout(place, 400); return true; },
     skip() { const b = skip(); if (b) b.click(); return !!b; }, // (the ad's own "skip", when it shows one)
   };
