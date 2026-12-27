@@ -399,6 +399,84 @@ function deleteItems(list) {
   for (const p of data.pages) p.items = p.items.filter((i) => !set.has(i));
   save();
 }
+// ---------- A Retro Project game you delete: packed and kept, or gone from the disk, or only off the list (keep.js) ----------
+const isRetroGame = (i) => !!pv.keepPack && !i.owned && !i.store && /^[a-z]:[\\/]Retro Project[\\/](?!Playnite[\\/])[^\\/]+[\\/]/i.test(i.rom || i.target || '');
+const fromRetro = (i) => i.source === 'Retro Project' || !!i.keep || /^[a-z]:[\\/]Retro Project[\\/](?!Playnite[\\/])/i.test(i.rom || i.target || i.romWas || ''); // the "ريترو" chip: installed, packed or in the library
+const isKept = (i) => !!(i.keep && i.owned && !i.target && !i.rom); // packed, waiting for you
+const keepJobs = new Map(); // id → { step, pct } while it packs or unpacks
+const keepText = (i) => { const j = keepJobs.get(i.id); return j ? (j.step === 'wait' ? '⏳ بالدور' : `${j.step === 'unpack' ? '📦 تتجهز' : '📦 تنضغط'} ${j.pct || 0}%`) : isKept(i) ? '📦 مضغوطة' : ''; };
+const keepBadge = (i) => { const t = keepText(i); return t ? `<span class="keep-badge" data-keep="${i.id}">${t}</span>` : ''; };
+const keepAsk = (i) => ({ id: i.id, name: i.name, target: i.target || '', rom: i.rom || '', others: allItems().filter((x) => x !== i && /[\\/]Retro Project[\\/]/i.test(x.rom || x.target || '')).map((x) => x.rom || x.target) });
+pv.onKeep?.((m) => {
+  const i = findItem(m.id)?.item; if (!i) return;
+  if (m.step !== 'end' && keepJobs.has(m.id)) { keepJobs.set(m.id, m); document.querySelectorAll(`[data-keep="${m.id}"]`).forEach((b) => { b.textContent = keepText(i); }); }
+});
+const keepDraw = () => { save(); if (currentPageId === 'games') renderPage(); };
+// off the installed list, down to "مكتبتي", with its play time, rating and picture
+function toLibrary(i, keep) { i.target = ''; delete i.rom; delete i.romWas; delete i.icon; i.source ||= 'Retro Project'; i.owned = true; i.down = Date.now(); if (keep) i.keep = keep; else delete i.keep; }
+async function retroDelete(list, offList) {
+  list = list.filter((i) => !keepJobs.has(i.id)); if (!list.length) return toast('شغّال عليها الحين، انتظر لين يخلص');
+  const one = list.length === 1, d = document.createElement('dialog'); d.className = 'risk-dlg keep-dlg'; d.dir = 'rtl';
+  d.innerHTML = `<h2>${one ? `وش تبي أسوي بـ "${esc(list[0].name)}"؟` : `وش تبي أسوي بـ ${cnt(list.length, 'لعبة')}؟`}</h2><p class="kd-size">أحسب المساحة…</p>
+    <button class="btn primary" data-do="pack"><b>📦 اضغطها وخلها عندي</b><small>تبقى في "مكتبتي"، وبضغطة أفك الضغط وأجهّزها لك بدون تحميل</small></button>
+    <button class="btn ghost" data-do="list"><b>شيلها من القائمة بس</b><small>ملفاتها تبقى في الجهاز وتاخذ نفس المساحة</small></button>
+    <button class="btn ghost danger" data-do="wipe"><b>🗑 امسحها من الجهاز</b><small>تروح ملفاتها نهائيًا، ولو تبيها تحمّلها من ريترو من جديد</small></button>
+    <button class="btn ghost" data-do="">إلغاء</button>`;
+  document.body.appendChild(d); d.showModal();
+  Promise.all(list.map((i) => pv.keepInfo(keepAsk(i)).catch(() => null))).then((r) => { const n = r.reduce((t, x) => t + (x?.size || 0), 0); const e = d.querySelector('.kd-size'); if (!r.some((x) => x?.ok)) return d.close('gone'); if (n) e.innerHTML = `تاخذ الحين <bdi dir="ltr">${torHuman(n)}</bdi>`; else e.remove(); });
+  d.querySelectorAll('[data-do]').forEach((b) => { b.onclick = () => d.close(b.dataset.do); });
+  const pick = await new Promise((res) => { d.onclose = () => { d.remove(); res(d.returnValue); }; });
+  if (!pick) return;
+  selection.clear(); drawSelection();
+  if (pick === 'gone') { // deleted from inside Retro: nothing left here to pack
+    if (!confirm(`ملفات ${one ? `"${list[0].name}"` : 'هالألعاب'} مو موجودة في الجهاز، يعني انمسحت من ريترو نفسه. أنزّلها لـ "مكتبتي"؟`)) return;
+    list.forEach((i) => toLibrary(i)); data.missing = (data.missing || []).filter((x) => !list.some((i) => i.id === x)); keepDraw(); return pushRemote();
+  }
+  if (pick === 'list') return offList();
+  if (pick === 'wipe' && !confirm(`تمسح ملفات ${one ? `"${list[0].name}"` : cnt(list.length, 'لعبة')} نهائيًا؟ ما ترجع إلا بتحميل جديد، ولو حفظها داخل مجلدها يروح معها.`)) return;
+  await pv.savesBackup?.().catch(() => {});
+  if (pick === 'pack') { for (const i of list) keepJobs.set(i.id, { step: 'wait' }); renderPage(); toast('📦 بديت أضغط. كمّل شغلك، وأقول لك لما يخلص', 5000); }
+  await Promise.all(list.map(async (i) => {
+    const r = await (pick === 'pack' ? pv.keepPack(keepAsk(i)) : pv.keepWipe(keepAsk(i))).catch((e) => ({ ok: false, msg: e.message }));
+    keepJobs.delete(i.id);
+    if (r?.ok) { toLibrary(i, r.keep); toast(r.keep ? `📦 ${i.name} صارت مضغوطة في "مكتبتي" (${torHuman(r.keep.full)} ← ${torHuman(r.keep.size)})` : `🗑 انمسحت ${i.name} من الجهاز`, 7000); }
+    else toast(`${i.name}: ${r?.msg || 'ما قدرت'}. ما انحذف منها شي`, 8000);
+    keepDraw();
+  }));
+  pushRemote();
+}
+// a packed game you press: unpacked where it was, ready to play
+async function keepBack(i) {
+  if (keepJobs.has(i.id)) return toast('شغّال عليها الحين، انتظر لين يخلص');
+  if (!confirm(`"${i.name}" مضغوطة عندك. أفك الضغط وأجهّزها؟ (تاخذ ${torHuman(i.keep.full)})`)) return;
+  keepJobs.set(i.id, { step: 'wait' }); renderPage(); toast(`📦 أجهّز ${i.name}، وأقول لك لما تصير جاهزة`, 5000);
+  const r = await pv.keepRestore({ id: i.id, file: i.keep.file }).catch((e) => ({ ok: false, msg: e.message }));
+  keepJobs.delete(i.id);
+  if (r?.ok || r?.there) {
+    i.target = r.target; if (r.rom) i.rom = r.rom; i.owned = false; delete i.down; if (r.ok) delete i.keep;
+    retroForgive(i); if (data.removed) { delete data.removed[itemKey(i)]; delete data.removed['t:' + i.target.toLowerCase()]; }
+    data.missing = (data.missing || []).filter((x) => x !== i.id);
+    toast(`✅ ${i.name} جاهزة، شغّلها متى ما تبي`, 8000);
+  } else { if (r?.gone) delete i.keep; toast(`${i.name}: ${r?.msg || 'ما قدرت أفك الضغط'}`, 8000); }
+  keepDraw(); pushRemote();
+}
+const keptNote = (list) => (list.some(isKept) ? '\n\nملفها المضغوط ينحذف معها، وما ترجع إلا بتحميل جديد.' : '');
+const keepDropAll = (list) => list.forEach((i) => { if (isKept(i)) pv.keepDrop(i.keep.file); });
+// at start: every archive on the disk has its game in the library (the app was closed right as it finished, a merged tile…)
+async function keepCheck() {
+  let n = 0;
+  for (const k of await pv.keepList?.().catch(() => []) || []) {
+    if (keepJobs.has(k.id) || allItems().some((i) => i.keep?.file === k.keep.file)) continue;
+    const i = findItem(k.id)?.item || allItems().find((x) => isGameItem(x) && gameKey(x.name) === gameKey(k.name));
+    if (i && (k.still || (!i.owned && i.id !== k.id))) i.keep = k.keep; // still installed: only remembered
+    else if (i) toLibrary(i, k.keep);
+    else { const it = { id: k.id, name: k.name, categories: [], voice: '', source: 'Retro Project' }; toLibrary(it, k.keep); page('games')?.items.push(it); autoCoverFor(it, false); }
+    n++;
+  }
+  if (n) { pv.log(`keep: ${n} packed games put back in the library`); keepDraw(); }
+}
+if (pv.keepList) setTimeout(function go() { data ? keepCheck() : setTimeout(go, 3000); }, 12000);
+
 // Ratings, trophies and play time belong to games (not programs or websites)
 const isGameItem = (i, p = findItem(i.id)?.page) => !!p && !i.store && (p.type === 'games' || (p.type === 'emu' && !i.emuId) || p.type === 'owned');
 
@@ -723,7 +801,7 @@ function tileHtml(i, p = page()) {
   const a = game ? avgRating(i) : null, m = playMinutes(i);
   return `
     <div class="tile ${selection.has(i.id) ? 'picked' : ''} ${isNewItem(i) ? 'is-new' : ''} ${(data.missing || []).includes(i.id) ? 'missing' : ''}" tabindex="0" data-item="${i.id}" draggable="true">
-      ${coverHtml(i)}${i.pinTop ? '<span class="pin-badge" title="مثبّتة أول القائمة">📍</span>' : ''}${isNewItem(i) ? '<span class="new-badge">جديد</span>' : ''}${(data.missing || []).includes(i.id) ? '<span class="miss-badge" title="ملفه انحذف أو انتقل">⚠ مو موجود</span>' : ''}
+      ${coverHtml(i)}${i.pinTop ? '<span class="pin-badge" title="مثبّتة أول القائمة">📍</span>' : ''}${isNewItem(i) ? '<span class="new-badge">جديد</span>' : ''}${(data.missing || []).includes(i.id) ? '<span class="miss-badge" title="ملفه انحذف أو انتقل">⚠ مو موجود</span>' : ''}${keepBadge(i)}
       ${a !== null ? `<div class="badge">★ ${a.toFixed(1)}</div>` : ''}
       ${game ? `<button class="rate-btn" data-rate="${i.id}" title="تقييم">★</button>` : ''}
       <div class="label" dir="auto">${esc(niceName(i.name))}</div>
@@ -743,12 +821,14 @@ function drawPage() {
     return;
   }
   const cats = [...new Set(p.items.flatMap((i) => [...(i.categories || []), ...(p.type === 'games' ? i.genres || [] : [])]))];
-  if (currentFilter !== 'all' && currentFilter !== '__top' && !cats.includes(currentFilter)) currentFilter = 'all';
+  const hasRetro = p.type === 'games' && p.items.some(fromRetro);
+  if (currentFilter !== 'all' && currentFilter !== '__top' && !(currentFilter === '__retro' && hasRetro) && !cats.includes(currentFilter)) currentFilter = 'all';
   const showTop = p.items.length && p.type !== 'apps' && p.type !== 'mods';
 
   const chips = (cats.length || showTop) ? `<div class="chips">
       <button class="chip ${currentFilter === 'all' ? 'on' : ''}" data-cat="all">الكل</button>
       ${showTop ? `<button class="chip ${currentFilter === '__top' ? 'on' : ''}" data-cat="__top">🏆 الأفضل</button>` : ''}
+      ${hasRetro ? `<button class="chip ${currentFilter === '__retro' ? 'on' : ''}" data-cat="__retro">🕹️ ريترو</button>` : ''}
       ${cats.map((c) => `<button class="chip ${currentFilter === c ? 'on' : ''} ${GENRES.includes(c) ? 'genre' : ''}" data-cat="${esc(c)}">${esc(c)}</button>`).join('')}
     </div>` : '<div style="height:10px"></div>';
 
@@ -763,7 +843,7 @@ function drawPage() {
   if (currentFilter === '__top') {
     view.innerHTML = chips + leaderboardHtml(p);
   } else {
-    let items = currentFilter === 'all' ? p.items : p.items.filter((i) => (i.categories || []).includes(currentFilter) || (i.genres || []).includes(currentFilter));
+    let items = currentFilter === 'all' ? p.items : currentFilter === '__retro' ? p.items.filter(fromRetro) : p.items.filter((i) => (i.categories || []).includes(currentFilter) || (i.genres || []).includes(currentFilter));
     if (['games', 'apps', 'emu', 'mods'].includes(p.type)) items = [...items].sort((a, b) => (b.emuId ? 1 : 0) - (a.emuId ? 1 : 0) || String(a.name).localeCompare(String(b.name), 'ar', { numeric: true, sensitivity: 'base' }));
     // 📍 pinned ones first, in the order you pinned them
     items = [...items.filter((i) => i.pinTop).sort((a, b) => a.pinTop - b.pinTop), ...items.filter((i) => !i.pinTop)];
@@ -774,7 +854,8 @@ function drawPage() {
       body = [...groups].map(([g, list]) => `
         <div class="group-title">${esc(g)} <small>${list.length}</small></div>
         <div class="tiles ${g === 'المحاكيات' || list.every((i) => i.emuId) ? 'square' : 'portrait'}">${list.map((i) => tileHtml(i, p)).join('')}</div>`).join('') + `<div class="tiles portrait" style="margin-top:22px">${addTile}</div>`;
-    } else if (p.type === 'games' && currentFilter === 'all') {
+    } else if (p.type === 'games' && (currentFilter === 'all' || currentFilter === '__retro')) {
+      const retro = currentFilter === '__retro';
       const pinned = items.filter((i) => i.pinTop);
       const stores = items.filter((i) => i.store && !i.pinTop);
       const inst = items.filter((i) => !i.owned && !i.store && !i.pinTop), instNames = new Set(inst.map((i) => gameKey(i.name)));
@@ -783,7 +864,7 @@ function drawPage() {
         <div class="tiles portrait">${pinned.map((i) => tileHtml(i, p)).join('')}</div>` : '') + (stores.length ? `<div class="group-title">🛒 المتاجر <small>${stores.length}</small></div>
         <div class="tiles square stores-row">${stores.map((i) => tileHtml(i, p)).join('')}</div>` : '') + `<div class="group-title">🎮 مثبتة على جهازك <small>${inst.length}</small></div>
         <div class="tiles portrait">${inst.map((i) => tileHtml(i, p)).join('')}${addTile}</div>
-        <div class="group-title">📚 مكتبتي <small>ألعاب عندي بس مو مثبتة • ${owned.length}</small><button class="btn ghost sm" id="ownedSync" title="يقرأ مكتبة ستيم وإيبك من جهازك">⟳ جيب ألعابي من ستيم وإيبك</button></div>
+        <div class="group-title">📚 مكتبتي <small>ألعاب عندي بس مو مثبتة • ${owned.length}</small><button class="btn ghost sm" id="ownedSync" title="${retro ? 'يقرأ اللي حمّلته من ريترو' : 'يقرأ مكتبة ستيم وإيبك من جهازك'}">⟳ ${retro ? 'جيب ألعابي من ريترو' : 'جيب ألعابي من ستيم وإيبك'}</button></div>
         <div class="tiles portrait">${owned.map((i) => tileHtml(i, p)).join('')}<div class="tile add" id="addOwned"><div class="cover"><span class="initial">+</span></div><div class="label">لعبة عندي</div></div></div>`;
     } else if (p.id === 'watch' || p.type === 'watch') {
       body = window.Watch.html(p, items, addTile, currentFilter === 'all'); // watch.js
@@ -854,26 +935,34 @@ function drawPage() {
       { label: selection.size > 1 && selection.has(item.id) ? `نقل المحدد (${selection.size}) لصفحة ثانية` : 'نقل لصفحة ثانية…', run: () => moveItemMenu(e, item) },
       '-',
       { label: selection.size > 1 && selection.has(item.id) ? `حذف المحدد (${selection.size})` : p.type === 'games' && !item.owned && !item.store ? 'حذف (تنزل لـ "مكتبتي")' : 'حذف', danger: true, run: () => {
-        const list = selection.size > 1 && selection.has(item.id) ? p.items.filter((i) => selection.has(i.id)) : [item];
+        let list = selection.size > 1 && selection.has(item.id) ? p.items.filter((i) => selection.has(i.id)) : [item];
+        const retro = p.type === 'games' ? list.filter(isRetroGame) : []; // its files stay on the disk unless you say so: asked
+        list = list.filter((i) => !retro.includes(i));
+        const drop = (list) => {
         // a game you delete isn't forgotten: it moves down to "مكتبتي" (yours, not installed). Deleting it there removes it for good.
         const keep = p.type === 'games' ? list.filter((i) => !i.owned && !i.store) : [];
         const gone = list.filter((i) => !keep.includes(i));
-        if (!confirm(keep.length && !gone.length ? `"${list.length > 1 ? list.length + ' ألعاب' : item.name}" تنشال من المثبتة وتنزل لـ "مكتبتي"؟` : list.length > 1 ? `حذف ${list.length} عناصر؟` : `حذف "${item.name}" نهائياً؟`)) return;
-        for (const i of keep) {
+        if (!confirm(keep.length && !gone.length ? `"${list.length > 1 ? list.length + ' ألعاب' : list[0].name}" تنشال من المثبتة وتنزل لـ "مكتبتي"؟` : list.length > 1 ? `حذف ${list.length} عناصر؟${keptNote(gone)}` : `حذف "${list[0].name}" نهائياً؟${keptNote(gone)}`)) return;
+        keepDropAll(gone);
+        down(keep); if (gone.length) deleteItems(gone); else save();
+        selection.clear(); renderPage();
+        toast(keep.length ? `نزلت لـ "مكتبتي"${gone.length ? ` وانحذف ${gone.length}` : ''}` : list.length > 1 ? `انحذف ${list.length}` : 'انحذف');
+        };
+        const down = (keep) => { for (const i of keep) {
           if (i.rom) { data.removed ||= {}; data.removed['rom:' + i.rom.toLowerCase()] = Date.now(); i.romWas = i.rom; delete i.rom; }
           const sid = /^steam:\/\/rungameid\/(\d+)/.exec(i.target || '')?.[1];
           i.target = sid ? `steam://install/${sid}` : ''; i.owned = true; delete i.icon;
           i.down = Date.now(); // you took it down yourself: it stays in "مكتبتي" even though it's still installed
-        }
-        if (gone.length) deleteItems(gone); else save();
-        selection.clear(); renderPage();
-        toast(keep.length ? `نزلت لـ "مكتبتي"${gone.length ? ` وانحذف ${gone.length}` : ''}` : list.length > 1 ? `انحذف ${list.length}` : 'انحذف');
+        } };
+        if (list.length) drop(list);
+        if (retro.length) retroDelete(retro, () => { for (const i of retro) if (retroKey(i)) (data.removed ||= {})[retroKey(i)] = Date.now(); down(retro); save(); renderPage(); toast('نزلت لـ "مكتبتي"، وملفاتها باقية في الجهاز'); });
       } },
+      ...(item.keep && !isKept(item) ? [{ label: `حذف النسخة المضغوطة (${torHuman(item.keep.size)})`, run: () => { if (!confirm('اللعبة موجودة في جهازك. أحذف نسختها المضغوطة القديمة؟')) return; pv.keepDrop(item.keep.file); delete item.keep; save(); toast('انحذفت'); } }] : []),
       ...(p.type === 'games' && !item.owned && !item.store ? [{ label: selection.size > 1 && selection.has(item.id) ? `حذف نهائي (${selection.size})` : 'حذف نهائي (ما ترجع)', danger: true, run: () => {
         const list = selection.size > 1 && selection.has(item.id) ? p.items.filter((i) => selection.has(i.id)) : [item];
-        if (!confirm(list.length > 1 ? `حذف ${cnt(list.length, 'لعبة')} نهائياً؟ ما ترجع لا بالمثبتة ولا بـ "مكتبتي".` : `حذف "${item.name}" نهائياً؟ ما ترجع لا بالمثبتة ولا بـ "مكتبتي".`)) return;
+        if (!confirm(list.length > 1 ? `حذف ${cnt(list.length, 'لعبة')} نهائياً؟ ما ترجع لا بالمثبتة ولا بـ "مكتبتي".${list.some(isRetroGame) ? '\n\nملفات ألعاب ريترو تبقى في الجهاز. تبي تمسحها أو تضغطها؟ اختر "حذف" العادي.' : ''}${keptNote(list)}` : `حذف "${item.name}" نهائياً؟ ما ترجع لا بالمثبتة ولا بـ "مكتبتي".${isRetroGame(item) ? '\n\nملفاتها تبقى في الجهاز. تبي تمسحها أو تضغطها؟ اختر "حذف" العادي.' : ''}`)) return;
         for (const i of list) if (i.rom) { (data.removed ||= {})['rom:' + i.rom.toLowerCase()] = Date.now(); }
-        deleteItems(list); selection.clear(); renderPage(); pushRemote();
+        keepDropAll(list); deleteItems(list); selection.clear(); renderPage(); pushRemote();
         pv.log('deleted for good: ' + list.map((i) => i.name).join(', '));
         toast(list.length > 1 ? `انحذف ${list.length} نهائياً` : 'انحذفت نهائياً');
       } }] : []),
@@ -885,7 +974,7 @@ function drawPage() {
   const sb = $('#pgSearch');
   if (sb) { let st = 0; sb.oninput = () => { pageQuery = { id: p.id, q: sb.value }; clearTimeout(st); st = setTimeout(() => applySearch(p), 90); }; /* typing stays smooth: the list is filtered when you pause */ sb.onkeydown = (e) => { if (e.key === 'Escape') { sb.value = ''; sb.oninput(); sb.blur(); } else if (e.key === 'Enter') { view.querySelector('.tile[data-item]:not([hidden])')?.click(); } e.stopPropagation(); }; if (pageQuery.id === p.id && pageQuery.q) applySearch(p); }
   $('#addOwned')?.addEventListener('click', addOwnedGame);
-  $('#ownedSync')?.addEventListener('click', () => importOwned(true));
+  $('#ownedSync')?.addEventListener('click', () => (currentFilter === '__retro' ? importRetro() : importOwned(true)));
   if ($('#seriesBox')) window.Series?.render($('#seriesBox'), p);
   if (window.Watch?.is(p)) Watch.wire(p);
   $('#addSeriesDir')?.addEventListener('click', () => window.Series?.addFolder(p));
@@ -940,7 +1029,8 @@ async function renderSpace(seg, p) {
     <div class="sp-list" id="spList">${games.map(() => '<div class="sp-row sk"></div>').join('')}</div>`;
   $('#spSaves').onclick = () => pv.savesOpen();
   view.querySelectorAll('[data-gt]').forEach((b) => b.onclick = () => { gamesTab = b.dataset.gt; renderPage(); });
-  const res = await pv.storageScan(games.map((i) => ({ id: i.id, rom: i.rom || '', target: i.target || '' })));
+  const res = await pv.storageScan(games.filter((i) => !isRetroGame(i)).map((i) => ({ id: i.id, rom: i.rom || '', target: i.target || '' })));
+  await Promise.all(games.filter(isRetroGame).map(async (i) => { const r = await pv.keepInfo(keepAsk(i)).catch(() => null); if (r?.ok) res.push({ id: i.id, size: r.size, can: true }); })); // (a file Retro also keeps under its hidden name counts once)
   if (gamesTab !== 'space' || currentPageId !== p.id) return;
   const by = new Map(res.map((r) => [r.id, r]));
   const rows = games.map((i) => ({ i, r: by.get(i.id) || { size: 0 } })).filter((x) => x.r.size > 0).sort((a, b) => b.r.size - a.r.size);
@@ -957,6 +1047,7 @@ async function renderSpace(seg, p) {
   view.querySelectorAll('[data-sp]').forEach((row) => {
     const i = games.find((g) => g.id === row.dataset.sp);
     row.querySelector('[data-del]')?.addEventListener('click', async () => {
+      if (isRetroGame(i)) return retroDelete([i], () => { if (retroKey(i)) (data.removed ||= {})[retroKey(i)] = Date.now(); if (i.rom) (data.removed ||= {})['rom:' + i.rom.toLowerCase()] = Date.now(); toLibrary(i); save(); renderPage(); toast('نزلت لـ "مكتبتي"، وملفاتها باقية في الجهاز'); });
       if (!confirm(`تحذف ملفات "${i.name}" من الجهاز؟\n\nتقدّمك ما ينحذف، والحفظ ينسخ في OneDrive. اللعبة تنزل لـ "مكتبتي" وتقدر تنزلها بعدين.`)) return;
       row.classList.add('busy');
       const r = await pv.storageDelete({ rom: i.rom || '', target: i.target || '', name: i.name });
@@ -1518,6 +1609,8 @@ function addRomGame(r, quiet) {
   const all = allItems();
   const key = r.file.toLowerCase();
   if (all.some((i) => i.rom && i.rom.toLowerCase() === key)) { if (r.raw && !/^[\d\s._-]+$/.test(r.raw)) nameRomGame(r.file, cleanRomName(r.raw)); return false; }
+  const kept = all.find((i) => isKept(i) && String(i.keep.rom || '').toLowerCase() === key); // packed before, and downloaded again: the same tile
+  if (kept) { if (keepJobs.has(kept.id)) return false; kept.rom = kept.target = r.file; kept.owned = false; delete kept.down; if (data.removed) delete data.removed['rom:' + key]; save(); render(); return false; }
   const same = all.find((i) => !i.rom && String(i.target || '').toLowerCase() === key); // added before by its path: it just learns it's a console game
   if (same) { same.rom = r.file; same.console ||= r.console; same.platform ||= r.console; save(); return false; }
   // a shortcut that opened this game through another launcher's emulator (Retro Project / Playnite): it becomes this game
@@ -1916,6 +2009,8 @@ async function askTorSpeed() {
   await pv.torGameSpeed?.(pick);
 }
 async function launchItemNow(item) {
+  if (isKept(item)) return keepBack(item);
+  if (keepJobs.has(item.id)) return toast('شغّال عليها الحين، انتظر لين يخلص');
   // its file was deleted or moved: say so and offer to point at the new place, instead of failing quietly
   if ((data.missing || []).includes(item.id)) {
     if (confirm(`ما لقيت ملف "${item.name}" (انحذف أو انتقل).\nتبي تختار مكانه الجديد؟`)) {
@@ -2992,7 +3087,7 @@ function drawSelection() {
   if (!bar) { bar = document.createElement('div'); bar.id = 'selBar'; document.body.appendChild(bar); }
   bar.innerHTML = `<b>${selection.size} محدد</b><button class="btn ghost sm" data-s="move">نقل إلى…</button><button class="btn ghost sm" data-s="del">حذف</button><button class="btn ghost sm" data-s="clear">إلغاء</button><small>Shift للمدى • Ctrl للواحد</small>`;
   bar.querySelector('[data-s=move]').onclick = (e) => { const first = page()?.items.find((i) => selection.has(i.id)); if (first) moveItemMenu(e, first); };
-  bar.querySelector('[data-s=del]').onclick = () => { const list = page().items.filter((i) => selection.has(i.id)); if (confirm(`حذف ${list.length} عناصر؟`)) { deleteItems(list); selection.clear(); renderPage(); drawSelection(); } };
+  bar.querySelector('[data-s=del]').onclick = () => { const list = page().items.filter((i) => selection.has(i.id)); const retro = page().type === 'games' ? list.filter(isRetroGame) : [], rest = list.filter((i) => !retro.includes(i)); if (rest.length && confirm(`حذف ${rest.length} عناصر؟${keptNote(rest)}`)) { keepDropAll(rest); deleteItems(rest); selection.clear(); renderPage(); drawSelection(); } if (retro.length) retroDelete(retro, () => { deleteItems(retro); renderPage(); toast('انشالت من القائمة، وملفاتها باقية في الجهاز'); }); };
   bar.querySelector('[data-s=clear]').onclick = () => { selection.clear(); drawSelection(); };
 }
 
@@ -4189,6 +4284,7 @@ window.sbBusy = async (opening) => {
   if (document.querySelector('dialog[open]')) return 'dialog';
   if (Object.values(emuRows).some((r) => ['download', 'extract', 'wait'].includes(r.step))) return 'emulators';
   if (dlBusy > Date.now()) return 'download';
+  if (keepJobs.size) return 'packing a game';
   if (await pv.torActive?.().catch(() => 0)) return 'torrent';
   if (opening && (currentPageId || document.activeElement?.matches?.('input,textarea'))) return 'in use';
   return '';
@@ -4602,7 +4698,35 @@ async function renderDeals(seg) {
   };
   $('#dlFind').onclick = find; $('#dlQ').onkeydown = (e) => { if (e.key === 'Enter') find(); };
 }
+// every game you played and its hours, no limit: search, order, and which stretch of time
+let hoursOn = false; const hours = { q: '', by: 'time', days: 0 };
+function renderHours(seg) {
+  const PER = [[0, 'كل الوقت'], [365, 'آخر سنة'], [30, 'آخر ٣٠ يوم'], [7, 'آخر ٧ أيام']], BY = [['time', 'الأكثر لعب'], ['last', 'آخر ما لعبت'], ['name', 'الاسم']];
+  const from = Date.now() - hours.days * 864e5, inLog = new Map();
+  if (hours.days) for (const x of data.playLog || []) if (x.t >= from) inLog.set(x.id, (inLog.get(x.id) || 0) + x.s);
+  const all = allItems().filter((i) => isGameItem(i)).map((i) => ({ i, m: hours.days ? Math.round((inLog.get(i.id) || 0) / 60) : playMinutes(i) })).filter((x) => x.m > 0);
+  const byTime = (a, b) => b.m - a.m; all.sort(byTime); all.forEach((x, n) => { x.n = n + 1; });
+  const max = all[0]?.m || 1, total = all.reduce((t, x) => t + x.m, 0);
+  if (hours.by === 'last') all.sort((a, b) => (b.i.lastPlayed || 0) - (a.i.lastPlayed || 0) || byTime(a, b));
+  if (hours.by === 'name') all.sort((a, b) => niceName(a.i.name).localeCompare(niceName(b.i.name), 'ar', { numeric: true, sensitivity: 'base' }));
+  const when = (t) => !t ? '' : new Date(t).toLocaleDateString(LOC('ar-SA-u-ca-gregory-nu-latn'), { day: 'numeric', month: 'short', year: 'numeric' });
+  view.innerHTML = seg + `<div class="sp-head"><button class="btn ghost sm" id="hrBack">→ رجوع لوقتي</button><div><b>كل ساعات لعبي</b><small>${cnt(all.length, 'لعبة')} • <bdi>${fmtTime(total)}</bdi></small></div><span class="spacer"></span>
+      <label class="pg-search"><span>🔍</span><input id="hrQ" type="search" autocomplete="off" placeholder="دوّر على لعبة…" value="${esc(hours.q)}"></label></div>
+    <div class="chips">${PER.map(([d, t]) => `<button class="chip ${hours.days === d ? 'on' : ''}" data-days="${d}">${t}</button>`).join('')}<span class="hr-gap"></span>${BY.map(([k, t]) => `<button class="chip ${hours.by === k ? 'on' : ''}" data-by="${k}">${t}</button>`).join('')}</div>
+    <div class="st-list hr-list">${all.map(({ i, m, n }) => `<div class="st-row" tabindex="0" data-item="${i.id}" data-name="${esc(`${i.name} ${niceName(i.name)}`.toLowerCase())}"><span class="st-n">${n}</span>${coverHtml(i, 'hr-cov')}<b dir="auto">${esc(niceName(i.name))}</b><span class="st-bar"><i style="width:${Math.max(2, Math.round((m / max) * 100))}%"></i></span><span class="st-t">${fmtTime(m)}</span><small>${i.lastPlayed ? 'آخر مرة ' + when(i.lastPlayed) : ''}</small></div>`).join('') || '<div class="empty">ما لعبت شي بهالفترة.</div>'}</div>
+    <div class="empty small" id="hrNone" hidden>ما لقيت شي بهالاسم</div>
+    ${hours.days ? '<p class="hint">الفترات من سجل البرنامج، فاللي لعبته قبل ما تستخدمه يطلع في "كل الوقت" بس.</p>' : ''}`;
+  wireImages(view);
+  const again = () => renderHours(seg), find = () => { let n = 0; view.querySelectorAll('.hr-list .st-row').forEach((x) => { x.hidden = !x.dataset.name.includes(hours.q.trim().toLowerCase()); if (!x.hidden) n++; }); $('#hrNone').hidden = !!n || !all.length; };
+  view.querySelectorAll('[data-gt]').forEach((b) => b.onclick = () => { hoursOn = false; gamesTab = b.dataset.gt; renderPage(); });
+  $('#hrBack').onclick = () => { hoursOn = false; renderPage(); };
+  $('#hrQ').oninput = (e) => { hours.q = e.target.value; find(); }; $('#hrQ').onkeydown = (e) => e.stopPropagation(); if (hours.q) find();
+  view.querySelectorAll('[data-days]').forEach((b) => b.onclick = () => { hours.days = +b.dataset.days; again(); });
+  view.querySelectorAll('[data-by]').forEach((b) => b.onclick = () => { hours.by = b.dataset.by; again(); });
+  view.querySelectorAll('.hr-list .st-row').forEach((x) => { x.onclick = () => { const f = findItem(x.dataset.item); if (f) window.openDetail?.(f.item); }; x.onkeydown = (e) => { if (e.key === 'Enter') x.click(); }; });
+}
 function renderStats(seg) {
+  if (hoursOn) return renderHours(seg);
   const pic = (i) => (i.noArt ? '' : (i.image || i.hero || '')); // the top game's picture (was only defined inside pushRemote: the stats page crashed)
   const games = allItems().filter((i) => isGameItem(i) && playMinutes(i) > 0).sort((a, b) => playMinutes(b) - playMinutes(a));
   const total = games.reduce((a, i) => a + playMinutes(i), 0);
@@ -4638,17 +4762,18 @@ function renderStats(seg) {
     ${yEmuMin ? `<div style="margin-top:10px;opacity:.92;font-size:13px">🕹 في المحاكيات: <b>${fmtTime(yEmuMin)}</b> <span style="opacity:.85">(${yEmu.slice(0, 3).map((x) => `<bdi>${esc(x.item.name)}</bdi> <bdi>${fmtTime(x.m)}</bdi>`).join('، ')})</span></div>` : ''}
     <div style="margin-top:10px;opacity:.7;font-size:11px;text-align:end">Silver Bullet</div>
   </div>` : '';
-  view.innerHTML = seg + wrap + `
+  view.innerHTML = seg + (games.length ? `<button class="btn primary hr-open" data-hours>📋 كل ساعات لعبي (${cnt(games.length, 'لعبة')})</button>` : '') + wrap + `
     <div class="st-cards"><div><b>${fmtTime(total)}</b><small>كل وقتك</small></div><div><b>${fmtTime(week)}</b><small>آخر ٧ أيام</small></div><div><b>${fmtTime(month)}</b><small>آخر ٣٠ يوم</small></div><div><b>${games.length}</b><small>لعبة لعبتها</small></div><div><b>${fmtTime(weekWatch().reduce((a, x) => a + x.m, 0))}</b><small>📺 تابعت آخر ٧ أيام</small></div></div>
     <div class="st-days">${days.map((x) => `<div title="${when(x.d)}: ${fmtTime(x.m)}"><i style="height:${Math.round((x.m / maxD) * 100)}%"></i><small>${x.d.getDate()}</small></div>`).join('')}</div>
     <h3 class="st-h">🗓 هالأسبوع${wk[0] ? ` <small>أكثر لعبة: <b dir="auto">${esc(wk[0].item.name)}</b></small>` : ''}</h3>
     <div class="st-list st-week">${wk.slice(0, 10).map((x, n) => `<div class="st-row" data-item="${x.item.id}"><span class="st-n">${n + 1}</span><b dir="auto">${esc(x.item.name)}</b><span class="st-bar"><i style="width:${Math.max(2, Math.round((x.m / wkMax) * 100))}%"></i></span><span class="st-t">${fmtTime(x.m)}</span><small>${x.n} ${x.n === 1 ? 'مرة' : 'مرات'}</small></div>`).join('') || '<div class="empty small">ما لعبت شي آخر ٧ أيام</div>'}</div>
-    <h3 class="st-h">🏆 كل الوقت</h3>
-    <div class="st-list">${games.slice(0, 60).map((i, n) => `<div class="st-row" data-item="${i.id}"><span class="st-n">${n + 1}</span><b dir="auto">${esc(i.name)}</b><span class="st-bar"><i style="width:${Math.max(2, Math.round((playMinutes(i) / max) * 100))}%"></i></span><span class="st-t">${fmtTime(playMinutes(i))}</span><small>${i.lastPlayed ? 'آخر مرة ' + when(i.lastPlayed) : ''}</small></div>`).join('') || '<div class="empty">لسا ما لعبت شي من هنا. وقت اللعب ينحسب لحاله لما تفتح اللعبة من البرنامج.</div>'}</div>
+    <h3 class="st-h">🏆 كل الوقت${games.length > 10 ? ' <button class="btn sm" data-hours>عرض الكل</button>' : ''}</h3>
+    <div class="st-list">${games.slice(0, 10).map((i, n) => `<div class="st-row" data-item="${i.id}"><span class="st-n">${n + 1}</span><b dir="auto">${esc(i.name)}</b><span class="st-bar"><i style="width:${Math.max(2, Math.round((playMinutes(i) / max) * 100))}%"></i></span><span class="st-t">${fmtTime(playMinutes(i))}</span><small>${i.lastPlayed ? 'آخر مرة ' + when(i.lastPlayed) : ''}</small></div>`).join('') || '<div class="empty">لسا ما لعبت شي من هنا. وقت اللعب ينحسب لحاله لما تفتح اللعبة من البرنامج.</div>'}</div>
     <p class="hint">وقت ستيم ينحسب من ستيم نفسه، والباقي من البرنامج لما تفتح اللعبة منه.</p>
     ${inElectron ? `<h3 class="st-h">👤 الحسابات اللي تنحسب</h3><p class="hint">لو فيه حساب خويك أو حساب ما تبيه على جهازك، اضغطه وتختفي ألعابه وساعاته. اضغطه مرة ثانية وترجع.</p><div class="acc-list" id="accList"><div class="empty small">أدوّر على الحسابات…</div></div>` : ''}`;
   view.querySelectorAll('[data-gt]').forEach((b) => b.onclick = () => { gamesTab = b.dataset.gt; renderPage(); });
   view.querySelectorAll('.st-row').forEach((r) => r.onclick = () => { const f = findItem(r.dataset.item); if (f) window.openDetail?.(f.item); });
+  view.querySelectorAll('[data-hours]').forEach((b) => b.onclick = () => { hoursOn = true; renderPage(); view.scrollTop = 0; });
   $('#yearShare')?.addEventListener('click', shareYearCard);
   if (inElectron) drawAccounts(seg);
 }

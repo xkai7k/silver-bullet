@@ -4540,7 +4540,7 @@ ipcMain.handle('web:openExternal', (_e, url) => { try { if (/^https?:\/\//i.test
 // Only one Preview window: opening it again just brings the existing one to the front.
 const gotLock = !isSecondCopy;
 if (!gotLock) app.quit();
-const MAIN_FILES = ['main.js', 'preload.js', 'roms.js', 'modkit.js', 'bioskit.js', 'boot.js', 'remote.js', 'torrent.js', 'deals.js', 'webfix.js', 'quality.js', 'songs.js', 'discord.js'];
+const MAIN_FILES = ['main.js', 'preload.js', 'roms.js', 'modkit.js', 'bioskit.js', 'boot.js', 'remote.js', 'torrent.js', 'deals.js', 'webfix.js', 'quality.js', 'songs.js', 'discord.js', 'keep.js'];
 const codeStamp = () => MAIN_FILES.map((f) => { try { return fs.statSync(path.join(SRC_DIR, f)).size + ':' + Math.round(fs.statSync(path.join(SRC_DIR, f)).mtimeMs / 1000); } catch { return 0; } }).join();
 function copyPageFiles() { // html / css / js / ps from the project folder into the running app
   if (path.resolve(SRC_DIR) === path.resolve(__dirname)) return;
@@ -4657,6 +4657,7 @@ app.whenReady().then(async () => {
   try {
     tor = torApi = require('./torrent').setupTorrents({ ipcMain, app, net, log, download, run, EMU_ROOT, phoneNote: (t, m) => remoteApi?.notifyPhone?.(t, m), getWin: () => mainWin, importGame: (f, mv) => roms?.importFile(f, mv) });
   } catch (e) { log('torrent setup failed', e.message); }
+  try { require('./keep')({ ipcMain, app, log, EMU_ROOT, sevenZip, send: (c, m) => { try { mainWin?.webContents.send(c, m); } catch {} } }); } catch (e) { log('keep setup failed', e.message); }
   try { require('./songs')({ ipcMain, app, net, log, base: TEST_COPY ? process.env.SB_SONGS : '' }); } catch (e) { log('songs setup failed', e.message); }
   try { require('./deals')({ ipcMain, app, net, log, shell, phoneNote: (t, m) => remoteApi?.notifyPhone?.(t, m) }); } catch (e) { log('deals setup failed', e.message); }
   ipcMain.handle('phone:note', (_e, t, m) => remoteApi?.notifyPhone?.(String(t).slice(0, 80), String(m).slice(0, 400)));

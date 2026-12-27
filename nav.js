@@ -35,7 +35,7 @@
             <div class="d-rate"><span>${esc(k)}</span><i style="--v:${v * 10}%"></i><b>${v}</b></div>`).join('')}</div>` : ''}
           ${item.ratingNote ? `<p class="d-note">“${esc(item.ratingNote)}”</p>` : ''}
           <p class="d-about" id="dAbout"></p>
-          <button class="btn primary d-play" data-act="play">${item.owned && !item.target ? '🛒 مو مثبتة: افتح صفحتها' : '▶ تشغيل'}</button>
+          <button class="btn primary d-play" data-act="play">${isKept(item) ? `📦 رجّعها وجهّزها (${torHuman(item.keep.full)})` : item.owned && !item.target ? '🛒 مو مثبتة: افتح صفحتها' : '▶ تشغيل'}</button>
           ${item.owned && !item.target ? '' : `<div class="d-mods" id="dMods" tabindex="0">
             <b>🧩 مودات وتعريب</b><span>اسحب هنا أي تعريب أو تكستشر باك أو مود (ملف أو مجلد أو zip)، وأحطه في مكانه الصح لحالي.</span>
             <div class="dm-acts"><button class="btn ghost sm" data-mod="file">📄 اختر ملف</button><button class="btn ghost sm" data-mod="dir">📁 اختر مجلد</button></div>
