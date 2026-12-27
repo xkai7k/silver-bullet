@@ -1301,17 +1301,20 @@ function setupRoms(ctx) {
       if (size) { log('retro: finished', dir); send('retro:new', dir); }
     }, 10000);
   }
-  // Windows drops these notices when a big game unpacks thousands of files at once: a look at the list of folders every
-  // minute finds a new PC game the notices missed
+  // Windows drops these notices when a big game unpacks thousands of files at once (it then sends one without a name): one
+  // look at the list of folders finds the new PC game. Otherwise a look every 6 hours, no more (his choice)
+  let retroLook = () => {};
   const pcDirs = () => RETRO_ROOTS.flatMap((r) => { const d = path.join(r, 'PC Game'); try { return fs.readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => path.join(d, e.name)); } catch { return []; } });
   if (RETRO_ROOTS.length) {
     let seen = new Set(pcDirs());
-    setInterval(() => { const now = pcDirs(); for (const d of now) if (!seen.has(d) && !retroWait.has(d)) retroNews(d); seen = new Set(now); }, 60000);
+    retroLook = () => { const now = pcDirs(); for (const d of now) if (!seen.has(d) && !retroWait.has(d)) retroNews(d); seen = new Set(now); };
+    setInterval(retroLook, 6 * 60 * 60 * 1000);
   }
+  let lookT = null;
   for (const root of RETRO_ROOTS) {
     try {
       fs.watch(root, { recursive: true }, (_ev, name) => {
-        if (!name) return;
+        if (!name) { clearTimeout(lookT); lookT = setTimeout(() => retroLook(), 5000); return; }
         const [top, game, ...rest] = String(name).split(/[\\/]/);
         if (/^PC Game$/i.test(top) && game) { const dir = path.join(root, top, game); if (!rest.length || /\.(exe|rpsaexe)$/i.test(name) || retroWait.has(dir)) retroNews(dir); }
         else if (game && !RETRO_SKIP.test(top)) retroNews(path.join(root, top));
