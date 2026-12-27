@@ -44,7 +44,7 @@
     const n = [...all].map((t) => { const g = lines(t); return g.cols.length ? Math.max(2, Math.round((t.clientWidth + g.gap) / (g.cols[0] * k + g.gap))) : 0; }); // (all measured first, then all changed)
     all.forEach((t, i) => { if (n[i]) t.style.gridTemplateColumns = `repeat(${n[i]}, minmax(0, 1fr))`; });
   }
-  { let q = 0; const later = () => { if (!q) q = requestAnimationFrame(() => { q = 0; tilesFit(); }); }; const v = document.getElementById('view'); new MutationObserver((l) => { if (l.some((m) => [...m.addedNodes].some((x) => x.nodeType === 1 && (x.matches('.tiles') || x.querySelector?.('.tiles'))))) tilesFit(); }).observe(v, { childList: true, subtree: true }); window.addEventListener('resize', later); }
+  { let q = 0; const later = () => { if (!q) q = requestAnimationFrame(() => { q = 0; tilesFit(); }); }; const v = document.getElementById('view'); if (v) new MutationObserver((l) => { if (l.some((m) => [...m.addedNodes].some((x) => x.nodeType === 1 && (x.matches('.tiles') || x.querySelector?.('.tiles'))))) tilesFit(); }).observe(v, { childList: true, subtree: true }); window.addEventListener('resize', later); }
 
   // ---- is the mouse on a line? ----
   function find(e) {

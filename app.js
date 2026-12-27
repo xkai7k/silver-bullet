@@ -103,9 +103,6 @@ async function pickInstallDrive(quiet) {
 }
 if (window.api?.torAdd) { const raw = pv.torAdd; pv.torAdd = async (w, opts = {}) => { const dir = await pickInstallDrive(opts.quiet); if (dir === null) return { ok: false, error: 'ألغيت' }; return raw(w, dir || undefined); }; }
 
-// counting the way it's said: لعبة وحدة، لعبتين، 3 ألعاب، 11 لعبة
-const COUNT = { مرة: ['مرة وحدة', 'مرتين', 'مرات'], أغنية: ['أغنية وحدة', 'أغنيتين', 'أغاني'], لعبة: ['لعبة وحدة', 'لعبتين', 'ألعاب'], لقطة: ['لقطة وحدة', 'لقطتين', 'لقطات'], موعد: ['موعد واحد', 'موعدين', 'مواعيد'], مود: ['مود واحد', 'مودين', 'مودات'], عنصر: ['عنصر واحد', 'عنصرين', 'عناصر'], يوم: ['يوم', 'يومين', 'أيام'], دقيقة: ['دقيقة', 'دقيقتين', 'دقايق'], مصدر: ['مصدر واحد', 'مصدرين', 'مصادر'], ملف: ['ملف واحد', 'ملفين', 'ملفات'], حلقة: ['حلقة وحدة', 'حلقتين', 'حلقات'], شي: ['شي واحد', 'شيين', 'أشياء'] };
-const cnt = (n, w) => { const f = COUNT[w], k = Math.abs(Number(n)) % 100; if (!f || !Number.isFinite(Number(n)) || window.I18n?.en?.()) return `${n} ${w}`; return Number(n) === 1 ? f[0] : Number(n) === 2 ? f[1] : k >= 3 && k <= 10 ? `${n} ${f[2]}` : `${n} ${w}`; };
 const uid = () => Math.random().toString(36).slice(2, 10);
 // what a page's card says under its name
 function pageCount(p, long) {
@@ -114,11 +111,6 @@ function pageCount(p, long) {
   if (p.type === 'mods') { const n = (data.modsLog || []).length; const on = (data.modsLog || []).filter((m) => m.ok && !m.off).length; return n ? `${cnt(on, 'مود')}` : 'اسحب المود هنا'; }
   return p.items.length ? `${cnt(p.items.length, 'عنصر')}` : 'فاضية';
 }
-const isWeb = (t) => /^https?:\/\//i.test(t || '');
-const isDrivePath = (t) => /^[a-zA-Z]:[\\/]/.test(t || '') || (t || '').startsWith('\\\\');
-const toImageUrl = (p) => !p ? '' : isDrivePath(p) ? 'file:///' + encodeURI(p.replace(/\\/g, '/')).replace(/#/g, '%23').replace(/\?/g, '%3F') : p; // a "#" in a file's name cut the address short: no picture
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const fmtClock = (sec) => { sec = Math.floor(sec || 0); const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60; return (h ? `${h}:${String(m).padStart(2, '0')}` : `${m}`) + `:${String(s).padStart(2, '0')}`; };
 
 // ---------- Emulator platforms ----------
 const PLATFORMS = {
@@ -371,7 +363,6 @@ let lastPicked = null;
 let saveTimer;
 let paths = { mods: '' };
 
-const $ = (s) => document.querySelector(s) || window.POP?.q(s) || null; // (a part of the app can be out in a window of its own)
 const view = $('#view');
 
 function save() {
@@ -505,7 +496,6 @@ function resumeCard({ attrs, name, img, ep, t, d }) {
       <span class="rs-go" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span>
     </div>`;
 }
-const rtl = () => document.dir === 'rtl' || document.documentElement.dir === 'rtl';
 const NOT_TITLE = /^\s*(just a moment|attention required|please wait|one moment|checking your browser|لحظة)/i; // the site's guard page, not the episode's name
 function renderHome() {
   const items = allItems();
@@ -1127,7 +1117,7 @@ function renderDrawer() {
     ${currentPageId ? row('home', '🏠', 'الرئيسية') : ''}
     ${group('ألعابك', [['backlog', '🎯', 'ألعاب ما كمّلتها'], ['ratings', '⭐', 'تقييماتك'], ['stores', '🛒', 'أضف ألعابك من المتاجر'], ['downloads', '⬇️', 'التنزيلات']])}
     ${group('أجهزتك', [['pad', '🎮', 'يد التحكم والسماعة'], ['bt', '📶', 'البلوتوث'], ['phone', '📱', 'التحكم من الجوال'], ['health', '🩺', 'حالة الكمبيوتر']])}
-    ${group('غيرها', [['subs', '💳', 'اشتراكاتك'], ['settings', '⚙️', 'الإعدادات'], ['help', '❔', 'المساعدة']])}
+    ${group('غيرها', [['subs', '💳', 'اشتراكاتك'], ['look', '🎨', 'خصّص الشكل'], ['settings', '⚙️', 'الإعدادات'], ['help', '❔', 'المساعدة']])}
     <div class="dr-end"><button data-nav="restart"><span>🔄</span>أعد التشغيل</button><button data-nav="quit" class="danger"><span>⏻</span>إغلاق</button></div>`;
   nav.querySelectorAll('[data-nav]').forEach((b) => {
     b.onclick = () => {
@@ -1148,6 +1138,7 @@ function renderDrawer() {
       else if (v === 'gamesdir') pv.romsFolder('games');
       else if (v === 'theme') openThemePicker();
       else if (v === 'subs') window.Subs?.open();
+      else if (v === 'look') window.Look?.open('app');
       else if (v === 'health') window.Health?.open();
       else if (v === 'settings') openSettings();
       else if (v === 'pad') window.openPadCenter?.();
@@ -3006,7 +2997,6 @@ function drawSelection() {
 }
 
 // ---------- Context menu ----------
-const ctx = $('#ctx');
 // ---------- Game genres: filled in by themselves (Steam / Wikipedia), and you can change them ----------
 const GENRES = ['أكشن', 'مغامرة', 'آر بي جي', 'منصات', 'قتال', 'تصويب', 'سباق', 'رياضة', 'ألغاز', 'استراتيجية', 'محاكاة', 'رعب', 'حفلات', 'عالم مفتوح', 'نجاة', 'تخفي', 'موسيقى', 'روغلايك', 'أونلاين', 'عائلية', 'خفيفة', 'مستقلة', 'كوميدي', 'قصة'];
 let genreBusy = false;
@@ -3036,38 +3026,6 @@ function editGenres(item) {
   };
   document.body.appendChild(d); d.addEventListener('close', () => d.remove()); draw(); d.showModal();
 }
-// every line in a menu carries its little picture: its own (ic), the one written at its start, or the one that fits its words
-const CTX_IC = [[/^تشغيل بمحاكي/, '🕹️'], [/^تشغيل|^فتح$|^افتح/, '▶️'], [/^عشوائي|^شفل/, '🔀'], [/^كرّر/, '🔁'], [/^ميكس/, '✨'], [/^فتح في المتصفح/, '🌐'], [/^فتح داخل/, '🖥️'], [/للطابور$/, '➕'], [/حدّثها/, '🔄'], [/الغلاف…|^حط غلاف|^البحث عن صورة/, '🖼️'], [/^شيل الغلاف|^إزالة الصورة/, '🚫'], [/^غيّر الاسم|^تعديل/, '✏️'], [/^رتّب/, '↕️'], [/المكرر$/, '🧹'], [/نسخة/, '📋'], [/^قدّمها/, '⬆️'], [/^احفظها/, '💾'], [/^قائمة جديدة/, '➕'], [/سنتي/, '🎁'], [/ينحسب/, '📈'], [/^شكل الصفحة/, '🎨'], [/^جودة الصوت/, '🎧'], [/^مميزات/, '🎛️'], [/^زر النافذة/, '⌨️'], [/^غيّر برنامج/, '🎵'], [/^قيّمها/, '⭐'], [/المفضلة$/, '❤️'], [/تثبيت|^شيله من المثبتة/, '📌'], [/للشريط العلوي/, '🔝'], [/^إضافة لمزاج/, '😌'], [/^تغيير التصنيف/, '🏷️'], [/^البدء من أول/, '⏮️'], [/^نقل/, '📂'], [/^إخفاء/, '🙈'], [/^رجّع|^تراجع/, '↩️'], [/^نافذة|^الكليب فوق/, '🪟'], [/^سكّر|^اطلع/, '❌'], [/^حذف|^شيل/, '🗑️'], [/^من /, '🎮']],
-  CTX_MARK = { '→': '➡️', '←': '⬅️', '＋': '➕', '✓': '✅' };
-function ctxParts(en) {
-  const l = String(en.label), m = l.match(/^((?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\uFE0F|\u200D)+|[→←＋✓])\s+(.+)$/u);
-  return { ic: en.ic ?? (m ? CTX_MARK[m[1]] || m[1] : (CTX_IC.find(([r]) => r.test(l)) || [])[1] || ''), text: m ? m[2] : l };
-}
-function showCtx(e, entries) {
-  e.preventDefault(); { const d = window.POP?.doc(e) || document; if (ctx.ownerDocument !== d) d.body.append(ctx); }
-  ctx.innerHTML = '';
-  const button = (en) => {
-    const b = document.createElement('button'), { ic, text } = ctxParts(en), i = document.createElement('i'), s = document.createElement('span');
-    i.textContent = ic; i.setAttribute('aria-hidden', 'true'); s.textContent = text; s.dir = 'auto'; b.append(i, s);
-    b.className = (en.danger ? 'danger ' : '') + (en.on ? 'on' : '');
-    b.onclick = (ev) => { ev.stopPropagation(); if (!en.keepOpen) hideCtx(); en.run(); }; return b;
-  };
-  let line = false; // (a line only between two groups, never first, last or twice)
-  for (const en of entries) {
-    if (en === '-') { line = !!ctx.childElementCount; continue; }
-    if (line) { ctx.appendChild(document.createElement('hr')); line = false; }
-    if (en.head) { const h = document.createElement('div'); h.className = 'ctx-head'; h.innerHTML = en.head; ctx.appendChild(h); continue; }
-    if (en.tiles) { const t = document.createElement('div'); t.className = 'ctx-tiles'; t.append(...en.tiles.map(button)); ctx.appendChild(t); continue; }
-    ctx.appendChild(button(en));
-  }
-  ctx.classList.toggle('bare', ![...ctx.querySelectorAll('button > i')].some((x) => x.textContent));
-  ctx.hidden = false; ctx.scrollTop = 0;
-  const r = ctx.getBoundingClientRect();
-  const V = ctx.ownerDocument.defaultView; ctx.style.left = Math.max(8, Math.min(e.clientX, V.innerWidth - r.width - 8)) + 'px';
-  ctx.style.top = Math.max(8, Math.min(e.clientY, V.innerHeight - r.height - 8)) + 'px';
-}
-function hideCtx() { ctx.hidden = true; }
-document.addEventListener('click', (e) => { if (!ctx.contains(e.target)) hideCtx(); });
 
 // ---------- Themes ----------
 function setTheme(id) {
@@ -3111,21 +3069,7 @@ async function media(k, label) {
 // ---------- What you listen with ----------
 // web: plays inside the app, and goes on while you're on other pages. app: a program on the PC, opened and controlled from here.
 // (Spotify, Apple Music, TIDAL and Amazon Music refuse to play whole songs inside another app's page: those use their own program)
-const MUSIC = [
-  { id: 'sb', name: 'أغاني Silver Bullet', kind: 'web', native: true, color: '#7c5cff', url: 'https://music.youtube.com/' }, // our own player (tunes.js)
-  { id: 'spotify', name: 'Spotify', kind: 'app', color: '#1db954', match: 'Spotify', proc: 'spotify' },
-  { id: 'apple', name: 'Apple Music', kind: 'app', color: '#fa2d48', match: 'AppleMusic|iTunes', proc: 'AppleMusic', find: /^(apple music|itunes)/i, get: 'ms-windows-store://search/?query=Apple%20Music' },
-  { id: 'cider', name: 'Cider', kind: 'app', color: '#e0245e', match: 'Cider', proc: 'Cider', find: /^cider/i, get: 'https://cider.sh' },
-  { id: 'soundcloud', name: 'SoundCloud', kind: 'web', color: '#ff5500', url: 'https://soundcloud.com/discover', search: 'https://soundcloud.com/search?q=', host: /(^|\.)soundcloud\.com$/ },
-  { id: 'ytmusic', name: 'YouTube Music', kind: 'web', color: '#ff0033', url: 'https://music.youtube.com/', search: 'https://music.youtube.com/search?q=', host: /^music\.youtube\.com$/ },
-  { id: 'youtube', name: 'YouTube', kind: 'web', color: '#cc0000', url: 'https://www.youtube.com/', search: 'https://www.youtube.com/results?search_query=', host: /(^|\.)(youtube\.com|youtu\.be)$/ },
-  { id: 'anghami', name: 'Anghami', kind: 'web', color: '#8d00f2', url: 'https://play.anghami.com/', search: 'https://play.anghami.com/search/', host: /(^|\.)anghami\.com$/ },
-  { id: 'deezer', name: 'Deezer', kind: 'web', color: '#a238ff', url: 'https://www.deezer.com/', search: 'https://www.deezer.com/search/', host: /(^|\.)deezer\.com$/ },
-  { id: 'tidal', name: 'TIDAL', kind: 'app', color: '#333', match: 'TIDAL', proc: 'TIDAL', find: /^tidal/i, get: 'https://tidal.com/download' },
-  { id: 'amazon', name: 'Amazon Music', kind: 'app', color: '#0aa5b8', match: 'AmazonMusic|Amazon Music', proc: 'Amazon Music', find: /^amazon music/i, get: 'ms-windows-store://search/?query=Amazon%20Music' },
-];
 const musicNow = () => { const m = data?.settings?.music; if (!m?.id) return null; return MUSIC.find((x) => x.id === m.id) ? { ...MUSIC.find((x) => x.id === m.id), ...m } : m.name ? m : null; };
-const musicDot = (m) => `<span class="mus-dot" style="--c:${esc(m.color || '#777')}"></span>`;
 let musWv = null, musApps = null;
 const musHost = document.createElement('div'); musHost.id = 'musHost'; musHost.className = 'away'; document.body.appendChild(musHost);
 const musTell = () => { const m = musicNow(); let id = 0; try { id = musWv?.getWebContentsId() || 0; } catch {} return pv.musicSet(m ? { kind: m.kind, native: !!m.native, match: m.match || m.name, proc: m.proc || '' } : { kind: 'app', match: 'Spotify', proc: 'spotify' }, id); };
@@ -3841,21 +3785,6 @@ $('#backBtn').onclick = () => { if (!$('#detail')?.hidden) return window.closeDe
 // the window: minimised → everything decorative stops; while its size changes → no blur and no animation, so it follows at once
 pv.onAway?.((on) => document.body.classList.toggle('win-away', on)); window.addEventListener('focus', () => document.body.classList.remove('win-away')); // (in front again, however it got there)
 { let t = 0; window.addEventListener('resize', () => { document.body.classList.add('resizing'); clearTimeout(t); t = setTimeout(() => { document.body.classList.remove('resizing'); if (!currentPageId && $('#shelfTrack')) setHomeFocus(homeFocus, true); }, 220); }); }
-let toastTimer;
-const toastEl = $('#toast');
-// a window that closes gives the message back to the page, so it stays until its time is up
-document.addEventListener('close', (e) => { if (e.target !== document && e.target.contains?.(toastEl)) { const up = toastEl.classList.contains('show'); document.body.append(toastEl); if (up) try { toastEl.showPopover(); } catch {} } }, true);
-function toast(msg, ms = 2600, act) { // act: { label, run } puts a button in it ("تراجع")
-  const t = toastEl;
-  t.textContent = msg; t.classList.toggle('has-act', !!act);
-  if (act) { const b = document.createElement('button'); b.className = 'btn primary sm'; b.textContent = act.label; b.onclick = () => { t.classList.remove('show', 'has-act'); act.run(); }; t.append(b); }
-  // on top of everything, an open window included (it used to show behind it: you pressed something and saw nothing)
-  const D_ = window.POP?.doc() || document, host = [...D_.querySelectorAll('dialog[open]')].pop() || D_.body; if (t.parentElement !== host) host.append(t); // inside the open window, or its button couldn't be pressed
-  try { t.popover = 'manual'; if (t.matches(':popover-open')) t.hidePopover(); t.showPopover(); } catch {}
-  t.classList.add('show');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show', 'has-act'), ms);
-}
 
 // Unexpected errors: the details go to the log; on screen, one calm line (not raw English, and not again and again)
 let oopsAt = 0;
@@ -4255,7 +4184,7 @@ window.sbBusy = async (opening) => {
   if (!data) return 'loading';
   if (!$('#webWrap').hidden || window.wvOff) return 'watching';
   if ([...document.querySelectorAll('video,audio')].some((v) => !v.paused && !v.muted && !v.ended)) return 'playing';
-  if (musWv && (spState.playing || window.Tunes?.state().on)) return 'music';
+  if ((musWv || window.Tunes?.away()) && (spState.playing || window.Tunes?.state().on)) return 'music';
   if (window.Party?.on) return 'party';
   if (document.querySelector('dialog[open]')) return 'dialog';
   if (Object.values(emuRows).some((r) => ['download', 'extract', 'wait'].includes(r.step))) return 'emulators';
@@ -4464,18 +4393,7 @@ async function pushRemote() {
 }
 setInterval(() => pushRemote(), 15000); setTimeout(pushRemote, 4000); setTimeout(() => { if (data?.settings?.ytKey) pv.remoteYtKey?.(data.settings.ytKey); }, 2500);
 // keep each stored track tiny
-function ytTrim(x) { return { v: String(x.v || ''), t: String(x.t || '').slice(0, 120), a: String(x.a || '').slice(0, 80), th: String(x.th || '') }; }
 // listening stats, for a year-end recap — counts only what plays inside Silver Bullet
-function ytDayKey(t = Date.now()) { const d = new Date(t); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; }
-function ytStat(c) {
-  const st = (data.ytStats ||= { days: {}, songs: {}, artists: {} });
-  const sec = Math.max(0, Math.min(1800, Number(c.sec) || 0)); if (sec < 20) return; // ignore quick skips
-  const k = ytDayKey(); (st.days[k] ||= [0, 0]); st.days[k][0] += sec; st.days[k][1] += 1;
-  const keys = Object.keys(st.days); if (keys.length > 420) keys.sort((a, b) => new Date(a) - new Date(b)).slice(0, keys.length - 420).forEach((x) => delete st.days[x]);
-  if (c.v) { const sg = (st.songs[c.v] ||= { t: c.t, a: c.a, n: 0, sec: 0 }); sg.n++; sg.sec += sec; sg.t = c.t || sg.t; if (c.th) sg.th = c.th; sg.a = c.a || sg.a; }
-  if (c.a) { const ar = (st.artists[c.a] ||= { n: 0, sec: 0 }); ar.n++; ar.sec += sec; }
-  save();
-}
 function ytLite() {
   const st = data.ytStats; const week = ytWeekMin();
   if (!st) return { week, total: 0, songs: [], artists: [] };
@@ -4508,12 +4426,12 @@ pv.onRemote((c) => {
   if (c.type === 'spDel') { const x = (data.spLists || [])[c.i]; if (x) { data.spLists.splice(c.i, 1); save(); window.drawSpLists?.(); toast(`📱 🗑 شلت "${x.name}"`); } pushRemote(); return; }
   if (c.type === 'spMove') { const L = data.spLists || []; if (L[c.from] && c.to >= 0 && c.to < L.length) { const [x] = L.splice(c.from, 1); L.splice(c.to, 0, x); save(); window.drawSpLists?.(); pushRemote(); } return; }
   // ---- YouTube music library (the phone plays; the PC just stores the lists and keeps the listening stats) ----
-  if (c.type === 'ytAdd') { (data.ytLists ||= []).push({ name: c.name || 'قائمة', tracks: (c.tracks || []).map(ytTrim), cover: (c.tracks || [])[0]?.th || '' }); save(); toast(`📱 🎵 انضافت "${c.name}" (${(c.tracks || []).length} أغنية)`); pushRemote(); return; }
-  if (c.type === 'ytAddTracks') { const L = (data.ytLists || [])[c.i]; if (L) { L.tracks.push(...(c.tracks || []).map(ytTrim)); if (!L.cover) L.cover = L.tracks[0]?.th || ''; save(); toast(`📱 ➕ ${(c.tracks || []).length} أغنية`); pushRemote(); } return; }
-  if (c.type === 'ytRmTrack') { const L = (data.ytLists || [])[c.i]; if (L && L.tracks[c.ti]) { L.tracks.splice(c.ti, 1); save(); pushRemote(); } return; }
-  if (c.type === 'ytDel') { const x = (data.ytLists || [])[c.i]; if (x) { data.ytLists.splice(c.i, 1); save(); toast(`📱 🗑 شلت "${x.name}"`); pushRemote(); } return; }
-  if (c.type === 'ytMove') { const L = data.ytLists || []; if (L[c.from] && c.to >= 0 && c.to < L.length) { const [x] = L.splice(c.from, 1); L.splice(c.to, 0, x); save(); pushRemote(); } return; }
-  if (c.type === 'ytRename') { const L = (data.ytLists || [])[c.i]; if (L && c.name) { L.name = c.name; save(); pushRemote(); } return; }
+  if (c.type === 'ytAdd') { (data.ytLists ||= []).push({ name: c.name || 'قائمة', tracks: (c.tracks || []).map(ytTrim), cover: (c.tracks || [])[0]?.th || '' }); save(); window.Tunes?.sentLists?.(); toast(`📱 🎵 انضافت "${c.name}" (${(c.tracks || []).length} أغنية)`); pushRemote(); return; }
+  if (c.type === 'ytAddTracks') { const L = (data.ytLists || [])[c.i]; if (L) { L.tracks.push(...(c.tracks || []).map(ytTrim)); if (!L.cover) L.cover = L.tracks[0]?.th || ''; save(); window.Tunes?.sentLists?.(); toast(`📱 ➕ ${(c.tracks || []).length} أغنية`); pushRemote(); } return; }
+  if (c.type === 'ytRmTrack') { const L = (data.ytLists || [])[c.i]; if (L && L.tracks[c.ti]) { L.tracks.splice(c.ti, 1); save(); window.Tunes?.sentLists?.(); pushRemote(); } return; }
+  if (c.type === 'ytDel') { const x = (data.ytLists || [])[c.i]; if (x) { data.ytLists.splice(c.i, 1); save(); window.Tunes?.sentLists?.(); toast(`📱 🗑 شلت "${x.name}"`); pushRemote(); } return; }
+  if (c.type === 'ytMove') { const L = data.ytLists || []; if (L[c.from] && c.to >= 0 && c.to < L.length) { const [x] = L.splice(c.from, 1); L.splice(c.to, 0, x); save(); window.Tunes?.sentLists?.(); pushRemote(); } return; }
+  if (c.type === 'ytRename') { const L = (data.ytLists || [])[c.i]; if (L && c.name) { L.name = c.name; save(); window.Tunes?.sentLists?.(); pushRemote(); } return; }
   if (c.type === 'ytPlayed') { ytStat(c); return; }
   if (c.type === 'fav') { const f = findItem(c.id); if (f) { f.item.fav = !!c.on; save(); if (page()?.id === f.page.id) renderPage(); pushRemote(); } return; }
   if (c.type === 'launch') { const f = findItem(c.id); pv.log('phone: open ' + (f ? f.item.name : 'missing ' + c.id)); if (f) {

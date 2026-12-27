@@ -1,7 +1,9 @@
 Fonts in this folder come from Google Fonts (github.com/google/fonts), each by its own authors, and each is
 licensed under the SIL Open Font License 1.1 below: Tajawal, Cairo, El Messiri, Almarai, Reem Kufi, Kufam,
 Changa, Lalezar, Baloo Bhaijaan 2, Jomhuria, Lemonada, Rakkas, Amiri, Mirza, Aref Ruqaa, Marhey, Cinzel,
-Orbitron, Press Start 2P, VT323. They are cut down to Arabic and Latin letters and stored as WOFF2.
+Orbitron, Press Start 2P, VT323, Alexandria, Bebas Neue, Fustat, Gulzar, Handjet, IBM Plex Sans Arabic,
+Markazi Text, Montserrat, Noto Kufi Arabic, Noto Naskh Arabic, Pacifico, Playpen Sans Arabic, Poppins,
+Readex Pro, Rubik, Vazirmatn. They are cut down to Arabic and Latin letters and stored as WOFF2.
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

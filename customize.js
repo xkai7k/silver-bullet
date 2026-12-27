@@ -1,0 +1,89 @@
+// "خصّص على كيفك": the app's own look and the songs' page, each on its own: lettering (ours or a font file of yours), colours, corners, spacing,
+// a picture behind the songs, and looks you save by name. Nothing is redrawn for it: a chosen value is written over the theme's own variable.
+(() => {
+  // name on the list, its css file, the family inside it
+  const F = [['Tajawal', 'tajawal'], ['Cairo', 'cairo'], ['Almarai', 'almarai'], ['IBM Plex Sans Arabic', 'ibm-plex-sans-arabic'], ['Alexandria', 'alexandria'], ['Readex Pro', 'readex-pro'], ['Rubik', 'rubik'], ['Vazirmatn', 'vazirmatn'], ['Fustat', 'fustat'], ['Noto Kufi Arabic', 'noto-kufi-arabic'], ['Changa', 'changa'], ['El Messiri', 'el-messiri'], ['Kufam', 'kufam'], ['Reem Kufi', 'reem-kufi'],
+    ['Baloo Bhaijaan 2', 'baloo-bhaijaan-2'], ['Lemonada', 'lemonada'], ['Marhey', 'marhey'], ['Playpen Sans Arabic', 'playpen-sans-arabic'], ['Handjet', 'handjet'], ['Lalezar', 'lalezar'], ['Rakkas', 'rakkas'], ['Jomhuria', 'jomhuria'], ['Amiri', 'amiri'], ['Noto Naskh Arabic', 'noto-naskh-arabic'], ['Markazi Text', 'markazi-text'], ['Mirza', 'mirza'], ['Aref Ruqaa', 'aref-ruqaa'], ['Gulzar', 'gulzar'],
+    ['Poppins', 'poppins', 1], ['Montserrat', 'montserrat', 1], ['Bebas Neue', 'bebas-neue', 1], ['Pacifico', 'pacifico', 1], ['Cinzel', 'cinzel', 1], ['Orbitron', 'orbitron', 1], ['Press Start 2P', 'press-start-2p', 1], ['VT323', 'vt323', 1]];
+  const SETS = [['ليل أزرق', '#0d1424', '#6ea8ff'], ['فحم وبرتقالي', '#17161a', '#ff8a3d'], ['غابة', '#101c17', '#5fd39a'], ['عنابي', '#210f16', '#ff7a95'], ['بنفسجي', '#181228', '#b592ff'], ['قهوة', '#1f1712', '#e5b27a'], ['أسود صافي', '#000000', '#ffffff'], ['رملي فاتح', '#f3ebdd', '#9a5a1f'], ['ثلج', '#f4f6fa', '#2f5fd0'], ['وردي فاتح', '#fbeef2', '#c03468'], ['نعناع فاتح', '#eaf6f0', '#13795a'], ['سماء فاتح', '#e8f2fb', '#1768a8']];
+  const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)), lum = (h) => { const [r, g, b] = rgb(h).map((x) => { x /= 255; return x <= .03928 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; }, far = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
+  const on = (h) => (far(h, '#ffffff') >= far(h, '#0b0e14') ? '#ffffff' : '#0b0e14'), hex = /^#[0-9a-f]{6}$/i, mix = (a, p, b) => `color-mix(in srgb, ${a} ${p}%, ${b})`;
+  const S = () => (typeof data !== 'undefined' && data?.settings) || {}, get = (sc) => (sc === 'app' ? S().look : data?.tunes?.my) || {};
+  const loadFont = (n) => { const f = F.find((x) => x[0] === n); if (f) window.ThemeFonts?.load(f[1]); };
+  const family = (n) => `'${String(n).replace(/['\\]/g, '')}', 'Tajawal', 'Segoe UI', system-ui, sans-serif`;
+  // your own font files (kept in the app's folder)
+  let faces = ''; function mine() { const l = S().fonts || [], css = l.map((f) => `@font-face { font-family: '${f.n.replace(/['\\]/g, '')}'; src: url("${toImageUrl(f.f).replace(/"/g, '%22')}"); font-display: swap; }`).join('\n'); if (css === faces) return; faces = css; const was = document.getElementById('myFonts'), s = document.createElement('style'); s.id = 'myFonts'; s.textContent = css; document.head.append(s); was?.remove(); }
+
+  const APP = ['--font', '--title-font', '--bg', '--text', '--muted', '--card', '--card-hover', '--border', '--panel', '--panel-text', '--accent', '--accent-text', '--radius', '--r-btn', '--r-cover'], SONG = [...APP, '--ff', '--bg_', '--deep', '--line', '--glass', '--seek', '--tr', '--ts', '--zt', '--top1', '--top2', '--mypic', '--mydim'];
+  function vars(o, song) {
+    const v = {}, bg = hex.test(o.bg || '') ? o.bg : '', tx = hex.test(o.text || '') ? o.text : bg ? on(bg) : '';
+    if (o.font) { loadFont(o.font); v['--font'] = family(o.font); if (song) v['--ff'] = `'${o.font.replace(/['\\]/g, '')}'`; if (!o.title) v['--title-font'] = v['--font']; } if (o.title) { loadFont(o.title); v['--title-font'] = family(o.title); }
+    if (bg) { v['--bg'] = v['--bg_'] = bg; v['--deep'] = mix(bg, 94, tx); v['--panel'] = mix(bg, 92, tx); v['--card'] = mix(tx, 9, 'transparent'); v['--card-hover'] = mix(tx, 16, 'transparent'); v['--border'] = mix(tx, 17, 'transparent'); v['--line'] = mix(tx, 12, 'transparent'); v['--glass'] = mix(tx, 7, 'transparent'); if (song) { v['--top1'] = mix(bg, 91, tx); v['--top2'] = mix(bg, 84, tx); } }
+    if (tx) { v['--text'] = v['--panel-text'] = tx; v['--muted'] = mix(tx, 70, bg || 'transparent'); }
+    if (hex.test(o.card || '')) { const c = o.card, t = tx || on(c); v['--card'] = v['--panel'] = c; v['--card-hover'] = mix(c, 86, t); if (!tx) v['--panel-text'] = on(c); }
+    if (hex.test(o.accent || '')) { v['--accent'] = v['--seek'] = o.accent; v['--accent-text'] = on(o.accent); }
+    if (o.round >= 0 && o.round !== undefined) { const r = Number(o.round); v['--radius'] = r + 'px'; v['--r-btn'] = Math.round(r * .8) + 'px'; v['--r-cover'] = Math.round(r * .7) + 'px'; if (song) { v['--tr'] = Math.min(r, 26) + 'px'; v['--ts'] = Math.min(Math.round(r * .7), 16) + 'px'; } }
+    return v;
+  }
+  const lay = (el, all, v) => { for (const k of all) v[k] !== undefined ? el.style.setProperty(k, v[k]) : el.dataset.my?.split(' ').includes(k) && el.style.removeProperty(k); el.dataset.my = Object.keys(v).join(' '); };
+  function app() { // the whole app: over the theme's variables, on the body (the windows it opens copy it)
+    if (window.SOLO || !data) return; mine(); const o = get('app'), B = document.body; lay(B, APP, vars(o, false)); B.classList.toggle('my-bg', hex.test(o.bg || '')); B.classList.toggle('my-accent', hex.test(o.accent || '')); B.classList.toggle('my-round', o.round !== undefined); for (const d of ['tight', 'wide']) B.classList.toggle('d-' + d, o.dens === d);
+  }
+  function songs() { // the songs' page alone
+    const T = window.Tunes; if (!T?.root || !data) return; mine(); const o = get('songs'), r = T.root, vid = !!r.closest('.pop-songs.vid'), pic = !!o.img && !vid, v = vars(vid ? { ...o, bg: '', text: '', card: '' } : o, true);
+    if (o.size && o.size !== 1) v['--zt'] = o.size; if (pic) { v['--mypic'] = `url("${toImageUrl(o.img).replace(/["\\]/g, (c) => encodeURIComponent(c))}")`; v['--mydim'] = (o.dim ?? 55) + '%'; }
+    for (const el of [r, T.panel]) { lay(el, SONG, v); el.style.fontFamily = o.font ? family(o.font) : ''; el.classList.toggle('mybg', !!v['--bg_'] && !pic); el.classList.toggle('mypic', pic); el.classList.toggle('mysize', !!v['--zt']); el.classList.toggle('mytitle', !!o.title); for (const d of ['tight', 'wide']) el.classList.toggle('d-' + d, o.dens === d); }
+  }
+  const apply = () => { app(); songs(); };
+  function put(sc, o, whole) { // one change, seen at once
+    const v = whole ? { ...o } : { ...get(sc), ...o }; for (const k in v) if (v[k] === '' || v[k] === null || v[k] === undefined) delete v[k];
+    if (sc === 'app') { S().look = v; save(); app(); } else { (data.tunes ||= {}).my = v; window.Tunes?.away?.() ? pv.soloCmd('patch', { my: v }) : save(); songs(); }
+  }
+
+  // ---------- The window ----------
+  // It stands at the side and leaves the page in the open: every change shows on the real thing
+  let d = null;
+  function open(sc = 'app') {
+    if (window.SOLO) sc = 'songs'; if (window.Tunes?.away?.() && sc === 'songs') toast('كل تغيير يطلع في نافذة الأغاني على طول', 3500); if (d) { d.close(); } const dlg = d = document.createElement('dialog'); dlg.className = 'lk'; let tab = sc, more = '', zoom = 0; const H = () => document.querySelector('#tnPanel.show, .pop-songs') ? document.body : document.body;
+    const undo = () => { const was = JSON.stringify(get(tab)), t = tab; return { label: 'تراجع', run: () => { put(t, JSON.parse(was), true); if (d === dlg) draw(); } }; };
+    const seg = (k, l, v) => `<div class="seg">${l.map(([x, n]) => `<button type="button" data-seg="${k}" data-v="${x}" class="${(v ?? '') === x ? 'on' : ''}">${n}</button>`).join('')}</div>`;
+    const colour = (k, t, v, auto) => `<div class="lk-c ${v ? 'set' : ''}"><label><input type="color" data-c="${k}" value="${v || auto}"><i style="background:${v || auto}"></i><span>${t}<small>${v ? v : 'من الثيم'}</small></span></label>${v ? `<button type="button" class="tn-ib" data-cx="${k}" title="رجّعه" aria-label="رجّعه">✕</button>` : ''}</div>`;
+    const now = (k) => { const m = getComputedStyle(tab === 'app' || !window.Tunes?.root.isConnected ? document.body : window.Tunes.root), c = document.createElement('canvas').getContext('2d'); c.fillStyle = '#888888'; c.fillStyle = m.getPropertyValue(k).trim() || '#888888'; c.fillRect(0, 0, 1, 1); return '#' + [...c.getImageData(0, 0, 1, 1).data.slice(0, 3)].map((x) => x.toString(16).padStart(2, '0')).join(''); };
+    const fonts = (k, v) => { const own = S().fonts || []; return `<div class="lk-f">${v ? `<button type="button" data-f="${k}" data-v="" class="lk-no">خط الثيم</button>` : ''}${own.map((f, i) => `<span class="lk-o"><button type="button" data-f="${k}" data-v="${esc(f.n)}" class="${v === f.n ? 'on' : ''}" style="font-family:'${esc(f.n)}'"><b>${esc(f.n)}</b><em>خطك هنا</em></button><button type="button" class="tn-ib" data-fx="${i}" title="شيله من القائمة" aria-label="شيله من القائمة">✕</button></span>`).join('')}${F.map(([n, , en]) => `<button type="button" data-f="${k}" data-v="${n}" class="${v === n ? 'on' : ''}" style="font-family:'${n}','Tajawal'"><b dir="ltr">${n}</b><em class="no-tr">${en ? 'Silver Bullet' : 'أهلاً بك 123'}</em></button>`).join('')}</div>`; };
+    const looks = () => (tab === 'app' ? S().looks : data.tunes?.looks) || [];
+    const setLooks = (l) => { if (tab === 'app') { S().looks = l; save(); } else { data.tunes.looks = l; window.Tunes?.away?.() ? pv.soloCmd('patch', { looks: l }) : save(); } };
+    function draw() {
+      const o = get(tab), top = dlg.querySelector('.lk-b')?.scrollTop || 0, app_ = tab === 'app';
+      dlg.innerHTML = `<header><h2>${app_ ? 'خصّص البرنامج' : 'خصّص الأغاني'}</h2><button type="button" class="tn-ib" data-x title="إغلاق" aria-label="إغلاق">✕</button></header>${window.SOLO ? '' : `<div class="seg lk-t"><button type="button" data-t="app" class="${app_ ? 'on' : ''}">البرنامج كله</button><button type="button" data-t="songs" class="${app_ ? '' : 'on'}">الأغاني بس</button></div>`}
+      <div class="lk-b"><section><h3>الألوان</h3><div class="lk-p">${SETS.map(([n, b, a], i) => `<button type="button" data-p="${i}" title="${n}" aria-label="${n}" class="${o.bg === b && o.accent === a ? 'on' : ''}" style="background:${b}"><i style="background:${a}"></i></button>`).join('')}</div>
+        <div class="lk-cs">${colour('accent', 'اللون الأساسي', o.accent, now('--accent'))}${colour('bg', 'الخلفية', o.bg, now(app_ ? '--bg' : '--bg_'))}${colour('text', 'الكتابة', o.text, now('--text'))}${colour('card', 'البطاقات', o.card, now('--panel'))}</div>${o.bg && o.text && far(o.bg, o.text) < 4 ? '<p class="lk-w">لون الكتابة قريب من الخلفية، وقراءته صعبة</p>' : ''}</section>
+      <section><h3>${app_ ? 'صورة أو فيديو خلف البرنامج' : 'صورة خلف الأغاني'}</h3><div class="lk-r"><button type="button" class="btn ghost sm" data-img>${(app_ ? S().customBg : o.img) ? 'غيّرها' : 'اختر من جهازك'}</button>${(app_ ? S().customBg : o.img) ? '<button type="button" class="btn ghost sm" data-imgx>شيلها</button>' : ''}</div>${!app_ && o.img ? `<label class="lk-s"><span>التعتيم فوق الصورة</span><input type="range" min="0" max="90" step="5" data-r="dim" value="${o.dim ?? 55}"></label>` : ''}</section>
+      <section><h3>المسافات</h3>${seg('dens', [['tight', 'مضغوط'], ['', 'عادي'], ['wide', 'مريح']], o.dens)}</section>
+      <section><h3>${app_ ? 'حجم كل شي' : 'حجم الكتابة'}</h3>${app_ ? '<div class="lk-r"><button type="button" class="btn ghost sm" data-z="-1">أصغر</button><button type="button" class="btn ghost sm" data-z="0">الأصلي</button><button type="button" class="btn ghost sm" data-z="1">أكبر</button></div>' : seg('size', [['0.9', 'صغير'], ['', 'عادي'], ['1.12', 'كبير'], ['1.25', 'أكبر']], o.size ? String(o.size) : '')}</section>
+      <section><h3>الزوايا</h3><label class="lk-s"><span>${o.round === undefined ? 'من الثيم' : o.round < 3 ? 'حادة' : o.round > 24 ? 'دائرية' : 'ناعمة'}</span><input type="range" min="0" max="32" step="2" data-r="round" value="${o.round ?? 14}">${o.round === undefined ? '' : '<button type="button" class="tn-ib" data-cx="round" title="رجّعها" aria-label="رجّعها">✕</button>'}</label></section>
+      <section><h3>الخط</h3><div class="lk-r"><button type="button" class="btn ghost sm" data-add>＋ خط من جهازك</button></div>${fonts('font', o.font)}<button type="button" class="lk-m" data-more>${more ? 'نفس الخط للعناوين' : 'خط ثاني للعناوين'}</button>${more || o.title ? fonts('title', o.title) : ''}</section>
+      <section><h3>أشكالك المحفوظة</h3>${looks().length ? `<div class="lk-l">${looks().map((l, i) => `<div><button type="button" data-l="${i}"><i style="background:${l.o.bg || 'var(--card)'}"><s style="background:${l.o.accent || 'var(--accent)'}"></s></i><b dir="auto">${esc(l.n)}</b></button><button type="button" class="tn-ib" data-lx="${i}" title="حذف" aria-label="حذف">✕</button></div>`).join('')}</div>` : '<p class="hint">سوّ الشكل اللي يعجبك واحفظه، وبدّل بينها بضغطة</p>'}<form class="lk-r" data-save><input maxlength="24" dir="auto" placeholder="اسم الشكل" aria-label="اسم الشكل"><button class="btn ghost sm">احفظ الحالي</button></form></section></div>
+      <footer><button type="button" class="btn ghost" data-reset ${Object.keys(o).length ? '' : 'disabled'}>رجّع الأصلي</button><button type="button" class="btn primary" data-x>تم</button></footer>`;
+      dlg.querySelector('.lk-b').scrollTop = top; const $a = (s, f) => dlg.querySelectorAll(s).forEach((b) => { b.onclick = () => f(b); });
+      $a('[data-x]', () => dlg.close()); $a('[data-t]', (b) => { tab = b.dataset.t; more = ''; draw(); dlg.querySelector('.lk-b').scrollTop = 0; });
+      $a('[data-p]', (b) => { const [, bg, accent] = SETS[b.dataset.p]; put(tab, { bg, accent, text: '', card: '' }); draw(); }); $a('[data-cx]', (b) => { put(tab, { [b.dataset.cx]: '' }); draw(); });
+      dlg.querySelectorAll('[data-c]').forEach((i) => { i.oninput = () => { i.nextElementSibling.style.background = i.value; put(tab, { [i.dataset.c]: i.value }); }; i.onchange = draw; });
+      $a('[data-seg]', (b) => { const v = b.dataset.v; put(tab, { [b.dataset.seg]: b.dataset.seg === 'size' && v ? Number(v) : v }); if (b.dataset.seg === 'dens' && tab === 'songs') window.Tunes?.skin(); draw(); });
+      dlg.querySelectorAll('[data-r]').forEach((i) => { i.oninput = () => put(tab, { [i.dataset.r]: Number(i.value) }); i.onchange = draw; });
+      $a('[data-z]', (b) => { const n = Number(b.dataset.z); n ? pv.zoomBy?.(n) : pv.zoomReset?.(); }); $a('[data-more]', () => { more = more ? '' : 1; if (!more) put(tab, { title: '' }); draw(); });
+      $a('[data-f]', (b) => { put(tab, { [b.dataset.f]: b.dataset.v }); draw(); });
+      $a('[data-add]', async () => { const l = await pv.fontAdd?.().catch(() => null); if (!l) return; if (!l.length) return toast('هالملف مو خط أقدر أقراه (ttf أو otf أو woff)', 4500); const all = [...l, ...(S().fonts || []).filter((x) => !l.some((y) => y.n === x.n))]; setFonts(all); put(tab, { font: l[0].n }); draw(); });
+      $a('[data-fx]', (b) => { const f = S().fonts[b.dataset.fx]; setFonts(S().fonts.filter((x) => x !== f)); for (const t of ['app', 'songs']) { const o_ = get(t); if (o_.font === f.n || o_.title === f.n) put(t, { font: o_.font === f.n ? '' : o_.font, title: o_.title === f.n ? '' : o_.title }); } draw(); });
+      $a('[data-img]', async () => { const f = await pv.pickFile(tab === 'app' ? 'media' : 'image'); if (!f) return; if (tab === 'app') { S().customBg = f; save(); window.SB?.applyLook(); } else put(tab, { img: f }); draw(); }); $a('[data-imgx]', () => { if (tab === 'app') { delete S().customBg; save(); window.SB?.applyLook(); } else put(tab, { img: '', dim: '' }); draw(); });
+      $a('[data-l]', (b) => { const u = undo(); put(tab, looks()[b.dataset.l].o, true); draw(); toast('تغيّر الشكل', 5000, u); }); $a('[data-lx]', (b) => { const l = looks(), t = tab, was = [...l]; setLooks(l.filter((_, i) => i !== Number(b.dataset.lx))); draw(); toast('انحذف', 5000, { label: 'تراجع', run: () => { tab = t; setLooks(was); if (d === dlg) draw(); } }); });
+      dlg.querySelector('[data-save]').onsubmit = (e) => { e.preventDefault(); const n = e.target.querySelector('input').value.trim(); if (!n) return e.target.querySelector('input').focus(); if (!Object.keys(get(tab)).length) return toast('غيّر شي أول وبعدها احفظه'); setLooks([...looks().filter((l) => l.n !== n), { n, o: JSON.parse(JSON.stringify(get(tab))) }].slice(-20)); draw(); toast(`انحفظ "${n}"`); };
+      $a('[data-reset]', () => { const u = undo(); put(tab, {}, true); draw(); toast('رجع الأصلي', 6000, u); });
+    }
+    const setFonts = (l) => { S().fonts = l; if (window.SOLO) pv.soloTell('fonts', l); else { save(); if (window.Tunes?.away?.()) pv.soloCmd('fonts', l); } mine(); };
+    for (const [, f] of F) window.ThemeFonts?.load(f); mine(); draw(); H().append(dlg); dlg.addEventListener('close', () => { dlg.remove(); if (d === dlg) d = null; }); dlg.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); dlg.close(); } }); dlg.show();
+  }
+  window.Look = { open, app, songs, apply, light: () => { const b = get('songs').bg || ''; return hex.test(b) ? on(b) !== '#ffffff' : null; } };
+  $('#setMine') && ($('#setMine').onclick = () => { $('#settings').close(); open('app'); }); $('#themeMine') && ($('#themeMine').onclick = () => { $('#themePicker').close(); open('app'); });
+  pv.onSoloTell?.((k, v) => { if (k === 'fonts' && !window.SOLO) { S().fonts = v; save(); mine(); } });
+  const w = setInterval(() => { if (typeof data === 'undefined' || !data?.settings) return; clearInterval(w); apply(); }, 100);
+})();

@@ -244,6 +244,9 @@ module.exports = function setupSongs({ ipcMain, net, log, app, base }) {
     radio: ({ v }) => keep('r|' + v, 36e5, async () => /^sc:/.test(v) ? ((await sc(`/tracks/${v.slice(3)}/related?limit=30`)).collection || []).map(scSong).filter(Boolean) : parse.queue(await ask('next', { videoId: v, playlistId: 'RDAMVM' + v, isAudioOnly: true }))),
     match: ({ t }) => keep('m|' + (t.sure ? 1 : '') + t.t + '|' + t.a, 24 * 36e5, () => match(t)),
     lyrics: ({ t }) => keep('l|' + t.v, 24 * 36e5, () => lyrics(t)),
+    translate: ({ l, to }) => keep('tr|' + to + '|' + (l || []).join('\n').slice(0, 9000), 24 * 36e5, async () => { // the words of a song, line by line
+      const out = [], L = (l || []).slice(0, 300).map((x) => String(x).replace(/\s+/g, ' ').trim().slice(0, 300)); for (let i = 0; i < L.length;) { const from = i; let q = ''; while (i < L.length && q.length + L[i].length < 1500) q += (i++ > from ? '\n' : '') + (L[i - 1] || '-'); const j = await json(`${process.env.SB_TR || 'https://translate.googleapis.com'}/translate_a/single?client=gtx&sl=auto&tl=${to === 'en' ? 'en' : 'ar'}&dt=t&q=${encodeURIComponent(q)}`, {}, 9000), t = (j?.[0] || []).map((x) => x?.[0] || '').join('').split('\n'); for (let k = 0; k < i - from; k++) out.push(L[from + k] ? (t[k] || '').trim() : ''); }
+      return out; }),
     progress: () => (prog.of ? { n: prog.n, of: prog.of } : null),
     spotify: ({ link }) => keep('sp|' + link, 6e5, () => spotify(String(link))),
     link: ({ url }) => keep('u|' + url, 6e5, () => link(String(url))),

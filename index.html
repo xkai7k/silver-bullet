@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src * data: blob: file:; media-src * blob: data:; frame-src 'self' file:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:; script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval' blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; connect-src 'self' https: wss: data: blob:">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src * data: blob: file:; media-src * blob: data:; frame-src 'self' file:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' file: https://fonts.gstatic.com data:; script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval' blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; connect-src 'self' https: wss: data: blob:">
   <title>Silver Bullet</title>
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="theme-pro.css">
@@ -162,7 +162,7 @@
       <button type="button" class="btn ghost sm" id="setBgDesk" title="نفس الصورة اللي على سطح المكتب">خلفية سطح المكتب</button>
       <button type="button" class="btn ghost sm" id="setBgPick" title="أي صورة أو فيديو من جهازك">📁 صورة أو فيديو…</button></div>
     <div class="theme-grid" id="themeGrid"></div>
-    <div class="actions"><button type="button" class="btn ghost" id="themeClose">تم</button></div>
+    <div class="actions"><button type="button" class="btn ghost" id="themeMine">خصّصه على كيفك</button><button type="button" class="btn ghost" id="themeClose">تم</button></div>
   </dialog>
 
   <dialog id="emuDialog">
@@ -237,6 +237,7 @@
       <div class="set-sec"><h4>العرض</h4>
         <label class="check"><input type="checkbox" id="setArtStrong"><span class="st"><b>صورة اللعبة بكامل الشاشة</b><small>تظهر واضحة خلف الصفحة بدل ما تكون خفيفة</small></span></label>
         <label class="check"><input type="checkbox" id="setEmoji"><span class="st"><b>إيموجي بشكل الجوال</b></span></label>
+        <div class="set-row"><span class="st"><b>خصّصه على كيفك</b><small>خطوط وألوان ومسافات، للبرنامج كله أو للأغاني بس</small></span><button type="button" class="btn ghost sm" id="setMine">افتح</button></div>
         <div class="set-row"><span class="st"><b>مقاسات الأقسام</b><small>حط الماوس على الحد بين قسمين واسحب. وطرف صورة أي لعبة يكبّر الكل أو يصغّرها</small></span><button type="button" class="btn ghost sm" id="setPanes">رجّعها زي أول</button></div>
       </div>
       <p class="hint">لتغيير صورة لعبة: كليك يمين عليها ← "تغيير الصورة".</p>
@@ -320,13 +321,16 @@
   <script src="themes.js"></script>
   <script src="pause.js"></script>
   <script src="pop.js"></script>
+  <script src="shared.js"></script>
   <script src="scenes.js"></script>
   <script src="pageart.js"></script>
   <script src="watch.js"></script>
   <script src="app.js"></script>
   <script src="calendar.js"></script>
   <script src="covers.js"></script>
+  <script src="solohost.js"></script>
   <script src="tunes.js"></script>
+  <script src="songkeys.js"></script>
   <script src="panes.js"></script>
   <script src="nav.js"></script>
   <script src="shots.js"></script>
@@ -341,6 +345,7 @@
   <script src="pad.js"></script>
   <script src="party.js"></script>
   <script src="deck.js"></script>
+  <script src="customize.js"></script>
   <script src="i18n.js"></script>
 </body>
 </html>

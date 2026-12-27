@@ -28,8 +28,9 @@
   // ---------- The queue and what's playing ----------
   let Q = [], qi = -1, st = { on: false, pos: 0, dur: 0, at: 0, wait: false, ad: false, skip: false }, wv = null, ready = false, bad = 0, resumeAt = 0, seq = 0, heard = 0, heardAt = 0, sleep = null, idleT = 0;
   try { const s = JSON.parse(localStorage.getItem('sb-tunes') || 'null'); if (s?.q?.length) { Q = s.q; qi = Math.min(s.i || 0, Q.length - 1); resumeAt = s.pos || 0; st.pos = resumeAt; st.dur = Q[qi]?.d || 0; } } catch {}
+  let away = false; // the songs are in a window that stands on its own (solo.js): here is only a picture of what goes on there
   let rate = 1, ab = null, abOf = null, pip = false, pipAt = 0, bg = null, moving = false; const cur = () => Q[qi] || null;
-  const keepQ = () => { try { const from = Math.max(0, qi - 20), q = Q.slice(from, from + 500); localStorage.setItem('sb-tunes', JSON.stringify({ q, i: qi - from, pos: Math.floor(pos()) })); } catch {} };
+  const keepQ = () => { if (away) return; try { const from = Math.max(0, qi - 20), q = Q.slice(from, from + 500); localStorage.setItem('sb-tunes', JSON.stringify({ q, i: qi - from, pos: Math.floor(pos()) })); } catch {} };
   const pos = () => (st.on && !st.wait && !st.ad ? Math.min(st.dur || 1e9, st.pos + (Date.now() - st.at) / 1000 * rate) : st.pos);
   const js = (code) => { if (sp) return spDo(code); try { return wv?.executeJavaScript(`window.__sbMus && window.__sbMus.${code}`, true).catch(() => null); } catch { return null; } };
   const tellApp = () => { if (typeof pollSpotify === 'function') setTimeout(pollSpotify, 250); };
@@ -80,7 +81,7 @@
     fresh(v);
   }
   async function prepare() { // the next song's page, before it's needed
-    if (moving) return; const x = (rep() === 'one' && !arm) || sleep === 'song' ? null : Q[qi + 1] || (rep() === 'all' ? Q[0] : null), k = x && x.t + x.v + clip + seq; if (!x || (!wv && !sp) || ripe === k) return; ripe = k; if (spOf(x)) return; const me = seq;
+    if (moving || away) return; const x = (rep() === 'one' && !arm) || sleep === 'song' ? null : Q[qi + 1] || (rep() === 'all' ? Q[0] : null), k = x && x.t + x.v + clip + seq; if (!x || (!wv && !sp) || ripe === k) return; ripe = k; if (spOf(x)) return; const me = seq;
     if (!x.v) { const m = await ask('match', { t: { t: x.t, a: x.a, d: x.d } }); if (!m) return; Object.assign(x, { v: m.v, th: m.th || x.th, d: x.d || m.d }); } if (clip) await findClip(x); if (me !== seq || !st.on) return;
     if (x.u) scUrl.set(x.v, x.u); const v = playV(x); if (v === wv?._v || nxt?._v === v) return; dropNext(); nxt = view(v, true);
   }
@@ -89,7 +90,7 @@
   let heardOf = null; const count = () => { const c = heardOf;  if (heardAt) { heard += (Date.now() - heardAt) / 1000; heardAt = 0; } if (c?.v && heard >= 20) ytStat({ v: c.v, t: c.t, a: c.a, th: c.th, sec: heard }); heard = 0; };
 
   async function start(at = 0) { // plays Q[qi]
-    const c = cur(), me = ++seq; if (!c) return;
+    const c = cur(), me = ++seq; if (!c || away) return;
     if (abOf !== c) { ab = null; abOf = c; } count(); heardOf = c; window.Music?.pauseForApp?.(); clearTimeout(idleT);
     st = { on: true, wait: true, pos: at, dur: c.d || 0, at: Date.now(), ad: false, skip: false }; resumeAt = at; lyr = null; paint(true);
     if (bg && clip && real().sp && c.o && c.clip === undefined) { await findClip(c); if (me !== seq) return; } // (no clip for it: Spotify itself can play it)
@@ -112,6 +113,7 @@
     toast(`${why} "${c?.t || ''}"، أروح للي بعدها`); next(true, true);
   }
   function heardFrom(m) {
+    if (away) return;
     const c = cur(); if (m.e === 'key') return key(m.k); if (m.e === 'vol') { if (D().vol !== m.vol) { D().vol = m.vol; save(); } return paintVol(); }
     if (m.e === 'nosound') { pv.log('songs: sound tools off, ' + m.why); return; }
     if (!c || m.v !== playV(c)) return;
@@ -167,7 +169,7 @@
   async function fill() { // the queue is about to end: songs like the last one
     const c = Q[Q.length - 1]; if (!c?.v || fill.busy) return; fill.busy = true; const q = Q;
     const l = (await ask('radio', { v: c.v })) || []; fill.busy = false; if (q !== Q) return;
-    const add = l.filter((x) => !Q.some((y) => same(x, y))).slice(0, 25).map((x) => ({ ...slim(x), auto: true })); if (add.length) { Q.push(...add); keepQ(); drawQueue(); }
+    const add = okNow(l).filter((x) => !Q.some((y) => same(x, y))).slice(0, 25).map((x) => ({ ...slim(x), auto: true })); if (add.length) { Q.push(...add); keepQ(); drawQueue(); }
   }
   async function next(auto, skipBad) {
     if (!Q.length) return; if (!auto) skipAt = Date.now(); if (arm && Q.length > 1) return armNow(); arm = null;
@@ -184,7 +186,15 @@
     if (go && !sp && (!wv || !wv.isConnected || wv !== musWv)) return start(resumeAt || st.pos || 0);
     st.pos = pos(); st.at = Date.now(); st.on = go; js(`key('${go ? 'play' : 'pause'}')`); if (go) window.Music?.pauseForApp?.(); paint(); tellApp(); keepQ(); rest();
   }
-  function key(k) { if (k === 'next') next(); else if (k === 'prev') prev(); else toggle(k === 'play' ? true : k === 'pause' ? false : undefined); }
+  function key(k) { if (away) return pv.soloCmd('do', 'key', k); if (k === 'next') next(); else if (k === 'prev') prev(); else toggle(k === 'play' ? true : k === 'pause' ? false : undefined); }
+  // which of your lists is on (for "next list")
+  const allLists = () => [...((D().liked || []).length ? [{ name: 'اللي عجبتني', tracks: D().liked }] : []), ...lists()], inList = (l) => allLists().find((x) => x.tracks === l)?.name || '';
+  function listGo(n) { const L = allLists()[n]; if (!L) return toast(`ما عندك قائمة ${n + 1}`); if (!L.tracks.length) return toast(`"${L.name}" فاضية`); play(L.tracks); toast(`🎵 ${L.name}`); }
+  function listStep(d) { const l = allLists().map((x, i) => ({ x, i })).filter((o) => o.x.tracks.length); if (!l.length) return toast('ما عندك قوائم للحين'); const at = l.findIndex((o) => o.x.name === D().inList); listGo(l[at < 0 ? (d > 0 ? 0 : l.length - 1) : (at + d + l.length) % l.length].i); }
+  function quickKey(id) {
+    if (away) return pv.soloCmd('do', 'keys', id); const m = /^list(\d)$/.exec(id); if (m) return listGo(m[1] - 1);
+    ({ pp: () => toggle(), next: () => next(), prev, listnext: () => listStep(1), listprev: () => listStep(-1), volup: () => { setVol((D().vol ?? 70) + 5); toast(`الصوت ${D().vol}%`, 900); }, voldown: () => { setVol((D().vol ?? 70) - 5); toast(`الصوت ${D().vol}%`, 900); }, like: () => { const c = cur(); if (c) { like(c); toast(isLiked(c) ? '❤️ عجبتني' : 'شلت القلب'); } }, shuffle: () => ACT.shuffle(), repeat: () => ACT.repeat(), lyrics: () => tab(nowTab === 'q' ? 'lyr' : 'q') })[id]?.();
+  }
   const mix = (l) => { l = [...l]; for (let i = l.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [l[i], l[j]] = [l[j], l[i]]; } return l; };
   // An option you press (shuffle, smart shuffle, mix, repeat...) is switched on, it doesn't cut the song you're hearing: that one ends first and
   // then what you chose begins. Pressing it again switches it off. With nothing playing it starts right away.
@@ -192,8 +202,8 @@
   const kOf = (a, l) => a + (a === 'station' ? '' : '|' + l.length + '|' + (l[0]?.t || '')), isOn = (a, l) => (making || arm?.k || mode?.k || '') === kOf(a, l);
   const newTail = () => { ripe = ''; dropNext(); keepQ(); drawQueue(); paint(); };
   function later(a, base, l, rep_) { // true: it waits for the end of this song
-    const k = kOf(a, base), c = cur(); making = ''; l = l.filter((x) => x.t); if (!l.length) return false;
-    if (!c || !st.on) { D().rep = rep_; save(); play(l, 0, { asis: true }); mode = { k, base }; paint(); return false; }
+    const k = kOf(a, base), c = cur(); making = ''; l = okNow(l.filter((x) => x.t), a === 'one' ? l[0] : null); if (!l.length) { toast('ما فيها أغاني تشتغل الحين'); return false; } const L_ = inList(base);
+    if (!c || !st.on) { D().rep = rep_; save(); play(l, 0, { asis: true }); mode = { k, base }; D().inList = L_; paint(); return false; } D().inList = L_;
     const was = arm?.was || { q: Q, i: qi, mode }, n = l.findIndex((x) => same(x, c));
     if (n >= 0) l = rep_ === 'all' ? [...l.slice(n + 1), ...l.slice(0, n + 1)] : l.length > 1 ? l.filter((x) => !same(x, c)) : l;
     Q = [c, ...l.map(slim)]; qi = 0; arm = { k, base, rep: rep_, was }; newTail(); toast('تفعّل، ويبدأ أول ما تخلص الأغنية'); return true;
@@ -207,8 +217,8 @@
   const shuf = (l) => { if (isOn('mixall', l)) return turnOff(); later('mixall', l, mix(l), rep() === 'one' ? '' : rep()); };
   const marks = () => { for (const a of ['mixall', 'smartall', 'loopall', 'mixlike', 'station']) { const b = body.querySelector(`[data-act="${a}"]`); if (!b) continue; const v = isOn(a, open_?.tracks || []); if (b.classList.contains('on') !== v) { b.classList.toggle('on', v); b.setAttribute('aria-pressed', v); } } };
   function play(list, i = 0, o = {}) { // a list from song i on (shuffled when shuffle is on), or one song and then songs like it
-    list = (list || []).filter((x) => x.t); if (!list.length) return;
-    const first = list[i] || list[0]; let q = list.map(slim), at = Math.max(0, list.indexOf(first));
+    const from_ = inList(list); list = (list || []).filter((x) => x.t); if (!list.length) return;
+    D().inList = from_; const first = list[i] || list[0]; list = okNow(list, first); let q = list.map(slim), at = Math.max(0, list.indexOf(first));
     if (!o.asis && (o.shuffle || (D().shuffle && list.length > 1))) { const f = q[at]; q = o.shuffle && !o.keep ? mix(q) : [f, ...mix(q.filter((x) => x !== f))]; at = 0; }
     arm = mode = null; making = ''; Q = q; qi = at; bad = 0; start(); drawQueue();
   }
@@ -216,6 +226,32 @@
   const addNext = (x) => { if (!cur()) return playOne(x); Q.splice(qi + 1, 0, slim(x)); keepQ(); drawQueue(); toast(`"${x.t}" بعد هذي`); };
   const addLast = (x) => { if (!cur()) return playOne(x); let i = Q.findIndex((y, n) => n > qi && y.auto); if (i < 0) i = Q.length; Q.splice(i, 0, slim(x)); keepQ(); drawQueue(); toast(`انضافت "${x.t}" للطابور`); };
   const setSleep = (m) => { clearTimeout(setSleep.t); sleep = m; if (typeof m === 'number') setSleep.t = setTimeout(() => { sleep = null; if (st.on) toggle(false); paint(); }, m * 60e3); paint(); toast(!m ? 'ألغيت المؤقت' : m === 'song' ? 'أوقف بعد هالأغنية' : `أوقف بعد ${cnt(m, 'دقيقة')}`); };
+
+  // ---------- Songs you don't want for now, or at all ----------
+  // They stay in your lists (dimmed), but nothing plays them by itself: not a list, not shuffle, not a mix. Pressing one still plays it
+  const MONTH = 30 * 864e5, noK = (x) => (x ? (x.t + '|' + String(x.a).split(/[,،]/)[0]).toLowerCase() : ''), noOf = (x) => { const v = D().no?.[noK(x)]; return !v ? 0 : v.until && v.until < Date.now() ? 0 : v; }, okNow = (l, keep) => (D().no ? l.filter((x) => x === keep || !noOf(x)) : l);
+  function setNo(x, days) {
+    const N = (D().no ||= {}), k = noK(x), was = N[k]; if (days === null) delete N[k]; else N[k] = { ...slim(x), until: days ? Date.now() + days * 864e5 : 0 }; for (const i in N) if (N[i].until && N[i].until < Date.now()) delete N[i];
+    const c = cur(), here_ = days !== null && same(x, c); Q = Q.filter((y, i) => i <= qi || !noOf(y)); keepQ(); save(); if (view_.k === 'auto' || view_.k === 'lib') draw(); else body.querySelectorAll('.tn-row').forEach((r) => { const y = songAt(r); if (y) r.classList.toggle('no', !!noOf(y)); }); if (here_) next(true, true); drawQueue();
+    toast(days === null ? `رجعت "${x.t}"` : days ? `"${x.t}" ما تشتغل لحالها ٣٠ يوم` : `ما عاد تشتغل "${x.t}" لحالها`, 6000, days === null ? undefined : { label: 'تراجع', run: () => { was ? (N[k] = was) : delete N[k]; save(); if (mount.done) draw(); } });
+  }
+  // ---------- Lists that make themselves, from what you hear ----------
+  const weeks = () => Object.entries(data.ytStats?.wk || {}).map(([k, w]) => ({ at: new Date(k.replace(/-/g, '/')), ...w })).sort((a, b) => b.at - a.at), song_ = ([v, x]) => ({ v, t: x.t, a: x.a, th: x.th || '', d: x.d || 0 });
+  const AUTO = {
+    hot: ['على التكرار', 'أكثر شي سمعته آخر ٤ أسابيع', () => { const m = {}; for (const w of weeks().slice(0, 4)) for (const v in w.s) { const x = w.s[v], o = (m[v] ||= { ...x, n: 0, sec: 0 }); o.n += x.n; o.sec += x.sec; } return Object.entries(m).filter(([, x]) => x.n > 1).sort((a, b) => b[1].n - a[1].n || b[1].sec - a[1].sec).slice(0, 40).map(song_); }],
+    top: ['أكثر ما سمعت', 'من يوم بديت تسمع هنا', () => Object.entries(data.ytStats?.songs || {}).filter(([, x]) => x.n > 1).sort((a, b) => b[1].sec - a[1].sec).slice(0, 60).map(song_)],
+    old: ['نسيتها من زمان', 'عجبتك وما سمعتها من فترة', () => { const near = new Set([...weeks().slice(0, 5).flatMap((w) => Object.keys(w.s)), ...(D().recent || []).map((x) => x.v)]); return (D().liked || []).filter((x) => x.v && !near.has(x.v)).slice(0, 60); }],
+    no: ['الموقوفة', 'ما تشتغل لحالها. كليك يمين عليها وترجع', () => Object.values(D().no || {}).filter((x) => noOf(x))],
+  };
+  const autoCards = () => Object.entries(AUTO).map(([id, [t, , f]]) => { const l = f(); return l.length >= (id === 'no' ? 1 : 4) ? { k: 'auto', id, t, s: num(l.length), th: l.find((x) => x.th)?.th || '' } : null; }).filter(Boolean);
+  // ---------- Your week ----------
+  function drawWeek() {
+    const W = weeks(), sun = new Date(); sun.setHours(0, 0, 0, 0); sun.setDate(sun.getDate() - sun.getDay()); const now = W.find((w) => +w.at === +sun), from = new Date(sun); from.setDate(from.getDate() - 7); const was = W.find((w) => +w.at === +from), w = now && now.n > 2 ? now : was || now; if (!w) return `<h2>أسبوعك</h2>${msg('للحين ما فيه شي', 'اسمع كم أغنية ويطلع ملخص أسبوعك هنا')}`;
+    const min = (x) => Math.round(x / 60), len = (m) => (m >= 60 ? `${Math.floor(m / 60)} س${m % 60 ? ` و${m % 60} د` : ''}` : `${m} د`), l = Object.entries(w.s).sort((a, b) => b[1].sec - a[1].sec), A = {}; for (const [, x] of l) { const a = who1(x.a); if (a) { const o = (A[a] ||= { sec: 0, th: x.th }); o.sec += x.sec; } }
+    const ar = Object.entries(A).sort((a, b) => b[1].sec - a[1].sec).slice(0, 5), big = ar[0]?.[1].sec || 1, d = w === now && was ? min(w.sec) - min(was.sec) : 0, songs = l.slice(0, 20).map(song_);
+    return `<h2>${w === now ? 'أسبوعك' : 'أسبوعك اللي راح'}</h2><div class="tn-week"><div><b>${len(min(w.sec))}</b><small>وقت السمع${d ? `، ${d > 0 ? 'أكثر' : 'أقل'} من الأسبوع اللي راح بـ ${len(Math.abs(d))}` : ''}</small></div><div><b>${l.length}</b><small>أغنية مختلفة</small></div><div><b>${Object.keys(A).length}</b><small>فنان</small></div></div>
+      ${ar.length ? `<h3>أكثر الفنانين</h3><div class="tn-wa">${ar.map(([a, x]) => `<div><span class="tn-th">${img(art(x, 120))}</span><b dir="auto">${esc(a)}</b><i><s style="width:${Math.max(4, Math.round(x.sec / big * 100))}%"></s></i><small>${len(min(x.sec) || 1)}</small></div>`).join('')}</div>` : ''}<h3>أكثر الأغاني</h3><div class="tn-acts"><button class="btn primary" data-act="weekplay">${IC.play}شغّلها</button><button class="btn ghost" data-act="weeksave">احفظها قائمة</button></div>${rows((drawWeek.l = songs))}`;
+  }
 
   // ---------- Your things ----------
   const isLiked = (x) => !!x && (D().liked || []).some((y) => same(x, y));
@@ -282,7 +318,7 @@
   const patch = (x) => { for (const r of body.querySelectorAll('.tn-row')) if (songAt(r) === x) { const h = r.querySelector('.tn-th'), i = h.querySelector('img'); if (!i && art(x)) { h.querySelector('em')?.remove(); h.insertAdjacentHTML('afterbegin', img(art(x, 120))); } else if (i && art(x)) i.src = art(x, 120); const d = r.querySelector('.tn-d'); if (d && x.d) d.textContent = time(x.d); return; } }; // (that line alone: the list isn't drawn again under your mouse)
   // songs that came from Spotify are only names: each one is found quietly in the background (so covers show and the phone can play them)
   async function lookUp() {
-    if (lookUp.on) return; lookUp.on = true;
+    if (lookUp.on || away) return; lookUp.on = true;
     try {
       for (let L; (L = lists().find((x) => x.todo));) {
         const todo = L.tracks.filter((x) => !x.v && !x.no); let fails = 0, n = 0;
@@ -343,7 +379,7 @@
   // the site itself, for a list only you can open: you sign in to it yourself, open the list and press one button.
   // Only the names on that page are read; what you type goes to that site alone
   function siteWindow(url, src, year, want) { // want: the list you asked for. It's read by itself the moment it opens for you
-    closePanel(true); if (window.POP?.has('songs')) pv.popFocus(''); if (document.getElementById('tnSp')) return; const el = document.createElement('div'); el.id = 'tnSp'; el.dir = rtl() ? 'rtl' : 'ltr'; const HOME = window.SB_SP_PAGE || url;
+    closePanel(true); if (!window.SOLO && window.POP?.has('songs')) pv.popFocus(''); if (document.getElementById('tnSp')) return; const el = document.createElement('div'); el.id = 'tnSp'; el.dir = rtl() ? 'rtl' : 'ltr'; const HOME = window.SB_SP_PAGE || url;
     el.innerHTML = `<header><button class="btn ghost" data-b>رجوع</button><div><b dir="auto"></b><small>${year ? year.hint : want ? 'هالقائمة خاصة: سجّل دخولك هنا مرة وحدة، وأجيبها لك لحالي' : 'سجّل دخولك في الموقع، افتح قائمتك، واضغط "هات هالقائمة"'}</small></div>${year ? '' : '<button class="btn ghost" data-all hidden>كل قوائمي ومكتبتي</button><button class="btn primary" data-get>هات هالقائمة</button>'}<button class="btn ghost" data-x>إغلاق</button></header><webview partition="persist:preview" allowpopups src="${esc(HOME)}"></webview>`;
     document.body.appendChild(el); const w = el.querySelector('webview'), get = el.querySelector('[data-get]'), every = el.querySelector('[data-all]'); let busy = false, tick = 0; const isApple = () => { try { return /(^|\.)music\.apple\.com$/.test(new URL(w.getURL()).hostname) || !!window.SB_MK; } catch { return false; } }; if (every) for (const ev of ['did-navigate', 'did-navigate-in-page', 'dom-ready']) w.addEventListener(ev, () => { every.hidden = !isApple(); });
     const close = () => { clearInterval(tick); el.remove(); window.removeEventListener('keydown', esc_, true); }, esc_ = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); close(); } }; window.addEventListener('keydown', esc_, true);
@@ -376,7 +412,7 @@
   // Spotify and SoundCloud only count a song their own player played. So a song of theirs can be left to them: same page, same buttons, same queue
   function askReal() { (D().real ||= {}).asked = 1; save(); toast('تبي أغاني سبوتيفاي تنحسب في حسابك وتدخل في Wrapped؟', 20000, { label: 'خلها تنحسب', run: realBox }); }
   // "gaming": the song goes down by itself while somebody talks in Discord (D().duck: how much of it is left, 0 = off)
-  function duckSync() { const w = !!(inElectron && ((duckAt() && cur() && st.on) || voice.box)); if (w === voice.run) return; voice.run = w; pv.voiceRun?.(w); if (!w && voice.talk) { voice.talk = false; js('duck(1)'); } }
+  function duckSync() { const w = !!(inElectron && !away && ((duckAt() && cur() && st.on) || voice.box)); if (away) { voice.run = false; return; } if (w === voice.run) return; voice.run = w; pv.voiceRun?.(w); if (!w && voice.talk) { voice.talk = false; js('duck(1)'); } }
   pv.onVoice?.((x) => { if ('found' in x) voice.found = x.found; if ('talk' in x && x.talk !== voice.talk) { voice.talk = x.talk; js(`duck(${duckNow()})`); } voice.box?.(); });
   function duckBox() {
     const d = document.createElement('dialog'); d.className = 'tn-fx';
@@ -431,11 +467,11 @@
   const wave = (t, N = 220) => { let h = 7; for (const c of t) h = (h * 31 + c.charCodeAt(0)) >>> 0; let d = ''; for (let i = 0; i < N; i++) { h = (h * 1103515245 + 12345) >>> 0; const k = Math.max(5, (.3 + .7 * ((h >>> 16) % 100) / 100) * (.55 + .45 * Math.sin(i / 17 + (h % 3))) * 44); d += `M${i * 4} ${23 - k / 2}h2.600v${k.toFixed(1)}h-2.600z`; } return `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${N * 4} 46' preserveAspectRatio='none'><path d='${d}'/></svg>`)}")`; }; // (a drawing of its own for every song, not its real sound)
   const applySkin = () => {
     const k = D().skin || '', f = SKINS.find((x) => x[0] === k)?.[2]; if (k && f) window.ThemeFonts?.load(f); paint.u = null; root.dataset.skin = panel.dataset.skin = k; for (const e of [root, panel]) e.dataset.day = k && D().day ? '1' : ''; pill.dataset.skin = ''; miniKey = '';
-    if (k === 'sc' && !applySkin.w) { applySkin.w = true; ['a', 'bb', 'ccc', 'dd'].forEach((x, n) => root.style.setProperty('--w' + n, wave(x + n, 64))); } toneFor(''); drawNav();
+    if (k === 'sc' && !applySkin.w) { applySkin.w = true; ['a', 'bb', 'ccc', 'dd'].forEach((x, n) => root.style.setProperty('--w' + n, wave(x + n, 64))); } toneFor(''); drawNav(); window.Look?.songs();
   };
   // the page takes its colour from the cover: of the list that's open, or of the song playing
   const tones = new Map(), tint = (c, a, light) => { if (!c) { let h = 7; for (const x of a) h = (h * 31 + x.charCodeAt(0)) >>> 0; return light ? `hsl(${h % 360} 45% 82%)` : `hsl(${h % 360} 38% 30%)`; } const [r, g, b] = c.map((x) => x / 255), hi = Math.max(r, g, b), lo = Math.min(r, g, b), d = hi - lo, l = (hi + lo) / 2, h = !d ? 0 : hi === r ? ((g - b) / d + 6) % 6 : hi === g ? (b - r) / d + 2 : (r - g) / d + 4; return `hsl(${Math.round(h * 60)} ${Math.round(Math.min(.66, !d ? 0 : d / (1 - Math.abs(2 * l - 1)) * 1.1) * 100)}% ${light ? 80 : Math.round(Math.max(.24, Math.min(.38, l)) * 100)}%)`; };
-  async function toneFor(u, name = '', v = '--page') { if (!D().skin) return; if (!u) { root.style.removeProperty(v); if (!name) return; } if (!tones.has(u)) tones.set(u, u ? await ask('tone', { u }) : null); if (toneFor[v] === undefined || toneFor[v] === u || !u) root.style.setProperty(v, tint(tones.get(u), name, v === '--page' && !!D().day)); }
+  async function toneFor(u, name = '', v = '--page') { if (!D().skin) return; if (!u) { root.style.removeProperty(v); if (!name) return; } if (!tones.has(u)) tones.set(u, u ? await ask('tone', { u }) : null); if (toneFor[v] === undefined || toneFor[v] === u || !u) root.style.setProperty(v, tint(tones.get(u), name, v === '--page' && (window.Look?.light() ?? !!D().day))); }
   const setTone = (v, u, name) => { toneFor[v] = u; toneFor(u, name, v); };
   // your lists down the side, as those programs have them
   function drawNav() {
@@ -443,9 +479,9 @@
     const w = $$('.tn-nb'); if (w._h !== h) { w._h = h; w.innerHTML = h || '<p>قوائمك تطلع هنا</p>'; }
   }
   function skinBox() {
-    const d = document.createElement('dialog'); d.className = 'tn-skins'; d.innerHTML = `<h2>شكل صفحة الأغاني</h2><div>${SKINS.map(([k, n]) => `<button type="button" data-k="${k}" class="${(D().skin || '') === k ? 'on' : ''}"><span class="tn-pv" data-skin="${k}"><u></u><i></i><i></i><i></i><i></i><i></i><i></i><s></s><em></em></span><b>${n}</b></button>`).join('')}</div><div class="tn-day" ${D().skin ? '' : 'hidden'}><span>الإضاءة</span><div class="seg"><button type="button" data-day="">ليلي</button><button type="button" data-day="1">نهاري</button></div></div><div class="tn-day tn-scr" hidden><span>امسك الأسطوانة وحكّها، ويطلع صوتها</span><div class="seg"><button type="button" data-scr="1">شغّال</button><button type="button" data-scr="0">مطفي</button></div></div><div class="actions"><button type="button" class="btn primary" data-x>تم</button></div>`;
+    const d = document.createElement('dialog'); d.className = 'tn-skins'; d.innerHTML = `<h2>شكل صفحة الأغاني</h2><div>${SKINS.map(([k, n]) => `<button type="button" data-k="${k}" class="${(D().skin || '') === k ? 'on' : ''}"><span class="tn-pv" data-skin="${k}"><u></u><i></i><i></i><i></i><i></i><i></i><i></i><s></s><em></em></span><b>${n}</b></button>`).join('')}</div><div class="tn-day" ${D().skin ? '' : 'hidden'}><span>الإضاءة</span><div class="seg"><button type="button" data-day="">ليلي</button><button type="button" data-day="1">نهاري</button></div></div><div class="tn-day tn-scr" hidden><span>امسك الأسطوانة وحكّها، ويطلع صوتها</span><div class="seg"><button type="button" data-scr="1">شغّال</button><button type="button" data-scr="0">مطفي</button></div></div><div class="actions"><button type="button" class="btn ghost" data-my>خصّصها على كيفك</button><button type="button" class="btn primary" data-x>تم</button></div>`;
     const day = () => { d.querySelectorAll('[data-day]').forEach((b) => b.classList.toggle('on', !!b.dataset.day === !!D().day)); d.querySelector('.tn-day').hidden = !D().skin; d.querySelector('.tn-scr').hidden = D().skin !== 'cd'; d.querySelectorAll('[data-scr]').forEach((b) => b.classList.toggle('on', (b.dataset.scr === '1') === (D().scr !== 0))); }, put_ = () => { save(); applySkin(); sendMore(); root.classList.remove('grown'); day(); paint(true); draw(); musPlace(); };
-    here().appendChild(d); d.addEventListener('close', () => d.remove()); d.showModal(); day(); d.querySelector('[data-x]').onclick = () => d.close(); d.querySelectorAll('.tn-day [data-day]').forEach((b) => b.onclick = () => { D().day = b.dataset.day ? 1 : 0; put_(); });
+    here().appendChild(d); d.addEventListener('close', () => d.remove()); d.showModal(); day(); d.querySelector('[data-x]').onclick = () => d.close(); d.querySelector('[data-my]').onclick = () => { d.close(); window.Look.open('songs'); }; d.querySelectorAll('.tn-day [data-day]').forEach((b) => b.onclick = () => { D().day = b.dataset.day ? 1 : 0; put_(); });
     d.querySelectorAll('[data-scr]').forEach((b) => b.onclick = () => { D().scr = Number(b.dataset.scr); save(); day(); sendMore(); });
     d.querySelectorAll('[data-k]').forEach((b) => b.onclick = () => { D().skin = b.dataset.k; d.querySelectorAll('[data-k]').forEach((x) => x.classList.toggle('on', x === b)); put_(); });
   }
@@ -458,7 +494,7 @@
       <button class="tn-ib tn-out" data-act="pop" title="افصلها في نافذة لحالها (أو امسكها من فوق واسحبها)">${IC.win}</button><button class="tn-ib" data-act="skin" title="شكل الصفحة">${IC.paint}</button><button class="tn-ib" data-act="menu" title="خيارات">${IC.dots}</button><button class="tn-ib tn-pb" data-act="page" title="افتحها كصفحة">${IC.big}</button><button class="tn-ib tn-pb" data-act="close" title="إغلاق">${IC.x}</button></header>
     <div class="tn-sug" hidden></div><div class="tn-body"></div></section>
     <button class="tn-ib tn-bx" data-act="big" title="رجوع">${IC.x}</button><aside class="tn-now"><div class="tn-art" data-act="grow"><span class="tn-vin" aria-hidden="true"><svg viewBox="-100 -100 200 200"><g fill="none"><circle r="97.600" class="tn-dots" stroke-width="1.700" stroke-dasharray="1.700 3.411"/><circle r="84" stroke="#000" stroke-width="1.5" opacity=".5"/><circle r="72" stroke="#000" stroke-width="1.5" opacity=".5"/><circle r="60" stroke="#000" stroke-width="1.5" opacity=".5"/><circle r="49" stroke="#000" stroke-width="1.5" opacity=".5"/><g stroke="#fff" stroke-width="1.100" stroke-linecap="round"><circle r="91" stroke-dasharray="60 512" stroke-dashoffset="10" opacity="0.16"/><circle r="86" stroke-dasharray="120 420" stroke-dashoffset="300" opacity="0.1"/><circle r="80" stroke-dasharray="38 465" stroke-dashoffset="120" opacity="0.2"/><circle r="74" stroke-dasharray="90 375" stroke-dashoffset="40" opacity="0.12"/><circle r="69" stroke-dasharray="30 403" stroke-dashoffset="260" opacity="0.2"/><circle r="63" stroke-dasharray="70 326" stroke-dashoffset="180" opacity="0.13"/><circle r="57" stroke-dasharray="44 314" stroke-dashoffset="30" opacity="0.18"/><circle r="52" stroke-dasharray="60 267" stroke-dashoffset="220" opacity="0.12"/></g></g><path d="M0 0L-15 -94A95 95 0 0 1 15 -94Z M0 0L11 94A95 95 0 0 1 -19 93Z" fill="#fff" opacity=".035"/><circle r="44" class="tn-lab"/><circle r="42.300" fill="none" stroke="#0003" stroke-width=".6"/><path id="tnRing" d="M0 35.300A35.300 35.300 0 1 1 .01 35.300" fill="none"/><text direction="ltr" class="tn-ltx"><textPath href="#tnRing" textLength="218" lengthAdjust="spacing">SILVER BULLET • 33⅓ RPM • STEREO • LONG PLAY • </textPath></text></svg></span><img alt="" hidden><i>${IC.note}</i><span class="tn-shine" aria-hidden="true"></span><svg class="tn-arm" viewBox="0 0 200 200" aria-hidden="true"><defs><linearGradient id="tnM" x1="0" x2="1"><stop offset="0" stop-color="#8d9096"/><stop offset=".45" stop-color="#fbfbfc"/><stop offset="1" stop-color="#8b8e94"/></linearGradient><radialGradient id="tnB" cx=".38" cy=".32"><stop offset="0" stop-color="#fff"/><stop offset=".55" stop-color="#b9bcc2"/><stop offset="1" stop-color="#6c6f75"/></radialGradient></defs><circle cx="180" cy="26" r="15" fill="#0005"/><circle cx="180" cy="24" r="14" fill="url(#tnB)"/><g class="tn-armg"><rect x="174" y="2" width="12" height="13" rx="3" fill="url(#tnM)"/><path d="M180 14V92C180 112 176 120 171 131" fill="none" stroke="#0004" stroke-width="4.500" transform="translate(-2 2)"/><path d="M180 14V92C180 112 176 120 171 131" fill="none" stroke="url(#tnM)" stroke-width="3.600" stroke-linecap="round"/><g transform="rotate(24 171 131)"><rect x="166.500" y="128" width="9" height="18" rx="2" fill="#1b1c1f"/><rect x="169.500" y="143" width="3" height="5" rx="1" fill="#d8b45c"/></g></g><circle cx="180" cy="24" r="6" fill="#2a2b2e"/><circle cx="180" cy="24" r="2.600" fill="#d9dbdf"/></svg></div><div class="seg tn-sc"><button data-act="song">الأغنية</button><button data-act="clip">الكليب</button></div>
-      <div class="tn-tx"><b dir="auto"></b><small dir="auto"></small></div><button class="tn-ib tn-like" data-act="likenow" title="عجبتني">${IC.heart}</button>
+      <div class="tn-tx"><b dir="auto"></b><small dir="auto"></small><em class="tn-line" data-act="tabl" dir="auto" title="الكلمات" hidden></em></div><button class="tn-ib tn-like" data-act="likenow" title="عجبتني">${IC.heart}</button>
       <div class="tn-bar"><input type="range" min="0" max="100" step="0.5" value="0" aria-label="مكان الأغنية"><div><span></span><em></em><span></span></div></div>
       <div class="tn-ctl" dir="ltr"><button class="tn-ib" data-act="shuffle" title="عشوائي">${IC.shuffle}</button><button class="tn-ib" data-act="prev" title="السابقة">${IC.prev}</button><button class="tn-pp" data-act="pp" title="تشغيل / إيقاف">${IC.play}</button><button class="tn-ib" data-act="next" title="التالية">${IC.next}</button><button class="tn-ib" data-act="repeat" title="تكرار">${IC.repeat}<sup>1</sup></button></div>
       <div class="tn-ex" dir="ltr"><span class="tn-vol">${IC.vol}<input type="range" min="0" max="100" aria-label="الصوت"></span><button class="tn-ib" data-act="fx" title="جودة الصوت">${IC.fx}</button><button class="tn-ib" data-act="tools" title="السرعة، كرّر مقطع، مؤقت">${IC.tune}</button><button class="tn-ib" data-act="big" title="كبّر الأغنية وكلماتها">${IC.full}</button><button class="tn-ib" data-act="popout" title="افصلها في نافذة صغيرة">${IC.out}</button><button class="tn-ib" data-act="full" title="الكليب بملء الشاشة" hidden>${IC.full}</button></div>
@@ -469,9 +505,10 @@
   const img = (u) => (u ? `<img src="${esc(u)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : '');
   const put = (l) => reg.push(l) - 1; // the songs on screen, by list
   const songAt = (el) => { const r = el.closest('[data-l]'); return r ? r.dataset.l === 'q' ? Q[Number(r.dataset.i)] : reg[Number(r.dataset.l)]?.[Number(r.dataset.i)] : null; };
-  const row = (x, l, i, n) => `<div class="tn-row ${same(x, cur()) && (l !== 'q' || i === qi) ? 'on' : ''}" role="button" tabindex="0" data-l="${l}" data-i="${i}"><u>${i + 1}</u><span class="tn-th">${img(art(x, 120))}${art(x) ? '' : `<em>${IC.note}</em>`}<i>${IC.play}</i></span><span class="tn-tt"><b dir="auto">${esc(x.t)}</b><small dir="auto">${esc(x.a)}${isSc(x.v) ? ' <em>SoundCloud</em>' : ''}</small></span><button class="tn-ib ${isLiked(x) ? 'on' : ''}" data-act="like" title="عجبتني">${IC.heart}</button><small class="tn-d">${time(x.d)}</small><button class="tn-ib" data-act="more" title="خيارات">${IC.dots}</button></div>`;
-  const rows = (l, o = {}) => { const id = put(l), n = Math.min(l.length, Math.max(PART, o.upto || 0)); return `<div class="tn-rows ${o.two ? 'two' : ''}">${l.slice(0, n).map((x, i) => row(x, id, i)).join('')}</div>${n < l.length ? `<i class="tn-rest" data-of="${id}" data-n="${n}" style="height:${(l.length - n) * 60}px"></i>` : ''}`; };
-  const PART = 150, moreRows = () => { const e = body.querySelector('.tn-rest'); if (!e || e.offsetTop - body.scrollTop > body.clientHeight * 2.5) return; const l = reg[e.dataset.of], at = Number(e.dataset.n); if (!l) return e.remove(); const need = Math.ceil((body.scrollTop + body.clientHeight * 2.5 - e.offsetTop) / 60), n = Math.min(l.length, at + Math.max(PART, need)); e.previousElementSibling.insertAdjacentHTML('beforeend', l.slice(at, n).map((x, i) => row(x, e.dataset.of, at + i)).join('')); if (sel) body.querySelectorAll('.tn-row').forEach((r) => r.classList.toggle('sel', sel.has(songAt(r)))); if (n >= l.length) e.remove(); else { e.dataset.n = n; e.style.height = (l.length - n) * 60 + 'px'; } };
+  const row = (x, l, i, n) => `<div class="tn-row ${l !== 'q' && noOf(x) ? 'no ' : ''}${same(x, cur()) && (l !== 'q' || i === qi) ? 'on' : ''}" role="button" tabindex="0" data-l="${l}" data-i="${i}"><u>${i + 1}</u><span class="tn-th">${img(art(x, 120))}${art(x) ? '' : `<em>${IC.note}</em>`}<i>${IC.play}</i></span><span class="tn-tt"><b dir="auto">${esc(x.t)}</b><small dir="auto">${esc(x.a)}${isSc(x.v) ? ' <em>SoundCloud</em>' : ''}</small></span><button class="tn-ib ${isLiked(x) ? 'on' : ''}" data-act="like" title="عجبتني">${IC.heart}</button><small class="tn-d">${time(x.d)}</small><button class="tn-ib" data-act="more" title="خيارات">${IC.dots}</button></div>`;
+  const rows = (l, o = {}) => { const id = put(l), n = Math.min(l.length, Math.max(PART, o.upto || 0)); return `<div class="tn-rows ${o.two ? 'two' : ''}">${l.slice(0, n).map((x, i) => row(x, id, i)).join('')}</div>${n < l.length ? `<i class="tn-rest" data-of="${id}" data-n="${n}" style="height:${(l.length - n) * rowH()}px"></i>` : ''}`; };
+  const rowH = () => ({ tight: 44, wide: 74 }[D().my?.dens] || 60);
+  const PART = 150, moreRows = () => { const e = body.querySelector('.tn-rest'); if (!e || e.offsetTop - body.scrollTop > body.clientHeight * 2.5) return; const l = reg[e.dataset.of], at = Number(e.dataset.n); if (!l) return e.remove(); const need = Math.ceil((body.scrollTop + body.clientHeight * 2.5 - e.offsetTop) / rowH()), n = Math.min(l.length, at + Math.max(PART, need)); e.previousElementSibling.insertAdjacentHTML('beforeend', l.slice(at, n).map((x, i) => row(x, e.dataset.of, at + i)).join('')); if (sel) body.querySelectorAll('.tn-row').forEach((r) => r.classList.toggle('sel', sel.has(songAt(r)))); if (n >= l.length) e.remove(); else { e.dataset.n = n; e.style.height = (l.length - n) * rowH() + 'px'; } };
   const card = (x) => `<button class="tn-card ${x.k === 'artist' ? 'round' : ''}"${x.k === 'mine' ? ' title="كليك يمين: حذف، تغيير الغلاف"' : ''} data-go='${esc(JSON.stringify({ k: x.k, id: x.id, n: x.n }))}'><span class="tn-th">${img(art(x, 226)) || `<i>${x.k === 'liked' ? IC.heart : IC.note}</i>`}<em class="tn-cp" data-act="cardplay" title="تشغيل">${IC.play}</em></span><b dir="auto">${esc(x.t)}</b><small dir="auto">${esc(x.s || '')}</small></button>`;
   const strip = (l) => `<div class="tn-sw"><div class="tn-shelf">${l.map(card).join('')}</div>${l.length > 4 ? `<button class="tn-ar l" data-act="left" tabindex="-1" aria-hidden="true">${I('<path d="M14.500 6L8.500 12l6 6"/>')}</button><button class="tn-ar r" data-act="right" tabindex="-1" aria-hidden="true">${I('<path d="M9.500 6l6 6-6 6"/>')}</button>` : ''}</div>`;
   const shelf = (t, l) => { const songs = l.filter((x) => x.k === 'song'); return `<h3>${esc(t)}</h3>${songs.length > l.length / 2 ? rows(songs.slice(0, 12), { two: true }) : strip(l.filter((x) => x.k !== 'song'))}`; };
@@ -485,7 +522,7 @@
     clearTimeout(waitT);
     const v = view_, me = ++drawn, show = (h) => { if (me !== drawn) return false; clearTimeout(waitT); reg = reg.slice(-60); const x = h(); if (body._h === x) return true; const keep = body._v === v ? body.scrollTop : v.top || 0; body._h = x; body._v = v; body.innerHTML = x; body.scrollTop = keep; moreRows(); if (!body._soft) { body._soft = true; body.animate?.([{ opacity: .4 }, { opacity: 1 }], { duration: 140, easing: 'ease-out' }); } return true; };
     body._soft = false; const waiting = () => { clearTimeout(waitT); waitT = setTimeout(() => { if (me === drawn) show(wait); }, 160); };
-    $$('[data-act="back"]').hidden = !trail.length; for (const b of root.querySelectorAll('[data-act="home"]')) b.classList.toggle('on', v.k === 'home'); for (const b of root.querySelectorAll('[data-act="lib"]')) b.classList.toggle('on', ['lib', 'mine', 'liked', 'recent', 'year'].includes(v.k)); $$('[data-act="find"]').classList.toggle('on', v.k === 'q'); drawNav(); if (['home', 'lib', 'q', 'mood', 'year'].includes(v.k)) setTone('--page', art(cur(), 226), cur()?.t || 'home');
+    $$('[data-act="back"]').hidden = !trail.length; for (const b of root.querySelectorAll('[data-act="home"]')) b.classList.toggle('on', v.k === 'home'); for (const b of root.querySelectorAll('[data-act="lib"]')) b.classList.toggle('on', ['lib', 'mine', 'liked', 'recent', 'year', 'week', 'auto'].includes(v.k)); $$('[data-act="find"]').classList.toggle('on', v.k === 'q'); drawNav(); if (['home', 'lib', 'q', 'mood', 'year'].includes(v.k)) setTone('--page', art(cur(), 226), cur()?.t || 'home');
     reg = [];
     if (v.k === 'home') {
       const rec = (D().recent || []).slice(0, 8), chips = `<div class="tn-chips">${MOODS.map(([n]) => `<button class="chip" data-mood="${esc(n)}">${esc(n)}</button>`).join('')}</div>`;
@@ -504,15 +541,17 @@
       late.then((x) => { const el = body.querySelector('.tn-late'); if (x && el && me === drawn) el.innerHTML = x; });
       return show(() => from + (r.songs.length ? `<h3>أغاني</h3>${rows(r.songs.slice(0, v.all ? 40 : 8))}${r.songs.length > 8 && !v.all ? '<button class="btn ghost sm" data-act="allsongs">باقي الأغاني</button>' : ''}` : '') + '<div class="tn-late"></div>' + [['فنانين', r.artists], ['ألبومات', r.albums], ['قوائم', r.lists]].filter(([, l]) => l.length).map(([t, l]) => `<h3>${t}</h3>${strip(l)}`).join(''));
     }
+    if (v.k === 'week') return show(drawWeek);
     if (v.k === 'year') { show(drawYear); if (!v.pics) { v.pics = 1; yearCovers(); } return; }
     if (v.k === 'lib') {
       const L = [{ k: 'liked', t: 'اللي عجبتني', s: num((D().liked || []).length), th: '' }, ...lists().map((x, n) => ({ k: 'mine', n, t: x.name, s: num(x.tracks.length), th: x.cover || (x.bare ? '' : x.tracks[0]?.th) })), ...(data.spLists || []).filter((x) => /^spotify:(playlist|album)/.test(x.uri || '')).map((x) => ({ k: 'sp', id: x.uri, t: x.name, s: 'من سبوتيفاي' }))];
       const rec = (D().recent || []).slice(0, 20);
-      return show(() => `<div class="tn-acts"><button class="btn primary" data-act="newlist">＋ قائمة جديدة (اسم أو رابط)</button><button class="btn ghost tn-bb" data-act="blend">${IC.shuffle}شفل بين قوائمي</button>${SEASON() ? '<button class="btn ghost" data-act="year">سنتي في سبوتيفاي</button>' : ''}</div><div class="tn-grid">${L.map(card).join('')}</div>${rec.length ? `<h3>آخر ما سمعت</h3>${rows(rec)}` : ''}`);
+      return show(() => `<div class="tn-acts"><button class="btn primary" data-act="newlist">＋ قائمة جديدة (اسم أو رابط)</button><button class="btn ghost tn-bb" data-act="blend">${IC.shuffle}شفل بين قوائمي</button><button class="btn ghost" data-act="week">أسبوعك</button>${SEASON() ? '<button class="btn ghost" data-act="year">سنتي في سبوتيفاي</button>' : ''}</div><div class="tn-grid">${L.map(card).join('')}</div>${autoCards().length ? `<h3>تنبني لحالها</h3><div class="tn-grid">${autoCards().map(card).join('')}</div>` : ''}${rec.length ? `<h3>آخر ما سمعت</h3>${rows(rec)}` : ''}`);
     }
     // one list: yours, an album, a playlist, an artist
     let o;
-    if (v.k === 'liked') o = { t: 'اللي عجبتني', s: '', tracks: D().liked || [], mine: 1 };
+    if (v.k === 'auto') { const [t, s_, f] = AUTO[v.id] || AUTO.hot; o = { t, s: s_, tracks: f(), mine: 1, auto: 1 }; o.th = o.tracks.find((x) => x.th)?.th; }
+    else if (v.k === 'liked') o = { t: 'اللي عجبتني', s: '', tracks: D().liked || [], mine: 1 };
     else if (v.k === 'mine') { const L = lists()[v.n]; if (!L) return go({ k: 'lib' }, true); o = { t: L.name, s: 'قائمتك', th: L.cover || (L.bare ? '' : L.tracks[0]?.th), tracks: L.tracks, mine: 1, edit: 1, short: L.short }; }
     else { waiting(); o = v.k === 'sp' ? await ask('spotify', { link: v.id }) : await ask('open', { id: v.id }); if (me !== drawn) return; if (!o) return show(offline); if (o.error) return show(() => msg('هالقائمة خاصة', 'افتحها من حسابك وأجيبها لك', '<button class="btn primary" data-act="signsp">افتح سبوتيفاي</button>')); }
     open_ = o; setTone('--page', art(o, 226), o.t);
@@ -552,7 +591,7 @@
     if (D().skin === 'cd') { const at = (d ? Math.min(1, p / d) : 0).toFixed(3), g = $$('.tn-armg'); if (g._at !== at) { g._at = at; g.style.setProperty('--at', at); } }
     const [a, b] = root.querySelectorAll('.tn-bar span'); const ta = fmtClock(p), tb = fmtClock(d); if (a.textContent !== ta) a.textContent = ta; if (b.textContent !== tb) b.textContent = tb;
     const em = $$('.tn-bar em'), t = st.ad && st.on ? 'إعلان من يوتيوب، ثواني وتبدأ' : ''; const key = t + st.skip; if (em.dataset.k !== key) { em.dataset.k = key; em.innerHTML = t ? esc(t) + (st.skip ? ' <button class="btn ghost sm" data-act="skipad">تخطي</button>' : '') : ''; }
-    if (nowTab === 'lyr') lyricNow(p);
+    if (nowTab === 'lyr') lyricNow(p); lineNow(p);
   }
   const setVol = (v) => { D().vol = Math.max(0, Math.min(100, v)); js(`vol(${D().vol / 100})`); paintVol(); clearTimeout(setVol.t); setVol.t = setTimeout(save, 600); };
   const linkOf = (x) => (isSc(x?.v) ? x.u || '' : x?.v ? 'https://music.youtube.com/watch?v=' + x.v : '');
@@ -564,12 +603,26 @@
     low.innerHTML = l.length > 1 ? l.slice(1).map((x, n) => (n + 1 === autoAt ? '<h4>شبيهات باللي تسمعه</h4>' : '') + row(x, 'q', from + 1 + n)).join('') : `<p class="tn-hint">${cur() ? 'ما بعدها شي. اضغط ⋯ على أي أغنية واختر "ضيفها للطابور"' : 'الأغاني اللي بعدها تطلع هنا'}</p>`;
     if (top) low.scrollTop = top;
   }
+  const trBtn = '<button type="button" class="btn ghost sm tn-trb" data-act="tr">ترجمة</button>';
+  // the words in your language, a small line under each one
+  async function translate() {
+    const c = cur(), el = low.querySelector('.tn-lyr'); if (!el) return; low.querySelector('.tn-trb')?.classList.toggle('on', !!D().tr); if (!D().tr) return el.querySelectorAll('.tn-tr').forEach((x) => x.remove()); if (el.querySelector('.tn-tr')) return;
+    const plain = el.classList.contains('plain'), l = plain ? el.textContent.split('\n') : [...el.children].map((x) => x.textContent); const r = await ask('translate', { l, to: data.settings.lang || 'ar' }); if (cur() !== c || !el.isConnected || !D().tr) return; if (!r?.length) return toast('ما قدرت أترجمها الحين'); if (!r.some((x, i) => x && x.trim().toLowerCase() !== l[i].trim().toLowerCase())) return toast('الكلمات بلغتك أصلاً');
+    const line = (x, i) => (r[i] && l[i].trim() && r[i].trim().toLowerCase() !== l[i].trim().toLowerCase() ? `<small class="tn-tr" dir="auto">${esc(r[i])}</small>` : ''); if (plain) el.innerHTML = l.map((x, i) => `<span>${esc(x) || '&nbsp;'}</span>${line(x, i)}`).join(''); else [...el.children].forEach((b, i) => b.insertAdjacentHTML('beforeend', line(b, i)));
+  }
+  // one line of the words under the song's name, while the queue is what's open
+  let one = { of: '', l: null, i: -2 };
+  function lineNow(p = pos()) {
+    const el = $$('.tn-line'), c = cur(); if (D().line === false || !c?.v || nowTab === 'lyr' || !st.on) { if (!el.hidden) el.hidden = true; return; }
+    if (one.of !== c.v) { one = { of: c.v, l: null, i: -2 }; el.hidden = true; const O = one; ask('lyrics', { t: { v: c.v, t: c.t, a: c.a, d: c.d } }).then((r) => { if (r?.lines?.length) O.l = r.lines; }); return; }
+    if (!one.l) return; let i = -1; while (i + 1 < one.l.length && one.l[i + 1].at <= p + .25) i++; el.hidden = false; if (i === one.i) return; one.i = i; el.textContent = one.l[i]?.x || '♪'; el.animate?.([{ opacity: 0, transform: 'translateY(5px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'ease-out' });
+  }
   async function loadLyrics() {
     const c = cur(); if (!c) { low.innerHTML = '<p class="tn-hint">شغّل أغنية وتطلع كلماتها هنا</p>'; return; }
     low.innerHTML = '<p class="tn-hint">أدوّر على الكلمات…</p>'; if (!c.v) return;
     const r = await ask('lyrics', { t: { v: c.v, t: c.t, a: c.a, d: c.d } }); if (cur() !== c || nowTab !== 'lyr') return;
     lyr = r?.lines?.length ? { l: r.lines, i: -1, of: c.v } : null;
-    low.innerHTML = lyr ? `<div class="tn-lyr">${lyr.l.map((x, i) => `<button dir="auto" data-at="${x.at}" data-n="${i}">${esc(x.x) || '♪'}</button>`).join('')}</div>` : r?.text ? `<div class="tn-lyr plain" dir="auto">${esc(r.text)}</div>` : '<p class="tn-hint">ما لقيت كلمات لهالأغنية</p>'; low.scrollTop = 0;
+    low.innerHTML = lyr ? `<div class="tn-lyr">${lyr.l.map((x, i) => `<button dir="auto" data-at="${x.at}" data-n="${i}">${esc(x.x) || '♪'}</button>`).join('')}</div>${trBtn}` : r?.text ? `<div class="tn-lyr plain" dir="auto">${esc(r.text)}</div>${trBtn}` : '<p class="tn-hint">ما لقيت كلمات لهالأغنية</p>'; low.scrollTop = 0; if (D().tr) translate();
   }
   function lyricNow(p) { if (!lyr) return; let i = -1; while (i + 1 < lyr.l.length && lyr.l[i + 1].at <= p + .25) i++; if (i === lyr.i) return; lyr.i = i; low.querySelectorAll('.tn-lyr .on').forEach((x) => x.classList.remove('on')); const el = low.querySelector(`[data-n="${i}"]`); if (el) { el.classList.add('on'); if (!low.matches(':hover')) low.scrollTo({ top: el.offsetTop - low.clientHeight / 2 + el.offsetHeight / 2, behavior: 'smooth' }); } }
   setInterval(() => { if (root.isConnected && st.on && !root.ownerDocument.hidden) paintTime(); }, 300);
@@ -579,7 +632,7 @@
   const songMenu = (e, x, l) => {
     const m = view_.k === 'mine' && l !== 'q' ? lists()[view_.n] : null;
     showCtx(e, [headOf(art(x, 120), x.t, x.a), { tiles: [{ ic: '▶️', label: 'تشغيل', run: () => playOne(x) }, { ic: '🔁', label: 'كرّرها', on: same(x, cur()) && rep() === 'one' && !arm, run: () => { if (!same(x, cur())) return isOn('one', [x]) ? turnOff() : void later('one', [x], [x], 'one'); D().rep = rep() === 'one' ? '' : 'one'; save(); paint(); toast(rep() ? 'أكررها لين توقفها' : 'التكرار طافي'); } }, { ic: '✨', label: 'ميكس', run: () => mixFrom([x]) }, { ic: isLiked(x) ? '❤️' : '🤍', label: 'عجبتني', on: isLiked(x), run: () => like(x) }] }, '-',
-      { ic: '⏭️', label: 'شغّلها بعد هذي', run: () => addNext(x) }, { ic: '➕', label: 'ضيفها للطابور', run: () => addLast(x) }, { ic: '📁', label: 'ضيفها لقائمة…', run: () => pickList(e, [x]) }, '-',
+      { ic: '⏭️', label: 'شغّلها بعد هذي', run: () => addNext(x) }, { ic: '➕', label: 'ضيفها للطابور', run: () => addLast(x) }, { ic: '📁', label: 'ضيفها لقائمة…', run: () => pickList(e, [x]) }, '-', ...(noOf(x) ? [{ ic: '↩️', label: 'رجّعها تشتغل', run: () => setNo(x, null) }] : [{ ic: '💤', label: 'نام عنها ٣٠ يوم', run: () => setNo(x, 30) }, { ic: '🙈', label: 'لا عاد تشغّلها لحالها', run: () => setNo(x, 0) }]), '-',
       ...(x.aid ? [{ ic: '🎤', label: 'صفحة الفنان', run: () => go({ k: 'artist', id: x.aid }) }] : x.a ? [{ ic: '🎤', label: 'أغاني نفس الفنان', run: () => { box.value = x.a; go({ k: 'q', id: x.a }); box.value = x.a; } }] : []),
       ...(x.v ? [{ ic: '🔗', label: 'نسخ الرابط', run: () => { pv.copyText?.(isSc(x.v) ? x.u || 'https://soundcloud.com' : 'https://music.youtube.com/watch?v=' + x.v); toast('انتسخ الرابط'); } }] : []),
       ...(l !== 'q' && l !== '' ? [{ ic: '☑️', label: 'اختر أكثر من أغنية', run: () => setSel(new Set([x])) }] : []), '-',
@@ -609,10 +662,10 @@
   async function mixFrom(l, a = 'mixlike') { if (isOn(a, l)) return turnOff(); const k = making = kOf(a, l), lead = l.length === 1 && !same(l[0], cur()) ? [l[0]] : []; paint(); // songs like these ones, from a few of them picked at random, with some of yours in between
     toast('أجهّز لك ميكس…'); const seeds = mix(l).slice(0, 4), got = [];
     await Promise.all(seeds.map(async (x) => { const v = x.v || (await ask('match', { t: { t: x.t, a: x.a, d: x.d } }))?.v; if (v) got.push(...((await ask('radio', { v })) || []).slice(1, 16)); }));
-    const seen = new Set(), out = mix([...got, ...mix(l).slice(0, 10)]).filter((x) => { const k = (x.t + '|' + x.a).toLowerCase(); return !seen.has(k) && seen.add(k); }); if (making !== k) return; if (!got.length) { making = ''; paint(); return toast('ما قدرت أجهّز الميكس، تأكد من النت'); } later(a, l, [...lead, ...out.filter((x) => !lead.some((y) => same(x, y)))], '');
+    const seen = new Set(), out = mix([...got, ...mix(l).slice(0, 10)]).filter((x) => { const k = (x.t + '|' + x.a).toLowerCase(); return !seen.has(k) && seen.add(k); }); if (making !== k) return; if (!got.length) { making = ''; paint(); return toast('ما قدرت أجهّز الميكس، تأكد من النت'); } later(a, l, [...lead, ...okNow(out).filter((x) => !lead.some((y) => same(x, y)))], '');
   }
   const listCover = (n) => { const L = lists()[n]; if (L) window.Covers?.open({ title: L.name, now: L.cover, clear: L?.cover ? () => { L.cover = ''; L.bare = 1; save(); pushRemote(); draw(); } : null, clearLabel: 'شيل الغلاف', pick: (f) => { L.cover = f; delete L.bare; save(); pushRemote(); draw(); } }); };
-  async function playCard(v, how) { const o = v.k === 'liked' ? { tracks: D().liked } : v.k === 'mine' ? lists()[v.n] : v.k === 'sp' ? await ask('spotify', { link: v.id }) : await ask('open', { id: v.id }); if (o?.tracks?.length) how === 'mix' ? mixFrom(o.tracks) : how === 'loop' ? loop(o.tracks) : how === 'shuffle' ? shuf(o.tracks) : play(o.tracks); else toast('ما فيها أغاني أقدر أشغّلها'); }
+  async function playCard(v, how) { const o = v.k === 'auto' ? { tracks: AUTO[v.id][2]() } : v.k === 'liked' ? { tracks: D().liked } : v.k === 'mine' ? lists()[v.n] : v.k === 'sp' ? await ask('spotify', { link: v.id }) : await ask('open', { id: v.id }); if (o?.tracks?.length) how === 'mix' ? mixFrom(o.tracks) : how === 'loop' ? loop(o.tracks) : how === 'shuffle' ? shuf(o.tracks) : play(o.tracks); else toast('ما فيها أغاني أقدر أشغّلها'); }
   // picking several songs: press "اختر أغاني" (or Ctrl + click), then play, repeat, shuffle or mix just those
   let sel = null; const selBar = document.createElement('div'); selBar.className = 'tn-sel'; selBar.hidden = true;
   const shown = () => [...new Set([...body.querySelectorAll('.tn-row')].map(songAt).filter(Boolean).concat([...body.querySelectorAll('.tn-rest')].flatMap((e) => reg[e.dataset.of] || [])))], picked = () => shown().filter((x) => sel?.has(x));
@@ -629,9 +682,9 @@
     seldel: () => { const L = lists()[view_.n], was = [...L.tracks], l = new Set(picked()); L.tracks = L.tracks.filter((x) => !l.has(x)); setSel(null); save(); pushRemote(); draw(); toast(`انشالت ${num(l.size)}`, 6000, { label: 'تراجع', run: () => { L.tracks = was; save(); pushRemote(); draw(); } }); },
     pp: () => toggle(), next: () => next(), prev, likenow: () => cur() && like(cur()), skipad: () => js('skip()'),
     shuffle: () => { D().shuffle = !D().shuffle; if (D().shuffle) Q = [...Q.slice(0, qi + 1), ...mix(Q.slice(qi + 1))]; save(); keepQ(); paint(); drawQueue(); toast(D().shuffle ? 'العشوائي شغّال' : 'العشوائي طافي'); }, repeat: () => { D().rep = { '': 'all', all: 'one', one: '' }[rep()]; if (arm) arm.rep = rep(); save(); paint(); toast({ all: 'أكرر القائمة كلها', one: 'أكرر هالأغنية', '': 'التكرار طافي' }[rep()]); },
-    real: realBox, duck: duckBox, big: () => setBig(!root.classList.contains('big')), blend: () => blend(), refresh: () => refreshList(view_.n), fx: soundBox, year: () => go({ k: 'year' }), yearget: () => yearGet(true), wrapped, yearsave: () => yearSave(), yearpl: () => yearList(),
+    real: realBox, duck: duckBox, big: () => setBig(!root.classList.contains('big')), blend: () => blend(), refresh: () => refreshList(view_.n), fx: soundBox, week: () => go({ k: 'week' }), weekplay: () => play(drawWeek.l), weeksave: () => saveList({ t: `أسبوع ${new Date().toLocaleDateString('en-GB').slice(0, 5)}`, tracks: drawWeek.l }), keys: () => window.SongKeys.open(), look: () => window.Look.open('songs'), tr: () => { D().tr = !D().tr; save(); $$('.tn-trb')?.classList.toggle('on', !!D().tr); translate(); }, year: () => go({ k: 'year' }), yearget: () => yearGet(true), wrapped, yearsave: () => yearSave(), yearpl: () => yearList(),
     tabq: () => tab('q'), tabl: () => tab('lyr'), clip: () => setClip(true), full: () => setFs(true), grow: () => { if (clip) return; if (root.parentElement === panel) root.classList.toggle('grown'); else if (cur()) setBig(!root.classList.contains('big')); },
-    menu: (e) => showCtx(e, [{ label: 'قائمة جديدة…', run: () => importLink() }, { label: 'شفل بين قوائمي…', run: () => blend() }, ...(SEASON() ? [{ label: 'سنتي في سبوتيفاي', run: () => go({ k: 'year' }) }] : []), '-', { label: 'ينحسب في حسابي الأصلي…', run: realBox }, { label: 'شكل الصفحة…', run: skinBox }, { label: 'جودة الصوت…', run: soundBox }, { label: 'مميزات التشغيل…', run: tools }, { ic: '🎮', label: 'وضع اللعب…', run: duckBox }, { label: 'زر النافذة الصغيرة…', run: () => window.SongKey.ask() }, '-', { label: 'غيّر برنامج السمع', run: () => { closePanel(true); musWant = 'pick'; goPage('music'); musWant = 'pick'; renderPage(); } }]),
+    menu: (e) => showCtx(e, [{ label: 'قائمة جديدة…', run: () => importLink() }, { label: 'شفل بين قوائمي…', run: () => blend() }, ...(SEASON() ? [{ label: 'سنتي في سبوتيفاي', run: () => go({ k: 'year' }) }] : []), '-', { label: 'ينحسب في حسابي الأصلي…', run: realBox }, { ic: '📊', label: 'أسبوعك', run: () => go({ k: 'week' }) }, '-', { label: 'شكل الصفحة…', run: skinBox }, { ic: '🖌️', label: 'خصّصها على كيفك…', run: () => window.Look.open('songs') }, { ic: '⌨️', label: 'الاختصارات…', run: () => window.SongKeys.open() }, { ic: '💬', label: D().line === false ? 'طلّع سطر الكلمات' : 'شيل سطر الكلمات', run: () => { D().line = D().line === false; save(); lineNow(); } }, '-', { label: 'جودة الصوت…', run: soundBox }, { label: 'مميزات التشغيل…', run: tools }, { ic: '🎮', label: 'وضع اللعب…', run: duckBox }, { label: 'زر النافذة الصغيرة…', run: () => (window.SOLO ? pv.soloTell('songkey') : window.SongKey.ask()) }, '-', { label: 'غيّر برنامج السمع', run: () => { if (window.SOLO) return pv.soloTell('pick'); closePanel(true); musWant = 'pick'; goPage('music'); musWant = 'pick'; renderPage(); } }]),
   };
   // the song on its own, large, with its words beside it
   function setBig(v) { if (v && (!cur() || root.parentElement === panel)) return; root.classList.toggle('big', v); if (v) { setBig.was = nowTab; tab('lyr'); } else if (setBig.was === 'q') tab('q'); $$('[data-act="big"]').classList.toggle('on', v); root.animate?.([{ opacity: .35 }, { opacity: 1 }], { duration: 180, easing: 'ease-out' }); musPlace(); setTimeout(musPlace, 220); }
@@ -734,7 +787,7 @@
   const touch = (e) => { if (e?.type === 'pointermove') { const k = e.screenX + ',' + e.screenY; if (k === lastXY) return; lastXY = k; } touched = Date.now(); if (calm) { const h = popped(); if (h) { h.classList.add('wake'); setTimeout(() => h.classList.remove('wake'), 400); } setCalm(false); } }; // (the press that wakes it presses nothing) // (the pointer standing still says "moved" too when things change under it)
   setInterval(window.keepAwake(() => { const h = popped(); if (calm || !h || !bg || !st.on || Date.now() - touched < (window.SB_CALM || 60e3)) return; const d = h.ownerDocument; if (d.querySelector('dialog[open]') || (!ctx.hidden && ctx.ownerDocument === d) || (d.activeElement === box && box.value)) return; setCalm(true); }), 2000);
   async function bgClip(v, quiet) {
-    const h = popped(); if (!h) return; if (!quiet) { D().popClip = v ? 1 : 0; save(); } h.classList.toggle('vid', v); h.querySelector('[data-vid]').classList.toggle('on', v); if (v === !!bg) return;
+    const h = popped(); if (!h) return; if (!quiet) { D().popClip = v ? 1 : 0; save(); } h.classList.toggle('vid', v); window.Look?.songs(); h.querySelector('[data-vid]').classList.toggle('on', v); if (v === !!bg) return;
     if (v) { bg = h.querySelector('.pop-vid'); clip = true; paint(); if (cur() && !(await findClip(cur())) && !quiet && bg) toast(`ما لقيت كليب لـ "${cur().t}"، الخلفية صورة الأغنية`); if (bg) await swap(); }
     else { setFs(false); clip = false; bg = null; paint(); await swap(); }
   }
@@ -766,16 +819,45 @@
     if (mini) { mini = false; pv.miniClose?.(); return paint(); } flash = false; mini = !!(await pv.miniOpen?.()); miniKey = ''; if (!panel.hidden) closePanel(); paint(); setTimeout(() => { miniKey = ''; toMini(); }, 700); setTimeout(() => { miniKey = ''; toMini(); }, 2000);
   }
   // the whole page out in a window of its own: same songs, same queue, and the app stays free
+  const shell = () => { const h = document.createElement('div'); h.className = 'pop-songs'; h.innerHTML = '<div class="pop-vid"></div><div class="pop-bar"><b>الأغاني</b><button class="btn ghost sm" data-in>↩ رجّعها للبرنامج</button><button class="btn ghost sm" data-vid title="كليب الأغنية يتحرك ورا الصفحة">الكليب بالخلفية</button></div><button class="btn ghost pop-only">✕ رجوع</button><div class="pop-now"></div><div class="pop-glass"></div>'; return h; };
   function popSongs() {
-    if (window.POP.has('songs')) { window.POP.done('songs'); return null; } closePanel(true); if (clip) setClip(false); const h = document.createElement('div'); h.className = 'pop-songs'; h.innerHTML = '<div class="pop-vid"></div><div class="pop-bar"><b>الأغاني</b><button class="btn ghost sm" data-in>↩ رجّعها للبرنامج</button><button class="btn ghost sm" data-vid title="كليب الأغنية يتحرك ورا الصفحة">الكليب بالخلفية</button></div><button class="btn ghost pop-only">✕ رجوع</button><div class="pop-now"></div><div class="pop-glass"></div>'; document.body.append(h); calm = false; touched = Date.now(); for (const e of ['pointermove', 'pointerdown', 'wheel', 'keydown', 'touchstart']) h.addEventListener(e, touch, { capture: true, passive: true });
+    if (window.POP.has('songs')) { window.POP.done('songs'); return null; } if (inElectron && pv.soloOpen) return openSolo(); closePanel(true); if (clip) setClip(false); const h = shell(); document.body.append(h); calm = false; touched = Date.now(); for (const e of ['pointermove', 'pointerdown', 'wheel', 'keydown', 'touchstart']) h.addEventListener(e, touch, { capture: true, passive: true });
     const w = window.POP.open('songs', h, { title: 'Silver Bullet', key: (e) => { touch(e); if (e.key === ' ' && !e.target.closest?.('input, button, .tn-row, dialog')) { e.preventDefault(); toggle(); } }, closed: () => {
       const at = pos(), was = st.on, inIt = !!bg && !!wv && bg.contains(wv); if (inIt || (nxt && bg?.contains(nxt))) { if (inIt) stopEngine(); else dropNext(); } bg = null; clip = fs = calm = false; clearTimeout(setCalm.t); h.classList.remove('calm', 'gone'); if (inIt) { st.pos = resumeAt = at; if (was) start(at); } document.querySelectorAll('.tn-ask[open], .tn-fx[open]').forEach((d) => d.close()); h.remove(); root.remove(); if (currentPageId === 'music') renderPage(); paint(); } });
     if (!w) { h.remove(); return null; } h.querySelector('[data-in]').onclick = () => window.POP.done('songs'); h.querySelector('[data-vid]').onclick = () => bgClip(!bg); h.querySelector('.pop-only').onclick = () => setFs(false); mount(h); bgPic(); if (D().popClip !== 0) bgClip(true, true); if (currentPageId === 'music') renderPage(); return 'songs';
   }
-  const popMenu = (e) => showCtx(e, [{ label: window.POP.has('songs') ? 'رجّعها للبرنامج' : 'نافذة لحالها', run: popSongs }, { label: mini || pip ? 'سكّر النافذة الصغيرة' : clip && hasClip(cur()) ? 'الكليب فوق كل شي' : 'نافذة صغيرة فوق كل شي', run: popOut }]);
+  // ---------- In a window that stands on its own ----------
+  // It isn't this page moved out: it's a page of its own (solo.html), in a process of its own, so a game, a pause or a busy app never touches
+  // the songs. This page hands over the queue, goes on playing until the other one is heard, and from then on only shows and sends the buttons.
+  let handT = 0; const handOver = () => { if (!handT) return; clearTimeout(handT); handT = 0; const keep = { ...st }; if (sp) spStop(true); stopEngine(); st = keep; };
+  function openSolo() {
+    if (away) { pv.popFocus('songs'); return 'songs'; } closePanel(true); if (clip) setClip(false); if (mini) { mini = false; pv.miniClose?.(); } const at = pos(), was = st.on && !!cur(), from = Math.max(0, qi - 20), q = Q.slice(from, from + 500); count(); heardOf = null; keepQ(); clearTimeout(idleT);
+    away = true; handT = setTimeout(handOver, was ? 12000 : 1); if (sp) handOver();
+    pv.soloOpen({ ...window.soloPack(), resume: { q, i: qi - from, pos: at, play: was, rate, sleep: sleep === 'song' ? 'song' : null } }); if (currentPageId === 'music') renderPage(); paintPill(); return 'songs';
+  }
+  const heardSolo = (s) => { if (!away || !s) return; if (s.st.on && !s.st.wait) handOver(); if (handT && !s.st.on) return; Q = s.cur ? [s.cur, ...(s.next ? [{ t: s.next, a: '' }] : [])] : []; qi = s.cur ? 0 : -1; rate = s.rate || 1; st = { ...st, ...s.st, at: Date.now() }; paintPill(); window.spPopSync?.(); window.dcSong?.(); tellApp(); };
+  if (!window.SOLO) {
+    pv.onSoloState?.(heardSolo);
+    pv.onSoloData?.((d) => { const { panes, theme, ...x } = d || {}; Object.assign(data, x); if (panes) data.settings.panes = panes; save(); pushRemote(); });
+    pv.onSoloTell?.((k, v) => { if (k === 'stat') ytStat(v); else if (k === 'quiet') window.Music?.pauseForApp?.(); else if (k === 'songkey') window.SongKey.ask(); else if (k === 'pick') { pv.soloCmd('bye', true); setTimeout(() => { musWant = 'pick'; goPage('music'); musWant = 'pick'; renderPage(); }, 500); } });
+    pv.onSoloClosed?.((b) => { if (!away) return; away = false; handOver(); let s = b?.q ? b : null; if (!s) try { const o = JSON.parse(localStorage.getItem('sb-tunes') || 'null'); s = { q: o?.q || [], i: o?.i, pos: o?.pos }; } catch { s = { q: [] }; } Q = s.q || []; qi = Q.length ? Math.min(Math.max(0, s.i || 0), Q.length - 1) : -1; rate = s.rate || 1; st = { on: false, wait: false, pos: s.pos || 0, dur: cur()?.d || 0, at: Date.now(), ad: false, skip: false }; resumeAt = s.pos || 0; arm = mode = null; keepQ(); if (currentPageId === 'music') renderPage(); if (s.play && cur()) start(s.pos || 0); paint(true); if (mount.done) draw(); });
+    pv.soloAsk?.().then((r) => { if (!r) return; away = true; const go_ = () => { if (typeof data === 'undefined' || !data?.settings) return setTimeout(go_, 200); heardSolo(r.state); if (currentPageId === 'music') renderPage(); }; go_(); }).catch(() => {}); // (the app's page was loaded again while they play outside)
+  }
+  // this page IS that window: the same dress as before (the clip moves behind it), and it tells the app what goes on
+  const soloEnd = (play) => { const from = Math.max(0, qi - 20), b = { q: Q.slice(from, from + 500), i: qi - from, pos: pos(), rate, play: play ?? st.on }; count(); keepQ(); window.soloFlush?.(); if (sp) spStop(!b.play); st.on = false; pv.soloDone(b); };
+  function solo(o = {}) {
+    const h = shell(); document.body.append(h); for (const e of ['pointermove', 'pointerdown', 'wheel', 'keydown', 'touchstart']) h.addEventListener(e, touch, { capture: true, passive: true }); touched = Date.now();
+    window.addEventListener('keydown', (e) => { touch(e); if (e.key === ' ' && !e.target.closest?.('input, textarea, button, .tn-row, dialog')) { e.preventDefault(); toggle(); } });
+    h.querySelector('[data-in]').onclick = () => soloEnd(); h.querySelector('[data-vid]').onclick = () => bgClip(!bg); h.querySelector('.pop-only').onclick = () => setFs(false);
+    if (o.rate) rate = o.rate; if (o.sleep) sleep = o.sleep; mount(h); bgPic(); if (D().popClip !== 0) { bg = h.querySelector('.pop-vid'); clip = true; h.classList.add('vid'); h.querySelector('[data-vid]').classList.add('on'); paint(true); } if (o.play && cur()) start(o.pos || 0); else window.dcSong?.();
+  }
+  const DO = { key, card: (x) => playCard(x), act: (a) => { const w = window; ACT[a]?.({ preventDefault() {}, stopPropagation() {}, target: root, clientX: w.innerWidth / 2, clientY: w.innerHeight / 3 }); if (/^(tools|fx|popout|menu|skin)$/.test(a)) pv.popFocus('songs'); }, vol: setVol, play, spotify: (x) => window.Tunes.spotify(x), find: (q) => window.Tunes.find(q), link: openLink, links: openLinks, importLink: () => { pv.popFocus('songs'); importLink(); }, blend: () => { pv.popFocus('songs'); blend(); }, popOut: () => popOut(), keys: (id) => quickKey(id), lists: (l) => { data.ytLists = l; if (view_.k === 'mine' || view_.k === 'lib') draw(); else drawNav(); } };
+  if (window.SOLO) pv.onSoloCmd?.((k, ...a) => { if (k === 'do') DO[a[0]]?.(...a.slice(1)); else if (k === 'bye') soloEnd(a[0] ? false : undefined); else if (k === 'end') soloEnd(false); });
+
+  const popMenu = (e) => showCtx(e, [{ label: window.POP.has('songs') ? 'رجّعها للبرنامج' : 'نافذة لحالها (ما توقف مع اللعب)', run: popSongs }, { label: mini || pip ? 'سكّر النافذة الصغيرة' : clip && hasClip(cur()) ? 'الكليب فوق كل شي' : 'نافذة صغيرة فوق كل شي', run: popOut }]);
   window.POP?.grab(root.querySelector('.tn-top'), popSongs);
   function toMini() {
-    if (!mini && !flash) return; const c = cur(), g = getComputedStyle(root.isConnected ? root : document.body), v = (n, d) => g.getPropertyValue(n).trim() || d, lines = !c ? null : lyr?.of === c.v ? lyr.l : miniL?.of === c.v ? miniL.l : null; if (c?.v && !lines && miniL?.of !== c.v) { miniL = { of: c.v, l: null }; ask('lyrics', { t: { v: c.v, t: c.t, a: c.a, d: c.d } }).then((r) => { if (miniL.of === c.v && r?.lines?.length) { miniL.l = r.lines; toMini(); } }); }
+    if (away || (!mini && !flash)) return; const c = cur(), g = getComputedStyle(root.isConnected ? root : document.body), v = (n, d) => g.getPropertyValue(n).trim() || d, lines = !c ? null : lyr?.of === c.v ? lyr.l : miniL?.of === c.v ? miniL.l : null; if (c?.v && !lines && miniL?.of !== c.v) { miniL = { of: c.v, l: null }; ask('lyrics', { t: { v: c.v, t: c.t, a: c.a, d: c.d } }).then((r) => { if (miniL.of === c.v && r?.lines?.length) { miniL.l = r.lines; toMini(); } }); }
     const s = { flash, vol: D().vol ?? 70, next: Q[qi + 1]?.t || '', t: c?.t || (rtl() ? 'ما فيه شي شغّال' : 'Nothing playing'), a: c?.a || '', th: art(c, 226), on: st.on, wait: st.wait, dur: st.dur || c?.d || 0, liked: isLiked(c), shuffle: !!D().shuffle, rep: rep(), rate, rtl: rtl(), q: Q.slice(qi + 1, qi + 16).map((x, n) => ({ t: x.t, a: x.a, th: art(x, 120), i: qi + 1 + n })), css: { '--p': v('--panel', '#12151c'), '--t': v('--panel-text', '#f3f5fa'), '--a': v('--accent', '#7aa2ff'), '--at': v('--accent-text', '#0b0f17') } };
     const k = JSON.stringify(s) + !!lines, p = pos(); if (k === miniKey && Math.abs(p - (miniAt.p + (st.on && !st.wait ? (Date.now() - miniAt.t) / 1000 * rate : 0))) < 1.5) return; miniKey = k; miniAt = { p, t: Date.now() }; pv.miniState?.({ ...s, pos: p, lines });
   }
@@ -785,7 +867,7 @@
   const shade = document.createElement('div'); shade.id = 'tnShade'; shade.hidden = true; const panel = document.createElement('div'); panel.id = 'tnPanel'; panel.hidden = true; document.body.append(shade, panel);
   const mount = (to) => { root.dir = rtl() ? 'rtl' : 'ltr'; const top = body.scrollTop, lt = low.scrollTop; to.appendChild(root); root.classList.toggle('side', to === panel); if (to === panel) root.classList.remove('big'); body.scrollTop = top; low.scrollTop = lt; if (!mount.done) { mount.done = true; applySkin(); tab('q'); draw(); } paintVol(); paint(true); };
   function openPanel() {
-    if (window.POP?.has('songs')) return pv.popFocus('songs'); if (!panel.hidden) return closePanel(); if (currentPageId === 'music' && $('#webWrap').hidden) return box.focus();
+    if (away || window.POP?.has('songs')) return pv.popFocus('songs'); if (!panel.hidden) return closePanel(); if (currentPageId === 'music' && $('#webWrap').hidden) return box.focus();
     root.classList.remove('grown'); mount(panel); panel.hidden = shade.hidden = false; void panel.offsetWidth; panel.classList.add('show'); spPop.hidden = true; applySkin(); setTimeout(() => { musPlace(); }, 230);
   }
   function closePanel(now) { if (panel.hidden || !panel.classList.contains('show')) return; if (clip && !pip) setClip(false); panel.classList.remove('show'); shade.hidden = true; const off = () => { if (!panel.classList.contains('show')) { panel.hidden = true; root.classList.remove('grown'); } }; now ? off() : setTimeout(off, 200); }
@@ -798,22 +880,24 @@
   function paintPill() { const c = cur(); pill.hidden = !(on() && c && (st.on || wv || sp)); if (pill.hidden) return; const u = art(c, 120), im = pill.querySelector('img'); if (u && im.getAttribute('src') !== u) im.src = u; if (pill.dataset.t !== c.t) { pill.dataset.t = c.t; pill.querySelector('span').innerHTML = `<b dir="auto">${esc(c.t)}</b>`; } pill.classList.toggle('playing', st.on); }
 
   window.Tunes = { skin: () => { applySkin(); paint(true); draw(); musPlace(); },
-    on, key, act: (a, e) => ACT[a]?.(e), setVol, linkOf, bar: () => ({ on: st.on, shuffle: !!D().shuffle, rep: rep(), liked: isLiked(cur()), vol: D().vol ?? 70, fx: fxNow().on, tools: !!sleep || !!ab || rate !== 1, next: Q[qi + 1]?.t || '' }), open: openPanel, close: closePanel, play, state: () => ({ ...st, pos: pos(), cur: cur(), n: Q.length, i: qi }),
+    on, key, act: (a, e) => ACT[a]?.(e), setVol, linkOf, bar: () => ({ on: st.on, shuffle: !!D().shuffle, rep: rep(), liked: isLiked(cur()), vol: D().vol ?? 70, fx: fxNow().on, tools: !!sleep || !!ab || rate !== 1, next: Q[qi + 1]?.t || '' }), open: openPanel, close: closePanel, play, state: () => ({ ...st, rate, pos: pos(), cur: cur(), n: Q.length, i: qi }),
     page(v) {
-      if (window.POP?.has('songs')) { v.innerHTML = '<div class="pop-away"><b>الأغاني طالعة في نافذة لحالها</b><p>كمّل استعمالك هنا، وهي شغالة هناك.</p><div><button class="btn primary" data-go>ودّني لها</button><button class="btn" data-in>↩ رجّعها هنا</button></div></div>'; v.querySelector('[data-go]').onclick = () => pv.popFocus('songs'); v.querySelector('[data-in]').onclick = () => window.POP.done('songs'); return; }
+      if (away || window.POP?.has('songs')) { v.innerHTML = '<div class="pop-away"><b>الأغاني طالعة في نافذة لحالها</b><p>كمّل استعمالك هنا، وهي شغالة هناك.</p><div><button class="btn primary" data-go>ودّني لها</button><button class="btn" data-in>↩ رجّعها هنا</button></div></div>'; v.querySelector('[data-go]').onclick = () => pv.popFocus('songs'); v.querySelector('[data-in]').onclick = () => (away ? pv.soloCmd('bye') : window.POP.done('songs')); return; }
       if (!panel.hidden) closePanel(true); if (root.parentElement !== v) { v.innerHTML = ''; mount(v); } },
     clipArea: () => (bg ? null : fs ? 'full' : clip && hasClip(cur()) && !pip && root.isConnected && (root.parentElement !== panel || (panel.classList.contains('show') && !panel.hidden)) ? $$('.tn-art') : null),
     side: () => root.parentElement === panel,
     spotify(x) { if (/collection/.test(x.uri)) return noLiked(); ask('spotify', { link: x.uri }).then((o) => (o?.tracks?.length ? play(o.tracks) : siteWindow('https://open.spotify.com/' + x.uri.slice(8).replace(/:/g, '/')))); },
     find(q) { ask('songs', { q }).then((l) => (l?.length ? playOne(l[0]) : toast('ما لقيت شي بهالاسم'))); },
-    leave() { if (st.on) st.pos = pos(); st.on = false; count(); setClip(false); closePanel(true); spStop(); dropNext(); wv = null; ready = false; paint(); },
-    quick(boxEl) { // your lists in the small card under the bar
+    leave() { if (away) { pv.soloCmd('end'); away = false; } if (st.on) st.pos = pos(); st.on = false; count(); setClip(false); closePanel(true); spStop(); dropNext(); wv = null; ready = false; paint(); },
+    quickKey, listNames: () => allLists().map((x) => x.name), quick(boxEl) { // your lists in the small card under the bar
       const L = [...((D().liked || []).length ? [{ k: 'liked', t: 'اللي عجبتني' }] : []), ...lists().map((x, n) => ({ k: 'mine', n, t: x.name }))];
       boxEl.innerHTML = `<button class="spp-li" data-o><span>${IC.search}</span><b>اختر أغنية</b></button>` + L.map((x, i) => `<button class="spp-li" data-i="${i}"><span>${x.k === 'liked' ? IC.heart : IC.note}</span><b dir="auto">${esc(x.t)}</b></button>`).join('');
-      boxEl.querySelector('[data-o]').onclick = openPanel; boxEl.querySelectorAll('[data-i]').forEach((b) => b.onclick = () => playCard(L[Number(b.dataset.i)]));
+      boxEl.querySelector('[data-o]').onclick = openPanel; boxEl.querySelectorAll('[data-i]').forEach((b) => b.onclick = () => { const x = L[Number(b.dataset.i)]; away ? pv.soloCmd('do', 'card', x) : playCard(x); });
     },
     importLink: () => importLink(), link: openLink, links: openLinks, blend, readPage, popOut, clip: setClip,
   };
+  if (!window.SOLO) for (const [n, k] of [['act', 'act'], ['setVol', 'vol'], ['play', 'play'], ['spotify', 'spotify'], ['find', 'find'], ['importLink', 'importLink'], ['link', 'link'], ['links', 'links'], ['blend', 'blend'], ['popOut', 'popOut']]) { const f = window.Tunes[n]; window.Tunes[n] = (...a) => { if (!away) return f(...a); if (n === 'setVol') D().vol = a[0]; pv.soloCmd('do', k, ...(n === 'act' || n === 'importLink' || n === 'blend' || n === 'popOut' ? a.slice(0, n === 'act' ? 1 : 0) : JSON.parse(JSON.stringify(a)))); }; }
+  Object.assign(window.Tunes, { root, panel, solo, openSolo, away: () => away, sentLists: () => away && pv.soloCmd('do', 'lists', JSON.parse(JSON.stringify(data.ytLists || []))) });
   applySkin();
   pv.onMusicKey?.((k) => { if (on()) key(k); });
 })();

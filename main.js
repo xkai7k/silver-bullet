@@ -129,7 +129,7 @@ const showApp = () => { if (!mainWin || mainWin.isDestroyed()) return; if (mainW
 function trayDraw() {
   if (byeSaid || !mainWin || mainWin.isDestroyed()) return;
   if (!tray) try { const { Tray } = require('electron'); tray = new Tray(path.join(__dirname, 'assets', process.platform === 'win32' ? 'icon.ico' : 'icon.png')); tray.on('click', showApp); tray.on('double-click', showApp); } catch (e) { log('the logo by the clock', e.message); return; }
-  const S = trayS, k = JSON.stringify([S.on, S.any, S.t, S.a, S.en]); if (k === trayKey) return; trayKey = k; const w = (ar, en) => (S.en ? en : ar), cmd = (c) => () => mainWin?.webContents.send('mini:cmd', c), name = [S.t, S.a].filter(Boolean).join(' — ');
+  const S = trayS, k = JSON.stringify([S.on, S.any, S.t, S.a, S.en]); if (k === trayKey) return; trayKey = k; const w = (ar, en) => (S.en ? en : ar), cmd = (c) => () => songsWc()?.send('mini:cmd', c), name = [S.t, S.a].filter(Boolean).join(' — ');
   tray.setToolTip(('Silver Bullet' + (S.any && name ? '\n' + name : '')).slice(0, 120));
   tray.setContextMenu(require('electron').Menu.buildFromTemplate([
     ...(S.any ? [{ label: name.replace(/&/g, '&&').slice(0, 60), enabled: false }, { label: S.on ? w('وقّف', 'Pause') : w('شغّل', 'Play'), click: cmd('pp') }, { label: w('التالية', 'Next'), click: cmd('next') }, { label: w('السابقة', 'Previous'), click: cmd('prev') }, { label: w('نافذة الأغنية', 'Song window'), click: () => songFlash() }, { type: 'separator' }] : []),
@@ -149,6 +149,43 @@ function sayBye() { // goodbye first, then it really quits (nobody sees it when 
 }
 ipcMain.on('close:answer', (_e, how) => { clearTimeout(closeAsk); closeAsk = how === 'asked' ? 1 : 0; if (how === 'tray') hideApp(); else if (how === 'quit') sayBye(); });
 // the window went away while a song plays: the song shows for five seconds at the bottom right (never over a game that's starting)
+// everything in the songs' own window gets smaller with it (like the app itself does), so nothing lands on top of something else
+function songsScale(pw) {
+  let zt = 0; const scale = () => { clearTimeout(zt); if (pw.isDestroyed() || pw.isMinimized()) return; const [w, h] = pw.getContentSize(), z = Math.max(0.68, Math.min(1.5, Math.round(Math.min(w / 1000, h / 740) * 40) / 40)), s = z > 1 ? Math.max(1, Math.round(Math.min(w / 1500, h / 900) * 40) / 40) : z; if (Math.abs(pw.webContents.getZoomFactor() - s) > 0.01) pw.webContents.setZoomFactor(s); };
+  scale(); pw.webContents.on('did-finish-load', scale); for (const ev of ['resize', 'restore', 'maximize', 'unmaximize']) pw.on(ev, () => { clearTimeout(zt); zt = setTimeout(scale, 120); });
+}
+// ---------- The songs in a window that stands on its own (solo.html) ----------
+// Its own page and its own process: the app can be busy, paused for a game or stuck, and the songs and their window go on. It opens on the
+// other screen (not the one the app is on), at its right half. The app keeps the data: this window sends what changed and the app saves it.
+let solo = null, soloData = null, soloState = null, soloBye = null;
+const songsWc = () => { try { return solo && !solo.isDestroyed() ? solo.webContents : mainWin?.webContents; } catch { return null; } };
+const songsPids = () => { const s = new Set(); try { if (solo && !solo.isDestroyed()) s.add(solo.webContents.getOSProcessId()); const m = musicWc(); if (m) s.add(m.getOSProcessId()); } catch {} return s; };
+function soloPlace() {
+  const all = screen.getAllDisplays(), here = mainWin && !mainWin.isDestroyed() ? screen.getDisplayMatching(mainWin.getNormalBounds && mainWin.isMinimized() ? mainWin.getNormalBounds() : mainWin.getBounds()) : screen.getPrimaryDisplay(), a = (all.find((d) => d.id !== here.id) || here).workArea, w = Math.max(560, Math.round(a.width / 2));
+  return { x: a.x + a.width - w, y: a.y, width: w, height: a.height };
+}
+ipcMain.handle('solo:open', (_e, d) => {
+  if (solo && !solo.isDestroyed()) { if (solo.isMinimized()) solo.restore(); solo.show(); solo.focus(); return true; }
+  soloData = d || {}; soloState = null; const w = solo = new BrowserWindow({ ...soloPlace(), minWidth: 560, minHeight: 480, show: false, frame: true, titleBarStyle: 'hidden', titleBarOverlay: { color: '#12151c', symbolColor: '#e9edf5', height: 46 }, autoHideMenuBar: true, backgroundColor: '#0b0d12', title: 'Silver Bullet', icon: path.join(__dirname, 'assets', 'icon.png'),
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), webviewTag: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
+  popWins.set('songs', w); w.setMenu(null); songsScale(w); w.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); w.once('ready-to-show', () => { w.show(); });
+  w.webContents.on('console-message', (_e2, level, message, line, src) => { if (level >= 2) log('songs window:', message, `(${String(src).split('/').pop()}:${line})`); });
+  w.webContents.on('render-process-gone', (_e2, x) => { log('songs window gone:', x.reason); if (x.reason !== 'clean-exit') setTimeout(() => { try { w.webContents.reload(); } catch {} }, 800); });
+  w.webContents.once('did-finish-load', () => { try { log('songs window: own process', w.webContents.getOSProcessId(), 'app', mainWin?.webContents.getOSProcessId()); } catch {} });
+  // closing: it says what's in the queue first (not longer than a moment), then the app has the songs again
+  w.on('close', (ev) => { if (soloBye) return; ev.preventDefault(); soloBye = { play: false }; try { w.webContents.send('solo:cmd', 'bye'); } catch {} setTimeout(() => { try { if (!w.isDestroyed()) w.destroy(); } catch {} }, 900); });
+  w.on('closed', () => { const b = soloBye || {}; soloBye = null; if (solo === w) solo = null; if (popWins.get('songs') === w) popWins.delete('songs'); if (popHold.win === w) popHold.stop(); musicWcId = 0; try { mainWin?.webContents.send('solo:closed', b); } catch {} soloData = soloState = null; });
+  w.loadFile(path.join(__dirname, 'solo.html')); return true;
+});
+ipcMain.handle('solo:ask', (e) => { if (!solo || solo.isDestroyed()) return null; const r = { data: soloData, state: soloState }; if (e.sender === solo.webContents && soloData?.resume) { soloData = { ...soloData }; delete soloData.resume; } return r; });
+ipcMain.on('solo:save', (e, d) => { if (e.sender !== solo?.webContents) return; soloData = { ...soloData, ...d }; delete soloData.resume; try { mainWin?.webContents.send('solo:data', d); } catch {} });
+ipcMain.on('solo:state', (e, s) => { if (e.sender !== solo?.webContents) return; soloState = s; try { mainWin?.webContents.send('solo:state', s); } catch {} });
+ipcMain.on('solo:tell', (e, k, v) => { if (e.sender !== solo?.webContents) return; try { if (k === 'app') showApp(); mainWin?.webContents.send('solo:tell', k, v); } catch {} });
+ipcMain.on('solo:cmd', (_e, k, ...a) => { try { if (solo && !solo.isDestroyed()) solo.webContents.send('solo:cmd', k, ...a); } catch {} });
+ipcMain.on('solo:done', (e, b) => { if (e.sender !== solo?.webContents) return; soloBye = b || {}; try { solo.destroy(); } catch {} });
+// keys for the songs that work from anywhere (you choose them; off until you switch them on)
+let songKeys = []; ipcMain.handle('songs:keys', (_e, l) => { for (const k of songKeys) try { globalShortcut.unregister(k); } catch {} songKeys = []; const bad = []; for (const [id, k] of l || []) { try { if (k && globalShortcut.register(k, () => { try { songsWc()?.send('songs:act', id); } catch {} if (/^(list|next|prev|like)/.test(id) && !(mainWin?.isFocused() || solo?.isFocused())) setTimeout(songFlash, 350); })) songKeys.push(k); else if (k) bad.push(id); } catch { bad.push(id); } } return bad; });
+
 let peekT = 0; function songPeek() { clearTimeout(peekT); peekT = setTimeout(() => { if (hiddenNow() && trayS.on && trayS.peek !== false && !restState.game && !gamesRunning && !popWins.has('songs') && !miniWin?.isVisible()) songFlash(); }, 500); }
 
 function createWindow() {
@@ -180,8 +217,7 @@ function createWindow() {
   win.webContents.on('did-create-window', (pw, { frameName }) => {
     const n = String(frameName).slice(7); popWins.set(n, pw); pw.setMenu(null); pw.showInactive(); let t = 0; const keep = () => { clearTimeout(t); t = setTimeout(() => { try { if (pw.isFullScreen() || pw.isMinimized() || pw.isMaximized()) return; let o = {}; try { o = JSON.parse(fs.readFileSync(POP_FILE(), 'utf8')); } catch {} o[n] = pw.getBounds(); fs.writeFileSync(POP_FILE(), JSON.stringify(o)); } catch {} }, 600); };
     // the songs' own window: everything in it gets smaller with the window (like the app itself does), so nothing lands on top of something else
-    let zt = 0; const scale = () => { clearTimeout(zt); if (n !== 'songs' || pw.isDestroyed() || pw.isMinimized()) return; const [w, h] = pw.getContentSize(), z = Math.max(0.68, Math.min(1.5, Math.round(Math.min(w / 1000, h / 740) * 40) / 40)), s = z > 1 ? Math.max(1, Math.round(Math.min(w / 1500, h / 900) * 40) / 40) : z; if (Math.abs(pw.webContents.getZoomFactor() - s) > 0.01) pw.webContents.setZoomFactor(s); };
-    scale(); pw.webContents.on('did-finish-load', scale); for (const ev of ['resize', 'restore', 'maximize', 'unmaximize']) pw.on(ev, () => { clearTimeout(zt); zt = setTimeout(scale, 120); });
+    if (n === 'songs') songsScale(pw);
     pw.on('move', keep); pw.on('resize', keep); pw.on('closed', () => { clearTimeout(t); if (popWins.get(n) === pw) popWins.delete(n); if (popHold.win === pw) popHold.stop(); });
     pw.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   });
@@ -199,6 +235,7 @@ function createWindow() {
   win.on('closed', () => { try { miniWin?.destroy(); } catch {} for (const w of popWins.values()) try { w.destroy(); } catch {} });
   win.on('close', (ev) => { // say goodbye first, then really quit
     if (byeSaid || win.webContents.isDestroyed()) return; ev.preventDefault();
+    if (tray && solo && soloState?.on) return hideApp(); // (a song is playing in its own window: only this one goes)
     if (trayS.close === 'tray' && tray) return hideApp(); if (trayS.close === 'quit' || !tray || closeAsk) return sayBye(); // (closed again while it was asking: it closes)
     if (hiddenNow()) showApp(); win.webContents.send('app:askclose'); closeAsk = setTimeout(() => { closeAsk = 0; sayBye(); }, 2000); // (a page that doesn't answer never holds the window open)
   });
@@ -2162,6 +2199,7 @@ const musicWc = () => { const c = musicWcId ? webContents.fromId(musicWcId) : nu
 const musicJs = (code, wait = 4000) => { const c = musicWc(); return c ? Promise.race([c.executeJavaScript(`window.__sbMus ? window.__sbMus.${code} : null`, true).catch(() => null), new Promise((z) => setTimeout(() => z(null), wait))]) : Promise.resolve(null); };
 const musicClean = (x) => String(x || '').replace(/[^\w .|!-]/g, '').slice(0, 120);
 ipcMain.handle('music:set', (_e, c = {}, wcId) => {
+  if (solo && !solo.isDestroyed() && _e.sender !== solo.webContents && c.native) return true; // (the songs' own window says it for itself)
   musicCfg = { kind: c.kind === 'web' ? 'web' : 'app', native: !!c.native, match: musicClean(c.match) || 'Spotify', proc: musicClean(c.proc) };
   musicWcId = Number(wcId) || 0; if (mediaProc) try { mediaProc.stdin.write(`0 use ${musicCfg.match}\n`); } catch {}
   return true;
@@ -2579,7 +2617,7 @@ async function audioCmd(line) {
 }
 // somebody talks in Discord → the song goes down (ps/sbvoice.cs says when). It runs only while a song plays and you asked for it
 let voiceProc = null, voiceWant = false, voiceT = null, voiceFails = 0;
-const voiceSay = (x) => { try { mainWin?.webContents.send('voice', x); } catch {} };
+const voiceSay = (x) => { try { songsWc()?.send('voice', x); } catch {} };
 async function voiceRun(on) {
   voiceWant = !!on; clearTimeout(voiceT);
   if (!voiceWant) { voiceT = setTimeout(() => { try { voiceProc?.kill(); } catch {} voiceProc = null; }, 20000); return { ok: true }; }
@@ -2749,7 +2787,7 @@ const NOT_GAME = /^(chrome|msedge|brave|firefox|opera|discord|spotify|telegram|w
 function appPriority(low) {
   try {
     const os = require('os'); const pr = low ? os.constants.priority.PRIORITY_BELOW_NORMAL : os.constants.priority.PRIORITY_NORMAL;
-    for (const m of app.getAppMetrics()) { try { os.setPriority(m.pid, pr); } catch {} }
+    const mine = songsPids(); for (const m of app.getAppMetrics()) { try { os.setPriority(m.pid, mine.has(m.pid) ? os.constants.priority.PRIORITY_NORMAL : pr); } catch {} } // (the songs' own window and the page that makes the sound keep their turn)
   } catch {}
 }
 const watchingHere = () => { try { return webContents.getAllWebContents().some((w) => { try { return w.getType() === 'webview' && w.isCurrentlyAudible(); } catch { return false; } }); } catch { return false; } };
@@ -3285,7 +3323,7 @@ ipcMain.handle('video:pip', async (_e, wcId, on) => (await eachFrame(wcId, (f) =
 // It stays (the button on the player), or comes at the bottom right for five seconds with a key you choose: over a game or another
 // program, without taking the keyboard from it. The mouse on it keeps it there
 let miniWin = null, miniFlash = false, miniT = 0; const MINI_FILE = () => path.join(app.getPath('userData'), 'mini.json');
-const miniGo = (ms) => { clearTimeout(miniT); miniT = setTimeout(() => { if (miniFlash) try { miniWin?.hide(); mainWin?.webContents.send('mini:cmd', 'hidden'); } catch {} }, ms); };
+const miniGo = (ms) => { clearTimeout(miniT); miniT = setTimeout(() => { if (miniFlash) try { miniWin?.hide(); songsWc()?.send('mini:cmd', 'hidden'); } catch {} }, ms); };
 const miniCorner = () => { const a = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea; return { width: 390, height: 172, x: a.x + a.width - 390 - 14, y: a.y + a.height - 172 - 14 }; };
 function miniOpen(flash) {
   if (miniWin && !miniWin.isDestroyed()) {
@@ -3298,19 +3336,19 @@ function miniOpen(flash) {
     webPreferences: { preload: path.join(__dirname, 'minipre.js'), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
   miniWin.setAlwaysOnTop(true, flash ? 'screen-saver' : 'floating'); let t = 0; const keep = () => { if (miniFlash) return; clearTimeout(t); t = setTimeout(() => { try { if (!miniFlash) fs.writeFileSync(MINI_FILE(), JSON.stringify(miniWin.getBounds())); } catch {} }, 500); }; miniWin.on('move', keep); miniWin.on('resize', keep);
   miniWin.once('ready-to-show', () => { miniWin?.showInactive(); if (miniFlash) miniGo(5000); }); miniWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  miniWin.on('closed', () => { miniWin = null; clearTimeout(miniT); try { mainWin?.webContents.send('mini:cmd', 'closed'); } catch {} }); miniWin.loadFile(path.join(__dirname, 'mini.html')); return true;
+  miniWin.on('closed', () => { miniWin = null; clearTimeout(miniT); try { songsWc()?.send('mini:cmd', 'closed'); } catch {} }); miniWin.loadFile(path.join(__dirname, 'mini.html')); return true;
 }
 function miniSaved() { try { const b = JSON.parse(fs.readFileSync(MINI_FILE(), 'utf8')); return screen.getAllDisplays().some((d) => b.x > d.bounds.x - 50 && b.x < d.bounds.x + d.bounds.width - 60 && b.y >= d.bounds.y - 10 && b.y < d.bounds.y + d.bounds.height - 40) ? b : null; } catch { return null; } }
-const songFlash = () => { miniOpen(true); mainWin?.webContents.send('mini:cmd', 'flash'); };
+const songFlash = () => { miniOpen(true); songsWc()?.send('mini:cmd', 'flash'); };
 ipcMain.handle('mini:open', (_e, flash) => miniOpen(!!flash));
 // the key itself, wherever you are. '' = none. Answers whether Windows gave it (another program may hold it)
 let songKey = ''; ipcMain.handle('song:hotkey', (_e, k) => {
   try { if (songKey) globalShortcut.unregister(songKey); } catch {} songKey = ''; if (!k) return true;
-  try { if (globalShortcut.register(k, () => { if (miniFlash && miniWin?.isVisible()) { clearTimeout(miniT); miniWin.hide(); mainWin?.webContents.send('mini:cmd', 'hidden'); return; } songFlash(); })) { songKey = k; return true; } } catch (e) { log('song key', e.message); } return false;
+  try { if (globalShortcut.register(k, () => { if (miniFlash && miniWin?.isVisible()) { clearTimeout(miniT); miniWin.hide(); songsWc()?.send('mini:cmd', 'hidden'); return; } songFlash(); })) { songKey = k; return true; } } catch (e) { log('song key', e.message); } return false;
 });
 ipcMain.handle('mini:close', () => { try { miniWin?.close(); } catch {} return true; });
 ipcMain.on('mini:state', (_e, s) => { try { miniWin?.webContents.send('mini:state', s); } catch {} });
-ipcMain.on('mini:cmd', (e, c, v) => { if (!miniWin || e.sender !== miniWin.webContents) return; if (c === 'over') { if (miniFlash) v ? clearTimeout(miniT) : miniGo(5000); return; } if (c === 'close' && miniFlash) { clearTimeout(miniT); miniWin.hide(); mainWin?.webContents.send('mini:cmd', 'hidden'); return; } if (c === 'back') { try { if (mainWin.isMinimized()) mainWin.restore(); mainWin.show(); mainWin.focus(); } catch {} } mainWin?.webContents.send('mini:cmd', c, v); });
+ipcMain.on('mini:cmd', (e, c, v) => { if (!miniWin || e.sender !== miniWin.webContents) return; if (c === 'over') { if (miniFlash) v ? clearTimeout(miniT) : miniGo(5000); return; } if (c === 'close' && miniFlash) { clearTimeout(miniT); miniWin.hide(); songsWc()?.send('mini:cmd', 'hidden'); return; } if (c === 'back') { try { if (mainWin.isMinimized()) mainWin.restore(); mainWin.show(); mainWin.focus(); } catch {} } songsWc()?.send('mini:cmd', c, v); });
 ipcMain.handle('video:seek', (_e, wcId, t) => eachFrame(wcId, (f) => f.executeJavaScript(`(() => {
   ${PICK_ANY}
   if (!v) return null;
@@ -3359,7 +3397,7 @@ const MEDIA_VK = { playpause: 0xB3, next: 0xB0, prev: 0xB1, volup: 0xAF, voldown
 ipcMain.handle('media:key', (_e, key) => mediaKeyPress(key));
 async function mediaKeyPress(key) {
   if (/^(play|playpause|next|prev)$/.test(key)) {
-    if (musicCfg.native) { try { mainWin.webContents.send('music:key', key); return true; } catch { return false; } } // our own player: its queue decides
+    if (musicCfg.native) { try { songsWc().send('music:key', key); return true; } catch { return false; } } // our own player: its queue decides
     if (musicCfg.kind === 'web' && musicWc()) return !!(await musicJs(`key('${key}')`));
     // another program: told directly (the keyboard's media keys go to whatever played last); the keys are the fallback
     if (musicCfg.kind === 'app' && musicCfg.match !== 'Spotify') { const r = await mediaAskPc('key ' + key, 5000); if (r?.ok && !r.none) return true; }
@@ -3381,6 +3419,16 @@ ipcMain.handle('pick:file', async (_e, kind) => {
     : [{ name: 'All files', extensions: ['*'] }];
   const r = await dialog.showOpenDialog({ properties: ['openFile'], filters });
   return r.canceled ? null : r.filePaths[0];
+});
+
+// fonts of yours: copied into the app's own folder, so moving the file later breaks nothing. The name is the one written inside the font
+const fontName = (b) => { try { // (the "name" table of a ttf/otf; woff files are packed, those go by the file's name)
+  const n = b.readUInt16BE(4); for (let i = 0; i < n; i++) { const o = 12 + i * 16; if (b.toString('latin1', o, o + 4) !== 'name') continue; const t = b.readUInt32BE(o + 8), c = b.readUInt16BE(t + 2), st = t + b.readUInt16BE(t + 4); for (const id of [16, 1]) for (let k = 0; k < c; k++) { const r = t + 6 + k * 12; if (b.readUInt16BE(r) !== 3 || b.readUInt16BE(r + 6) !== id || b.readUInt16BE(r + 4) !== 0x409) continue; const a = st + b.readUInt16BE(r + 10); return Buffer.from(b.subarray(a, a + b.readUInt16BE(r + 8))).swap16().toString('utf16le'); } } } catch {} return ''; };
+ipcMain.handle('font:add', async (e) => {
+  const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), { properties: ['openFile', 'multiSelections'], filters: [{ name: 'Fonts', extensions: ['ttf', 'otf', 'woff', 'woff2'] }] }); if (r.canceled) return null;
+  const dir = path.join(app.getPath('userData'), 'fonts'), out = []; fs.mkdirSync(dir, { recursive: true });
+  for (const f of r.filePaths.slice(0, 12)) try { const b = await fs.promises.readFile(f), m = b.toString('latin1', 0, 4); if (b.length > 40e6 || !/^(\0\x01\0\0|OTTO|true|wOFF|wOF2)$/.test(m)) continue; const n = (fontName(b) || path.basename(f, path.extname(f))).replace(/[^\p{L}\p{N} _.-]/gu, '').trim().slice(0, 40) || 'خطي', to = path.join(dir, require('crypto').createHash('sha1').update(b).digest('hex').slice(0, 12) + path.extname(f).toLowerCase()); await fs.promises.writeFile(to, b); out.push({ n, f: to }); } catch (x) { log('font', x.message); }
+  return out;
 });
 
 // ---------- Steam import ----------
