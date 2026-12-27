@@ -22,7 +22,7 @@ const hook = function () {
   let first; try { Object.defineProperty(window, 'ytInitialPlayerResponse', { configurable: true, get: () => first, set: (v) => { first = clean(v); } }); } catch {}
   const ms = navigator.mediaSession, set = ms && ms.setActionHandler.bind(ms), say = (o) => window.postMessage({ __sbTune: o }, '*');
   if (ms) ms.setActionHandler = () => {}; // the keyboard's media keys go to the app's queue
-  let cur = null, want = false, rate = 1, ab = null, fade = false, mult = 1, at = 0, over = false, since = 0, vol = 70, clip = false, nudges = 0, rose = 0, lastSay = '', hooked = null, moved = 0, was = '';
+  let cur = null, want = false, rate = 1, ab = null, fade = false, mult = 1, at = 0, over = false, since = 0, vol = 70, clip = false, cover = false, nudges = 0, rose = 0, lastSay = '', hooked = null, moved = 0, was = '';
   const mp = () => { if (SC) return document.body ? SC : null; const p = document.getElementById('movie_player'); return p && p.loadVideoById && p.getPlayerState ? p : null; };
   const data = (p) => { try { return p.getVideoData() || {}; } catch { return {}; } };
   const isAd = (p) => p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting');
@@ -77,6 +77,7 @@ const hook = function () {
   css.textContent = `html.sb-clip body{overflow:hidden!important}html.sb-clip body :has(#movie_player){display:block!important;transform:none!important;contain:none!important;filter:none!important;will-change:auto!important;overflow:visible!important;opacity:1!important;visibility:visible!important}
     html.sb-clip #movie_player{position:fixed!important;left:var(--sbx,0px)!important;top:var(--sby,0px)!important;width:100vw!important;height:100vh!important;z-index:2147483000!important;background:#000}
     html.sb-clip #movie_player .html5-video-container{width:100%!important;height:100%!important}html.sb-clip #movie_player video{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;object-fit:contain!important}
+    html.sb-clip.sb-cover #movie_player video{object-fit:cover!important}
     html.sb-clip body *{visibility:hidden!important}html.sb-clip :is(#movie_player,#movie_player .html5-video-container,#movie_player video,#movie_player .ytp-caption-window-container,#movie_player .ytp-caption-window-container *){visibility:visible!important}
     html.sb-clip :is(ytmusic-nav-bar,ytmusic-player-bar,ytmusic-guide-renderer,#guide-wrapper,#song-image,#av-id,.song-media-controls,ytmusic-popup-container){display:none!important}`;
   const place = () => { // whatever the page moves around it, the video sits on the whole view
@@ -130,7 +131,8 @@ const hook = function () {
     rate(x) { rate = Number(x) || 1; tick(); return true; }, ab(x) { ab = x; if (x) S.seek(x[0]); return true; }, fade(x) { fade = !!x; return true; },
     fx(o) { fx = o; sound(); return true; }, info() { const p = mp(); let s = {}; try { s = p.getStatsForNerds() || {}; } catch {} let level = null; if (A) { const d = new Float32Array(2048); A.meter.getFloatTimeDomainData(d); level = +Math.sqrt(d.reduce((x, y) => x + y * y, 0) / d.length).toFixed(4); } return { codecs: s.codecs, ctx: A?.c.state, on: !!fx?.on, level }; },
     deck(on) { deck = !!on; if (deck) { sound(); tape(); } else if (T) { try { T.r.disconnect(); T.of.dry.disconnect(T.r); T.of.out.disconnect(T.r); } catch {} T = null; } return true; }, grab, turn(deg) { if (H) H.want += deg / 360 * 1.8 * H.sr; return true; }, hand: () => ({ tape: T ? +(T.full / T.c.sampleRate).toFixed(1) : null, on: !!H, peak: H ? +H.peak.toFixed(3) : 0, v: H ? +H.v.toFixed(2) : 0, vol: mp()?.getVolume?.(), mult }),
-    clip(on) { clip = !!on; document.documentElement.classList.toggle('sb-clip', clip); const p = mp(); if (p) quality(p); place(); setTimeout(place, 400); return true; },
+    clip(on, fill) { clip = !!on; cover = clip && !!fill; document.documentElement.classList.toggle('sb-clip', clip); document.documentElement.classList.toggle('sb-cover', cover); // (fill: it's a background, no black edges)
+      const p = mp(); if (p) quality(p); place(); setTimeout(place, 400); return true; },
     skip() { const b = skip(); if (b) b.click(); return !!b; }, // (the ad's own "skip", when it shows one)
   };
   if (set) for (const [a, f] of [['play', () => S.key('play')], ['pause', () => S.key('pause')], ['nexttrack', () => S.key('next')], ['previoustrack', () => S.key('prev')], ['seekto', (e) => S.seek(e.seekTime)]]) try { set(a, f); } catch {}

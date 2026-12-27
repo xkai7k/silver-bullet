@@ -28,14 +28,14 @@
   // ---------- The queue and what's playing ----------
   let Q = [], qi = -1, st = { on: false, pos: 0, dur: 0, at: 0, wait: false, ad: false, skip: false }, wv = null, ready = false, bad = 0, resumeAt = 0, seq = 0, heard = 0, heardAt = 0, sleep = null, idleT = 0;
   try { const s = JSON.parse(localStorage.getItem('sb-tunes') || 'null'); if (s?.q?.length) { Q = s.q; qi = Math.min(s.i || 0, Q.length - 1); resumeAt = s.pos || 0; st.pos = resumeAt; st.dur = Q[qi]?.d || 0; } } catch {}
-  let rate = 1, ab = null, abOf = null, pip = false, pipAt = 0; const cur = () => Q[qi] || null;
+  let rate = 1, ab = null, abOf = null, pip = false, pipAt = 0, bg = null, moving = false; const cur = () => Q[qi] || null;
   const keepQ = () => { try { const from = Math.max(0, qi - 20), q = Q.slice(from, from + 500); localStorage.setItem('sb-tunes', JSON.stringify({ q, i: qi - from, pos: Math.floor(pos()) })); } catch {} };
   const pos = () => (st.on && !st.wait && !st.ad ? Math.min(st.dur || 1e9, st.pos + (Date.now() - st.at) / 1000 * rate) : st.pos);
   const js = (code) => { if (sp) return spDo(code); try { return wv?.executeJavaScript(`window.__sbMus && window.__sbMus.${code}`, true).catch(() => null); } catch { return null; } };
   const tellApp = () => { if (typeof pollSpotify === 'function') setTimeout(pollSpotify, 250); };
 
   // ---- a song that came from Spotify, played by the Spotify program itself: a real listen there, so it's in your year (Wrapped). The queue stays ours
-  let sp = null, spOff = 0; const real = () => D().real || {}, spOf = (c) => !!(c && real().sp && inElectron && !clip && Date.now() > spOff && /^spotify:track:\w{22}$/.test(c.o || ''));
+  let sp = null, spOff = 0; const real = () => D().real || {}, spOf = (c) => !!(c && real().sp && inElectron && !(clip && (!bg || c.vid || c.clip !== '')) && Date.now() > spOff && /^spotify:track:\w{22}$/.test(c.o || ''));
   function spDo(code) { const k = /^(key|seek|vol)\((.*)\)$/.exec(code); if (!k) return null; const v = k[2].replace(/'/g, ''); if (k[1] === 'key') return pv.spReal('set', v === 'play'); if (k[1] === 'seek') return pv.spReal('seek', Number(v)); clearTimeout(spDo.t); spDo.t = setTimeout(() => sp && pv.setVolume(Number(v) * 100), 250); return null; }
   function spStop(quiet) { if (!sp) return; clearInterval(sp.t); sp = null; if (!quiet) pv.spReal('set', false); musTell(); }
   async function spStart(c, at, me) {
@@ -56,7 +56,7 @@
   let nxt = null, ripe = '', stuck = { v: '', n: 0 };
   const run1 = (w, code) => { try { return w.executeJavaScript(`window.__sbMus && window.__sbMus.${code}`, true).catch(() => null); } catch { return null; } };
   function view(v, hold) {
-    const w = musHost.ownerDocument.createElement('webview'); w._v = v; w._ready = false; w._hold = !!hold; if (hold) w.className = 'next';
+    const to = bg || musHost, w = to.ownerDocument.createElement('webview'); w._v = v; w._ready = false; w._hold = !!hold; if (hold) w.className = 'next';
     w.setAttribute('partition', scReal(v) ? 'persist:preview' : 'persist:songs'); if (scReal(v)) w.addEventListener('dom-ready', () => { try { pv.songsSite(w.getWebContentsId()); } catch {} }); // a session of its own, left exactly as it is: in the watch sites' one (their sign-ins, their blocker) YouTube stopped many songs at 0:59
     w.setAttribute('webpreferences', 'backgroundThrottling=no,autoplayPolicy=no-user-gesture-required');
     w.setAttribute('preload', new URL('tuneview.js', location.href).href); w.src = srcOf(v);
@@ -64,9 +64,9 @@
     w.addEventListener('dom-ready', () => { w._ready = true; if (w._hold) { try { w.setAudioMuted(true); } catch {} run1(w, `hold(${JSON.stringify({ v })})`); return; } if (wv === w) { ready = true; up(); } });
     w.addEventListener('ipc-message', (e) => { if (wv === w && !w._hold && e.channel === 'tune') heardFrom(e.args[0] || {}); });
     w.addEventListener('did-fail-load', (e) => { if (!e.isMainFrame || e.errorCode === -3) return; if (w === nxt) return void dropNext(); if (wv === w) { stopEngine(); st.on = st.wait = false; paint(); toast('ما قدرت أشغّل، تأكد من النت'); } });
-    musHost.appendChild(w); return w;
+    to.appendChild(w); return w;
   }
-  const up = () => { musTell(); js(`vol(${D().vol / 100})`); sendFx(); sendMore(); send(); if (clip) js('clip(true)'); };
+  const up = () => { musTell(); js(`vol(${D().vol / 100})`); sendFx(); sendMore(); send(); if (clip) js(`clip(true, ${!!bg && !fs})`); };
   const dropNext = () => { nxt?.remove(); nxt = null; };
   function engine(v) { if (wv && wv === musWv && wv.isConnected) return; ready = false; wv = musWv = view(v); }
   function take() { const old = wv; wv = musWv = nxt; nxt = null; wv._hold = false; wv.classList.remove('next'); ready = wv._ready; if (old && old !== wv) old.remove(); try { wv.setAudioMuted(false); } catch {} if (ready) up(); }
@@ -76,7 +76,7 @@
     fresh(v);
   }
   async function prepare() { // the next song's page, before it's needed
-    const x = (rep() === 'one' && !arm) || sleep === 'song' ? null : Q[qi + 1] || (rep() === 'all' ? Q[0] : null), k = x && x.t + x.v + clip + seq; if (!x || (!wv && !sp) || ripe === k) return; ripe = k; if (spOf(x)) return; const me = seq;
+    if (moving) return; const x = (rep() === 'one' && !arm) || sleep === 'song' ? null : Q[qi + 1] || (rep() === 'all' ? Q[0] : null), k = x && x.t + x.v + clip + seq; if (!x || (!wv && !sp) || ripe === k) return; ripe = k; if (spOf(x)) return; const me = seq;
     if (!x.v) { const m = await ask('match', { t: { t: x.t, a: x.a, d: x.d } }); if (!m) return; Object.assign(x, { v: m.v, th: m.th || x.th, d: x.d || m.d }); } if (clip) await findClip(x); if (me !== seq || !st.on) return;
     if (x.u) scUrl.set(x.v, x.u); const v = playV(x); if (v === wv?._v || nxt?._v === v) return; dropNext(); nxt = view(v, true);
   }
@@ -88,6 +88,7 @@
     const c = cur(), me = ++seq; if (!c) return;
     if (abOf !== c) { ab = null; abOf = c; } count(); heardOf = c; window.Music?.pauseForApp?.(); clearTimeout(idleT);
     st = { on: true, wait: true, pos: at, dur: c.d || 0, at: Date.now(), ad: false, skip: false }; resumeAt = at; lyr = null; paint(true);
+    if (bg && clip && real().sp && c.o && c.clip === undefined) { await findClip(c); if (me !== seq) return; } // (no clip for it: Spotify itself can play it)
     if (spOf(c)) { D().recent = [slim(c), ...(D().recent || []).filter((x) => !same(x, c))].slice(0, 60); save(); keepQ(); tellApp(); if (!c.v) ask('match', { t: { t: c.t, a: c.a, d: c.d } }).then((m) => { if (m && !c.v) { Object.assign(c, { v: m.v, th: m.th || c.th }); if (cur() === c) { paint(true); if (nowTab === 'lyr') loadLyrics(); } } }); if (nowTab === 'lyr') loadLyrics(); if (D().more !== false && !rep() && Q.length - qi <= 2) fill(); return spStart(c, at, me); } spStop();
     if (c.o && !real().asked && inElectron) askReal(); if (c.u) scUrl.set(c.v, c.u);
     if (!c.v) { const m = await ask('match', { t: { t: c.t, a: c.a, d: c.d } }); if (me !== seq) return; if (!m) { return failed('ما لقيت'); } Object.assign(c, { v: m.v, th: m.th || c.th, d: c.d || m.d }); paint(true); }
@@ -517,7 +518,7 @@
   let plate_ = false; // (the record's own part, further down, is ready)
   function paint(full) {
     const c = cur(), k = `${c?.v}|${c?.t}`;
-    root.classList.toggle('tn-none', !c); root.classList.toggle('playing', !!(c && st.on)); root.classList.toggle('loading', !!(c && st.on && st.wait && !st.ad)); root.classList.toggle('clip', clip && hasClip(c)); root.classList.toggle('findclip', clip && !!c && !hasClip(c));
+    root.classList.toggle('tn-none', !c); root.classList.toggle('playing', !!(c && st.on)); root.classList.toggle('loading', !!(c && st.on && st.wait && !st.ad)); root.classList.toggle('clip', clip && !bg && hasClip(c)); root.classList.toggle('findclip', clip && !bg && !!c && !hasClip(c)); if (window.POP?.has('songs')) bgPic();
     const pp = $$('.tn-pp'), ps = st.on ? '1' : '0'; if (pp.dataset.s !== ps) { pp.dataset.s = ps; pp.innerHTML = st.on ? IC.pause : IC.play; }
     if (full || k !== painted) {
       painted = k; const im = $$('.tn-art img'), u = art(c, 544); im.hidden = !u; if (u && im.getAttribute('src') !== u) im.src = u;
@@ -705,13 +706,27 @@
   for (const d of [document, root]) d.addEventListener('pointerdown', (e) => { if (!sug.hidden && !e.target.closest?.('.tn-sug, .tn-q')) sug.hidden = true; });
 
   // ---------- The clip ----------
+  // out in their own window, the songs have the clip moving behind them, like a background. The sound goes on until the new page is ready
+  const popped = () => root.closest('.pop-songs');
+  function bgPic() { const h = popped(); if (!h) return; const u = art(cur(), 60); if (h._u !== u) { h._u = u; h.style.setProperty('--pic', u ? `url("${u.replace(/["\\]/g, '')}")` : 'none'); } h.classList.toggle('has', !!(bg && wv && bg.contains(wv) && hasClip(cur()) && !pip)); }
+  async function bgClip(v, quiet) {
+    const h = popped(); if (!h) return; if (!quiet) { D().popClip = v ? 1 : 0; save(); } h.classList.toggle('vid', v); h.querySelector('[data-vid]').classList.toggle('on', v); if (v === !!bg) return;
+    if (v) { bg = h.querySelector('.pop-vid'); clip = true; paint(); if (cur() && !(await findClip(cur())) && !quiet && bg) toast(`ما لقيت كليب لـ "${cur().t}"، الخلفية صورة الأغنية`); if (bg) await swap(); }
+    else { setFs(false); clip = false; bg = null; paint(); await swap(); }
+  }
+  async function swap() { // the song that's playing, moved to the page it should be in now
+    const c = cur(), me = seq; if (!c?.v) return; const v = playV(c), to = bg || musHost; if (wv && wv._v === v && (to.contains(wv) || !hasClip(c))) { if (bg && hasClip(c)) js(`clip(true, ${!fs})`); return paint(); }
+    if (!st.on) { const at = pos(); stopEngine(); st.pos = resumeAt = at; return paint(); } if (bg && !hasClip(c)) return paint(); if (spOf(c)) return start(pos());
+    if (sp && bg && !D().clipTold) { D().clipTold = 1; save(); toast('الكليب صوته من يوتيوب، فالأغنية ما تنحسب في سبوتيفاي وقته. تطفيه من زر "الكليب بالخلفية"', 9000); }
+    dropNext(); ripe = ''; moving = true; const w = nxt = view(v, true); for (let i = 0; i < 60 && nxt === w && !w._ready; i++) await new Promise((r) => setTimeout(r, 150)); await new Promise((r) => setTimeout(r, 1200)); moving = false;
+    if (nxt !== w || me !== seq || !st.on) return; await start(Math.max(0, pos()));
+  }
   async function setClip(v) {
-    const c = cur(); if (v && !c) return; if (v === clip) return; const was = c && playV(c), at = pos(); clip = v; dropNext(); if (!v) setFs(false); paint();
+    if (popped()) return bgClip(v); const c = cur(); if (v && !c) return; if (v === clip) return; const was = c && playV(c), at = pos(); clip = v; dropNext(); if (!v) setFs(false); paint();
     if (v) { if (root.parentElement === panel) root.classList.add('grown'); if (!hasClip(c) && c.clip === undefined) toast('أدوّر على الكليب…'); if (!(await findClip(c))) { if (cur() === c && clip) { clip = false; paint(); musPlace(); toast(`ما لقيت كليب لـ "${c.t}"`); } return; } if (cur() !== c || !clip) return; }
-    if (v && musHost.ownerDocument !== root.ownerDocument) { stopEngine(); here().append(musHost); } // the video shows in the window the songs are in
     js(`clip(${v})`); if (c && (!wv || !wv.isConnected)) { if (v) start(at); } else if (c && playV(c) !== was) { const on_ = st.on; start(Math.max(0, at - 1)); if (!on_) st.on = true; } paint(); musPlace(); setTimeout(musPlace, 300);
   }
-  function setFs(v) { fs = v && clip; musHost.classList.toggle('fs', fs); musHost.querySelector('.tn-fsx')?.remove(); if (fs) { const b = document.createElement('button'); b.className = 'tn-fsx btn ghost'; b.textContent = '✕ رجوع'; b.onclick = () => setFs(false); musHost.appendChild(b); } musPlace(); }
+  function setFs(v) { if (bg) { const h = popped(); fs = v && clip && hasClip(cur()); h?.classList.toggle('only', fs); js(`clip(true, ${!fs})`); return; } fs = v && clip; musHost.classList.toggle('fs', fs); musHost.querySelector('.tn-fsx')?.remove(); if (fs) { const b = document.createElement('button'); b.className = 'tn-fsx btn ghost'; b.textContent = '✕ رجوع'; b.onclick = () => setFs(false); musHost.appendChild(b); } musPlace(); }
   musHost.addEventListener('dblclick', () => clip && setFs(!fs));
   window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && fs) { e.preventDefault(); e.stopImmediatePropagation(); setFs(false); } }, true);
 
@@ -728,10 +743,10 @@
   }
   // the whole page out in a window of its own: same songs, same queue, and the app stays free
   function popSongs() {
-    if (window.POP.has('songs')) { window.POP.done('songs'); return null; } closePanel(true); if (clip) setClip(false); const h = document.createElement('div'); h.className = 'pop-songs'; h.innerHTML = '<div class="pop-bar"><b>الأغاني</b><button class="btn ghost sm" data-in>↩ رجّعها للبرنامج</button></div>'; document.body.append(h);
+    if (window.POP.has('songs')) { window.POP.done('songs'); return null; } closePanel(true); if (clip) setClip(false); const h = document.createElement('div'); h.className = 'pop-songs'; h.innerHTML = '<div class="pop-vid"></div><div class="pop-bar"><b>الأغاني</b><button class="btn ghost sm" data-in>↩ رجّعها للبرنامج</button><button class="btn ghost sm" data-vid title="كليب الأغنية يتحرك ورا الصفحة">الكليب بالخلفية</button></div><button class="btn ghost pop-only">✕ رجوع</button>'; document.body.append(h);
     const w = window.POP.open('songs', h, { title: 'Silver Bullet', key: (e) => { if (e.key === ' ' && !e.target.closest?.('input, button, .tn-row, dialog')) { e.preventDefault(); toggle(); } }, closed: () => {
-      if (clip) setClip(false); if (musHost.ownerDocument !== document) { const at = pos(), was = st.on; stopEngine(); document.body.append(musHost); if (was) start(at); } document.querySelectorAll('.tn-ask[open], .tn-fx[open]').forEach((d) => d.close()); h.remove(); root.remove(); if (currentPageId === 'music') renderPage(); paint(); } });
-    if (!w) { h.remove(); return null; } h.querySelector('[data-in]').onclick = () => window.POP.done('songs'); mount(h); if (currentPageId === 'music') renderPage(); return 'songs';
+      const at = pos(), was = st.on, inIt = !!bg && !!wv && bg.contains(wv); if (inIt || (nxt && bg?.contains(nxt))) { if (inIt) stopEngine(); else dropNext(); } bg = null; clip = fs = false; if (inIt) { st.pos = resumeAt = at; if (was) start(at); } document.querySelectorAll('.tn-ask[open], .tn-fx[open]').forEach((d) => d.close()); h.remove(); root.remove(); if (currentPageId === 'music') renderPage(); paint(); } });
+    if (!w) { h.remove(); return null; } h.querySelector('[data-in]').onclick = () => window.POP.done('songs'); h.querySelector('[data-vid]').onclick = () => bgClip(!bg); h.querySelector('.pop-only').onclick = () => setFs(false); mount(h); bgPic(); if (D().popClip !== 0) bgClip(true, true); if (currentPageId === 'music') renderPage(); return 'songs';
   }
   const popMenu = (e) => showCtx(e, [{ label: window.POP.has('songs') ? 'رجّعها للبرنامج' : 'نافذة لحالها', run: popSongs }, { label: mini || pip ? 'سكّر النافذة الصغيرة' : clip && hasClip(cur()) ? 'الكليب فوق كل شي' : 'نافذة صغيرة فوق كل شي', run: popOut }]);
   window.POP?.grab(root.querySelector('.tn-top'), popSongs);
@@ -763,7 +778,7 @@
     page(v) {
       if (window.POP?.has('songs')) { v.innerHTML = '<div class="pop-away"><b>الأغاني طالعة في نافذة لحالها</b><p>كمّل استعمالك هنا، وهي شغالة هناك.</p><div><button class="btn primary" data-go>ودّني لها</button><button class="btn" data-in>↩ رجّعها هنا</button></div></div>'; v.querySelector('[data-go]').onclick = () => pv.popFocus('songs'); v.querySelector('[data-in]').onclick = () => window.POP.done('songs'); return; }
       if (!panel.hidden) closePanel(true); if (root.parentElement !== v) { v.innerHTML = ''; mount(v); } },
-    clipArea: () => (fs ? 'full' : clip && hasClip(cur()) && !pip && root.isConnected && musHost.ownerDocument === root.ownerDocument && (root.parentElement !== panel || (panel.classList.contains('show') && !panel.hidden)) ? $$('.tn-art') : null),
+    clipArea: () => (bg ? null : fs ? 'full' : clip && hasClip(cur()) && !pip && root.isConnected && (root.parentElement !== panel || (panel.classList.contains('show') && !panel.hidden)) ? $$('.tn-art') : null),
     side: () => root.parentElement === panel,
     spotify(x) { if (/collection/.test(x.uri)) return noLiked(); ask('spotify', { link: x.uri }).then((o) => (o?.tracks?.length ? play(o.tracks) : siteWindow('https://open.spotify.com/' + x.uri.slice(8).replace(/:/g, '/')))); },
     find(q) { ask('songs', { q }).then((l) => (l?.length ? playOne(l[0]) : toast('ما لقيت شي بهالاسم'))); },

@@ -210,11 +210,11 @@
   .tn[data-skin="sc"][data-skin]:not(.side) { grid-template-columns: minmax(0, 1fr) 236px; & .tn-tx b { font-size: 18px; } & .tn-art { height: 170px; margin: 10px 14px; } & .tn-sug { inset-inline-start: 18px; } }
 }
 @media (max-width: 800px) {
-  .tn[data-skin]:not(.side) { & .tn-seg { display: flex; } & .tn-nav { display: none; } &:not(.clip) :is(.tn-art, .tn-sc, .tn-tabs, .tn-low) { display: none; } }
+  .tn.tn.tn[data-skin]:not(.side, .big) { & .tn-seg { display: flex; } & .tn-nav { display: none; } &:not(.clip, [data-skin=""], [data-skin="cd"]) :is(.tn-art, .tn-sc, .tn-tabs, .tn-low) { display: none; } }
   .tn:not([data-skin="sc"])[data-skin]:not(.side) { grid-template-columns: 0 minmax(0, 1fr) 0; &.clip { grid-template-columns: 0 minmax(0, 1fr) 46%; } & .tn-ex { grid-column: 2 / 4; } & .tn-ex .tn-vol { display: none; } & .tn-ex { width: auto; } }
   .tn[data-skin="ap"][data-skin]:not(.side) { & .tn-tx, & .tn-bar, & .tn-now::before { width: calc(100% - 330px); } }
   .tn[data-skin="ci"][data-skin]:not(.side) { grid-template-columns: 0 minmax(0, 1fr) 0; column-gap: 0; & .tn-now::before { display: none; } & .tn-ctl { grid-column: 2; } & .tn-ex { grid-column: 2; justify-self: end; } & .tn-ex .tn-vol { display: none; } & .tn-tx, & .tn-bar { width: calc(100% - 270px); justify-self: center; } }
-  .tn:is([data-skin="cd"], [data-skin=""])[data-skin]:not(.side) { grid-template-columns: minmax(0, 1fr) 240px; &:not(.clip) :is(.tn-sc, .tn-tabs, .tn-low) { display: none; } &:not(.clip) .tn-art { display: block; } & .tn-ex .tn-vol { display: none; } & .tn-ex { justify-content: center; } }
+  .tn:is([data-skin="cd"], [data-skin=""])[data-skin]:not(.side) { grid-template-columns: minmax(0, 1fr) 240px; & .tn-ex .tn-vol { display: none; } & .tn-ex { grid-column: 1 / -1; justify-content: center; } & .tn-ex .tn-ib { width: 34px; } & .tn-ctl { gap: 2px; } & .tn-ctl .tn-ib { width: 33px; height: 36px; } & .tn-pp { width: 48px; height: 48px; margin-inline: 3px; } & .tn-now { padding: 12px; } }
 }
 
 /* ---------- choosing a look: a small drawing of each ---------- */
@@ -233,6 +233,8 @@
 
 /* ---------- the app's own look gets the side with your lists too ---------- */
 .tn[data-skin=""]:not(.side) { grid-template-columns: clamp(196px, 14vw, 236px) minmax(0, 1fr) clamp(290px, 23vw, 350px); gap: 18px; & .tn-nav { padding: 4px 0 0; } & .tn-nav > div:first-child button { border-radius: var(--ts); } & .tn-nav > div:first-child .on { background: var(--card); } & .tn-nb button { border-radius: var(--ts); } }
+@media (max-width: 1180px) { .tn[data-skin=""][data-skin]:not(.side) { grid-template-columns: 62px minmax(0, 1fr) 270px; gap: 14px; } }
+@media (max-width: 800px) { .tn[data-skin=""][data-skin]:not(.side), .tn[data-skin="cd"][data-skin]:not(.side) { grid-template-columns: minmax(0, 1fr) 250px; gap: 14px; } }
 /* one line of moods, titles that start where they should, the tools of a list as round buttons */
 .tn .tn-body > .tn-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; -webkit-mask: linear-gradient(to left, #000 calc(100% - 40px), #0000); } .tn .tn-body > .tn-chips .chip { flex: none; } .tn[dir="ltr"] .tn-body > .tn-chips { -webkit-mask: linear-gradient(to right, #000 calc(100% - 40px), #0000); }
 .tn[dir="rtl"] .tn-head :is(h2, small) { text-align: right; } .tn[dir="ltr"] .tn-head :is(h2, small) { text-align: left; } .tn .tn-head > div { flex: 1; } .tn .tn-head h2 { overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; padding-block: .08em; }
@@ -260,3 +262,11 @@ dialog.tn-blend { width: min(540px, 94vw); } .tn-blend .actions .btn { white-spa
   & .tn-ctl { grid-area: 5 / 1; justify-self: center; align-self: center; padding: 0; gap: 14px; color: inherit; flex-direction: row; } & .tn-ctl > * { display: grid; order: 0; margin: 0; } & .tn-pp { width: 62px; height: 62px; } & .tn-ex { grid-area: 6 / 1; justify-self: center; align-self: center; width: min(400px, 100%); padding: 0; margin: 0; } & .tn-ex .tn-vol { display: flex; }
   & .tn-tabs { display: flex; grid-area: 1 / 2; justify-self: center; width: 260px; align-self: start; border: 0; } & .tn-low { display: block; grid-area: 2 / 2 / 7 / 3; } & .tn-lyr { padding: 24px 12px 40vh; gap: 8px; } & .tn-lyr button { font-size: clamp(22px, 2.3vw, 36px); font-weight: 800; line-height: 1.45; } & .tn-lyr button.on { color: var(--text); }
 }
+
+/* ---------- with the clip behind it (the songs' own window): every look turns to dark glass over the picture ---------- */
+.pop-songs.vid .tn[data-skin]:not([data-skin=""], .side) {
+  --text: #fff; --muted: #d3d6dd; --card: #ffffff24; --card-hover: #ffffff38; --border: #ffffff2e; --line: #ffffff24; --bg_: #0b0d12a6; --deep: #0b0d1270; --glass: #0b0d1299; --tone: #ffffff12 !important; --page: #ffffff14 !important; color: #fff;
+  &.big.big.big.big.big { background: #0b0d1280; } & .tn-sug, & .tn-sel { background: #14171ff5; }
+}
+.pop-songs.vid .tn:is([data-skin="sp"], [data-skin="td"], [data-skin="yt"])[data-skin] { & .tn-pp { color: #0b0d12 !important; background: #fff; } & :is(.btn.primary, .seg button.on, .chip.on) { color: #0b0d12 !important; } }
+.pop-songs.vid .tn[data-skin="sp"][data-skin]:not(.side, .big) { background: #0b0d1280; } .pop-songs.vid .tn[data-skin="yt"][data-skin] .tn-tabs button.on { color: #fff !important; } .pop-songs.vid .tn[data-skin="cd"][data-skin]:not(.side) { background: #0b0d1294; & .tn-now { background: #0b0d1280; } }
