@@ -130,7 +130,7 @@
   function candidates() {
     if (!det.hidden) return [...det.querySelectorAll('[data-act], #dMods button')];
     if (!currentPageId) return [...view.querySelectorAll('#openFocused, .mini, .recent, .resume, .pin, [data-pin]'), ...bars()].filter(visible);
-    return [...view.querySelectorAll('.chip, .tile, .pod, .ranklist li, .cal-cell[data-day], .cd, [data-cal], .seg button, .tabs button, .tn button, .tn-row, .tn-q input'), ...bars()].filter(visible);
+    return [...view.querySelectorAll('.w-big, .w-more .resume, .show, .chip, .tile, .pod, .ranklist li, .cal-cell[data-day], .cd, [data-cal], .seg button, .tabs button, .tn button, .tn-row, .tn-q input'), ...bars()].filter(visible);
   }
   // inside a window (settings, the controller center, help…): every button, box and list in it
   const FOCUSABLE = 'button:not([disabled]), input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea, a[href], summary, [tabindex]:not([tabindex="-1"])';

@@ -119,6 +119,37 @@ ipcMain.on('pop:follow', (_e, n, on) => {
   if (c.x >= a.x + a.width - 14) w.setBounds({ x: a.x + a.width - h, y: a.y, width: h, height: a.height }); else if (c.x <= a.x + 14) w.setBounds({ x: a.x, y: a.y, width: h, height: a.height }); else if (c.y <= a.y + 8) w.maximize(); w.focus();
 });
 
+// ---------- The small logo at the bottom right, by the clock ----------
+// There as long as the app runs: a click brings the window back, the right button has the song's buttons and a real way out.
+// Closing the window can leave the app there (you're asked the first time; it's in the settings after that).
+let tray = null, trayS = { on: false, any: false, t: '', a: '', en: false, close: '', peek: true }, trayKey = '', closeAsk = 0;
+const TRAY_FILE = path.join(app.getPath('userData'), 'tray.json'), hiddenNow = () => !!mainWin && !mainWin.isDestroyed() && (mainWin.isMinimized() || !mainWin.isVisible());
+const showApp = () => { if (!mainWin || mainWin.isDestroyed()) return; if (mainWin.isMinimized()) mainWin.restore(); mainWin.show(); mainWin.focus(); };
+function trayDraw() {
+  if (byeSaid || !mainWin || mainWin.isDestroyed()) return;
+  if (!tray) try { const { Tray } = require('electron'); tray = new Tray(path.join(__dirname, 'assets', process.platform === 'win32' ? 'icon.ico' : 'icon.png')); tray.on('click', showApp); tray.on('double-click', showApp); } catch (e) { log('the logo by the clock', e.message); return; }
+  const S = trayS, k = JSON.stringify([S.on, S.any, S.t, S.a, S.en]); if (k === trayKey) return; trayKey = k; const w = (ar, en) => (S.en ? en : ar), cmd = (c) => () => mainWin?.webContents.send('mini:cmd', c), name = [S.t, S.a].filter(Boolean).join(' — ');
+  tray.setToolTip(('Silver Bullet' + (S.any && name ? '\n' + name : '')).slice(0, 120));
+  tray.setContextMenu(require('electron').Menu.buildFromTemplate([
+    ...(S.any ? [{ label: name.replace(/&/g, '&&').slice(0, 60), enabled: false }, { label: S.on ? w('وقّف', 'Pause') : w('شغّل', 'Play'), click: cmd('pp') }, { label: w('التالية', 'Next'), click: cmd('next') }, { label: w('السابقة', 'Previous'), click: cmd('prev') }, { label: w('نافذة الأغنية', 'Song window'), click: () => songFlash() }, { type: 'separator' }] : []),
+    { label: w('افتح البرنامج', 'Open Silver Bullet'), click: showApp }, { label: w('اقفله نهائي', 'Quit'), click: () => sayBye() },
+  ]));
+}
+app.on('will-quit', () => { try { tray?.destroy(); } catch {} tray = null; }); process.on('exit', () => { try { tray?.destroy(); } catch {} });
+ipcMain.on('tray:state', (_e, s) => { trayS = { ...trayS, ...s }; trayDraw(); });
+function hideApp() { // the window goes, the app stays by the clock
+  if (!mainWin || mainWin.isDestroyed()) return; if (mainWin.isFullScreen()) mainWin.setFullScreen(false); mainWin.webContents.send('app:hid'); mainWin.hide();
+  let told = false; try { told = JSON.parse(fs.readFileSync(TRAY_FILE, 'utf8')).told; } catch {} if (told || !tray) return;
+  try { tray.displayBalloon({ title: 'Silver Bullet', content: trayS.en ? 'Still here, by the clock. Click the logo to bring it back.' : 'باقي شغال هنا جنب الساعة. اضغط الشعار ويرجع لك.', iconType: 'custom', icon: path.join(__dirname, 'assets', 'icon.png') }); fs.writeFileSync(TRAY_FILE, '{"told":true}'); } catch {}
+}
+function sayBye() { // goodbye first, then it really quits (nobody sees it when the window is hidden: straight out)
+  if (byeSaid || !mainWin || mainWin.isDestroyed()) return; const w = mainWin; byeSaid = true; if (hiddenNow()) { w.webContents.send('app:save'); setTimeout(() => { try { w.destroy(); } catch {} app.quit(); }, 700); return; }
+  w.webContents.send('app:bye'); setTimeout(() => { try { w.destroy(); } catch {} app.quit(); }, 2600);
+}
+ipcMain.on('close:answer', (_e, how) => { clearTimeout(closeAsk); closeAsk = how === 'asked' ? 1 : 0; if (how === 'tray') hideApp(); else if (how === 'quit') sayBye(); });
+// the window went away while a song plays: the song shows for five seconds at the bottom right (never over a game that's starting)
+let peekT = 0; function songPeek() { clearTimeout(peekT); peekT = setTimeout(() => { if (hiddenNow() && trayS.on && trayS.peek !== false && !restState.game && !gamesRunning && !popWins.has('songs') && !miniWin?.isVisible()) songFlash(); }, 500); }
+
 function createWindow() {
   const win = mainWin = new BrowserWindow({
     width: 1400,
@@ -163,9 +194,9 @@ function createWindow() {
   win.loadFile(path.join(__dirname, 'index.html'));
   win.on('closed', () => { try { miniWin?.destroy(); } catch {} for (const w of popWins.values()) try { w.destroy(); } catch {} });
   win.on('close', (ev) => { // say goodbye first, then really quit
-    if (byeSaid || win.webContents.isDestroyed()) return;
-    ev.preventDefault(); byeSaid = true; win.webContents.send('app:bye');
-    setTimeout(() => { try { win.destroy(); } catch {} app.quit(); }, 2600);
+    if (byeSaid || win.webContents.isDestroyed()) return; ev.preventDefault();
+    if (trayS.close === 'tray' && tray) return hideApp(); if (trayS.close === 'quit' || !tray || closeAsk) return sayBye(); // (closed again while it was asking: it closes)
+    if (hiddenNow()) showApp(); win.webContents.send('app:askclose'); closeAsk = setTimeout(() => { closeAsk = 0; sayBye(); }, 2000); // (a page that doesn't answer never holds the window open)
   });
   // "Watch with me" → share my screen: friends see this window (with its sound), nothing else on the PC
   try {
@@ -183,7 +214,7 @@ function createWindow() {
   // Windows is shutting down or signing out: finish the last save and leave at once (it used to stay up to the end, starting its
   // helpers again and again while Windows was closing them: 300 crashes in 5 seconds)
   win.on('session-end', () => { byeSaid = true; log('Windows is closing'); Promise.race([saveQ, new Promise((r) => setTimeout(r, 1500))]).finally(() => app.exit(0)); });
-  win.once('ready-to-show', () => { if (process.argv.includes('--sb-min')) return win.minimize(); win.maximize(); win.show(); }); // (back from an update it was minimised for: it stays so)
+  win.once('ready-to-show', () => { trayDraw(); if (process.argv.includes('--sb-tray') && tray) return; if (process.argv.includes('--sb-min')) return win.minimize(); win.maximize(); win.show(); }); // (back from an update it was minimised for: it stays so)
   win.on('page-title-updated', (e) => e.preventDefault());
   // The whole interface scales with the window, so it looks right windowed, borderless or full screen
   // Ctrl + mouse wheel makes everything a little bigger or smaller (a few steps, remembered)
@@ -215,7 +246,7 @@ function createWindow() {
   let fitT = 0; const fitSoon = () => { clearTimeout(fitT); fitT = setTimeout(fit, 140); };
   // minimised: the background video and every animation stop (the app keeps running at full speed otherwise, for a video on a second screen)
   const away = (on) => { try { if (!win.isDestroyed()) win.webContents.send('win:away', on); } catch {} };
-  win.on('minimize', () => away(true)); win.on('hide', () => away(true));
+  win.on('minimize', () => { away(true); songPeek(); }); win.on('hide', () => { away(true); songPeek(); });
   for (const ev of ['restore', 'show', 'maximize', 'unmaximize']) win.on(ev, () => { away(false); fitSoon(); });
   win.on('resize', fitSoon); win.on('enter-full-screen', fitSoon); win.on('leave-full-screen', fitSoon);
   win.webContents.on('did-finish-load', fit);
@@ -1360,7 +1391,7 @@ ipcMain.handle('bt:battery', (_e, force) => {
   if (batteryPending) return batteryPending; // one query at a time
   // only scan while you're actually in the app: when it's minimized or you're in a game, skip the whole check
   // (no PowerShell, no helper) and hand back the last reading — this is the ~3s battery scan that was running anyway
-  if (mainWin && (mainWin.isMinimized() || isPaused())) return Promise.resolve(btCache.list);
+  if (mainWin && (hiddenNow() || isPaused())) return Promise.resolve(btCache.list);
   const fresh = (force && !isPaused()) || Date.now() - btCache.at > (isPaused() ? 10 : 5) * 60 * 1000; // during a game: PowerShell at most every 10 minutes
   const bt = fresh ? withTimeout(readBattery(), 25000, null).then((l) => { if (l) btCache = { at: Date.now(), list: l }; else log('battery: Bluetooth part too slow, using the last answer'); return btCache.list; }) : Promise.resolve(btCache.list);
   batteryPending = Promise.all([bt, withTimeout(padBatteries(), 9000, [])]).then(([btl, pads]) => {
@@ -2232,7 +2263,7 @@ function dockAsk(cmd) {
 }
 function dockPlace() {
   if (!mainWin || !dockRect || !dockShown) return Promise.resolve({ ok: false });
-  if (mainWin.isMinimized()) return dockAsk('hide');
+  if (hiddenNow()) return dockAsk('hide');
   const cb = mainWin.getContentBounds();
   const z = mainWin.webContents.getZoomFactor() || 1;
   const dip = { x: Math.round(cb.x + dockRect.x * z), y: Math.round(cb.y + dockRect.y * z), width: Math.round(dockRect.width * z), height: Math.round(dockRect.height * z) };
@@ -2262,7 +2293,7 @@ let dockMoveT = 0;
 const dockFollow = () => { if (dockShown) { clearTimeout(dockMoveT); dockMoveT = setTimeout(dockPlace, 30); } };
 function hookDock(w) {
   for (const ev of ['move', 'resize', 'maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen', 'restore']) w.on(ev, dockFollow);
-  w.on('minimize', () => { if (dockShown) dockAsk('hide'); });
+  for (const ev of ['minimize', 'hide']) w.on(ev, () => { if (dockShown) dockAsk('hide'); });
   w.on('close', () => { if (dockProc) { try { dockProc.stdin.write('release\n'); } catch {} } });
 }
 app.on('will-quit', () => { try { dockProc?.stdin.end(); } catch {} });
@@ -2349,7 +2380,7 @@ async function applyWhenFree() {
     if (!updReady && now !== srcFirst && Date.now() - srcAt > (TEST_COPY ? 5000 : 3 * 60000)) { updReady = Date.now(); log('new files in the project folder'); }
   }
   if (!updReady || emuInstalling || capWin) return;
-  const min = mainWin.isMinimized(), idle = require('electron').powerMonitor.getSystemIdleTime();
+  const min = hiddenNow(), gone = min && !mainWin.isMinimized(), idle = require('electron').powerMonitor.getSystemIdleTime();
   const opening = Date.now() - STARTED_AT < 90000;
   if (!opening && !(min ? idle >= 20 : idle >= (mainWin.isFocused() ? 240 : 120))) return;
   if (Date.now() - (remoteApi?.lastUse?.() || 0) < 120000) return; // the phone page is open
@@ -2359,7 +2390,7 @@ async function applyWhenFree() {
     if (busy) return;
     log('update goes in now', opening ? '(just opened)' : `(nobody here for ${idle} s${min ? ', minimised' : ''})`);
     mainWin.webContents.send('update:apply'); await nap(1300); await Promise.race([saveQ, nap(1500)]);
-    byeSaid = true; app.relaunch(relaunchArgs('--sb-updated', min && '--sb-min')); app.exit(0);
+    byeSaid = true; app.relaunch(relaunchArgs('--sb-updated', min && '--sb-min', gone && '--sb-tray')); app.exit(0);
   } finally { applying = false; }
 }
 setInterval(() => applyWhenFree().catch((e) => log('update apply failed', e.message)), 5000);
@@ -3250,11 +3281,12 @@ function miniOpen(flash) {
   miniWin.on('closed', () => { miniWin = null; clearTimeout(miniT); try { mainWin?.webContents.send('mini:cmd', 'closed'); } catch {} }); miniWin.loadFile(path.join(__dirname, 'mini.html')); return true;
 }
 function miniSaved() { try { const b = JSON.parse(fs.readFileSync(MINI_FILE(), 'utf8')); return screen.getAllDisplays().some((d) => b.x > d.bounds.x - 50 && b.x < d.bounds.x + d.bounds.width - 60 && b.y >= d.bounds.y - 10 && b.y < d.bounds.y + d.bounds.height - 40) ? b : null; } catch { return null; } }
+const songFlash = () => { miniOpen(true); mainWin?.webContents.send('mini:cmd', 'flash'); };
 ipcMain.handle('mini:open', (_e, flash) => miniOpen(!!flash));
 // the key itself, wherever you are. '' = none. Answers whether Windows gave it (another program may hold it)
 let songKey = ''; ipcMain.handle('song:hotkey', (_e, k) => {
   try { if (songKey) globalShortcut.unregister(songKey); } catch {} songKey = ''; if (!k) return true;
-  try { if (globalShortcut.register(k, () => { if (miniFlash && miniWin?.isVisible()) { clearTimeout(miniT); miniWin.hide(); mainWin?.webContents.send('mini:cmd', 'hidden'); return; } miniOpen(true); mainWin?.webContents.send('mini:cmd', 'flash'); })) { songKey = k; return true; } } catch (e) { log('song key', e.message); } return false;
+  try { if (globalShortcut.register(k, () => { if (miniFlash && miniWin?.isVisible()) { clearTimeout(miniT); miniWin.hide(); mainWin?.webContents.send('mini:cmd', 'hidden'); return; } songFlash(); })) { songKey = k; return true; } } catch (e) { log('song key', e.message); } return false;
 });
 ipcMain.handle('mini:close', () => { try { miniWin?.close(); } catch {} return true; });
 ipcMain.on('mini:state', (_e, s) => { try { miniWin?.webContents.send('mini:state', s); } catch {} });

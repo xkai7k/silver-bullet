@@ -118,7 +118,7 @@ const hook = function () {
   setInterval(tick, 500); document.addEventListener('timeupdate', (e) => { const v = e.target; if (ab ? v.currentTime >= ab[1] : v.duration && v.duration - v.currentTime < .8) tick(); }, true);
   const S = window.__sbMus = {
     hold(o) { cur = o; held = true; want = false; tick(); return true; },
-    load(o) { if (!cur || cur.id !== o.id) ab = null; held = false; cur = o; if (fade) mult = .15; rose = 0; at = Number(o.at) || 0; want = true; over = false; since = Date.now(); if (hooked) go(); if (ms) try { ms.metadata = new MediaMetadata({ title: o.t, artist: o.a, album: o.al || '', artwork: o.th ? [{ src: o.th }] : [] }); } catch {} return true; },
+    load(o) { if (!cur || cur.id !== o.id) ab = null; held = false; cur = o; if (fade) mult = .15; rose = 0; at = Number(o.at) || 0; want = true; over = false; since = Date.now(); if (hooked) go(); for (const n of [90, 220, 380]) setTimeout(tick, n); if (ms) try { ms.metadata = new MediaMetadata({ title: o.t, artist: o.a, album: o.al || '', artwork: o.th ? [{ src: o.th }] : [] }); } catch {} return true; },
     get() { const p = mp(); if (!cur) return { ok: true, none: true }; const ad = p && isAd(p); return { ok: true, title: cur.t, artist: cur.a, album: cur.al || '', thumb: cur.th || '', pos: p && !ad ? p.getCurrentTime() || 0 : 0, dur: (p && !ad && p.getDuration()) || cur.d || 0, updated: Date.now(), playing: want && !over }; },
     key(k) {
       const p = mp();
@@ -126,7 +126,7 @@ const hook = function () {
       if (k === 'next' || k === 'prev') { say({ e: 'key', k }); return true; }
       want = k === 'play'; nudges = 0; try { if (want) p.playVideo(); else p.pauseVideo(); } catch {} tick(); return true;
     },
-    seek(t) { try { mp().seekTo(t, true); } catch {} over = false; tick(); return true; },
+    seek(t) { try { mp().seekTo(t, true); } catch {} over = false; tick(); setTimeout(tick, 120); return true; },
     vol(v) { vol = Math.round(Math.max(0, Math.min(1, v)) * 100); const p = mp(); if (p) loud(p); say({ e: 'vol', vol }); return true; },
     rate(x) { rate = Number(x) || 1; tick(); return true; }, ab(x) { ab = x; if (x) S.seek(x[0]); return true; }, fade(x) { fade = !!x; return true; },
     fx(o) { fx = o; sound(); return true; }, info() { const p = mp(); let s = {}; try { s = p.getStatsForNerds() || {}; } catch {} let level = null; if (A) { const d = new Float32Array(2048); A.meter.getFloatTimeDomainData(d); level = +Math.sqrt(d.reduce((x, y) => x + y * y, 0) / d.length).toFixed(4); } return { codecs: s.codecs, ctx: A?.c.state, on: !!fx?.on, level }; },

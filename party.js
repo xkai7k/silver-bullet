@@ -278,11 +278,12 @@
 
   // ---- your side: the panel and the "watching with you" strip ----
   function toastP(m) { try { window.toast ? window.toast(m) : null; } catch {} const t = $('#toast'); if (t && !window.toast) { t.textContent = m; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 2600); } }
+  const PARTY_IC = '<svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="9" r="3.200"/><path d="M3.500 19c.400-3.200 2.700-5 5.500-5s5.100 1.800 5.500 5M15.500 6.200a3 3 0 0 1 0 5.600M17 14.300c2 .600 3.200 2.200 3.500 4.700"/></svg>';
   function drawViewers() {
     // it's told on the "watch with me" button itself (a strip of its own used to stay over the video, in full screen too)
     const btn = $('#wvParty'); if (!btn) return;
     const names = party ? [...party.guests.values()].filter(isOpen).map((g) => g.name) : [];
-    btn.innerHTML = party ? `<span class="pb-dot ${party.sharing ? 'live' : party.online ? 'on' : ''}"></span>👥 تابع معي${names.length ? ` <b>${names.length}</b>` : ''}` : '👥 تابع معي';
+    btn.innerHTML = party ? `<span class="pb-dot ${party.sharing ? 'live' : party.online ? 'on' : ''}"></span>${PARTY_IC}<span>تابع معي</span>${names.length ? ` <b>${names.length}</b>` : ''}` : PARTY_IC + '<span>تابع معي</span>';
     btn.title = !party ? 'خل غيرك يتابع معك برابط أو باركود' : names.length ? names.join('، ') : 'محد دخل للحين';
     drawPanel();
   }

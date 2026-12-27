@@ -68,11 +68,14 @@
   }
   const up = () => { musTell(); js(`vol(${D().vol / 100})`); sendFx(); sendMore(); send(); if (clip) js(`clip(true, ${!!bg && !fs})`); };
   const dropNext = () => { nxt?.remove(); nxt = null; };
+  // the song you just left stays open, silent, for a little while: going back to it (or forward again) is at once
+  let bak = null, bakT = 0, skipAt = 0, startAt = 0; const dropBak = () => { clearTimeout(bakT); bak?.remove(); bak = null; };
+  function park(w) { if (!w) return; if (w === bak) return; dropBak(); if (!w.isConnected || !w._ready || clip || pip || scReal(w._v) || w._v === wv?._v) return w.remove(); bak = w; w._hold = true; w.classList.add('next'); try { w.setAudioMuted(true); } catch {} run1(w, `hold(${JSON.stringify({ v: w._v })})`); bakT = setTimeout(dropBak, 45e3); }
   function engine(v) { if (wv && wv === musWv && wv.isConnected) return; ready = false; wv = musWv = view(v); }
-  function take() { const old = wv; wv = musWv = nxt; nxt = null; wv._hold = false; wv.classList.remove('next'); ready = wv._ready; if (old && old !== wv) old.remove(); try { wv.setAudioMuted(false); } catch {} if (ready) up(); }
-  function fresh(v) { const old = wv; ready = false; wv = musWv = view(v); old?.remove(); } // (a new page, never the old one sent elsewhere: YouTube Music refuses to leave a page that's playing)
+  function take(w = nxt) { const old = wv; if (w === nxt) nxt = null; if (w === bak) { clearTimeout(bakT); bak = null; } wv = musWv = w; wv._hold = false; wv.classList.remove('next'); ready = wv._ready; if (old && old !== wv) park(old); try { wv.setAudioMuted(false); } catch {} if (ready) up(); }
+  function fresh(v) { const old = wv; ready = false; wv = musWv = view(v); park(old); } // (a new page, never the old one sent elsewhere: YouTube Music refuses to leave a page that's playing)
   function load(v) { // the page that makes the sound, on this song
-    if (nxt && nxt._v !== v) dropNext(); if (nxt) return take(); if (!wv || !wv.isConnected || wv !== musWv) return engine(v); if (wv._v === v && ready) return send();
+    if (bak && bak._v === v && bak._ready && bak.isConnected) { dropNext(); return take(bak); } if (nxt && nxt._v !== v) dropNext(); if (nxt) return take(); if (!wv || !wv.isConnected || wv !== musWv) return engine(v); if (wv._v === v && ready) return send();
     fresh(v);
   }
   async function prepare() { // the next song's page, before it's needed
@@ -80,7 +83,7 @@
     if (!x.v) { const m = await ask('match', { t: { t: x.t, a: x.a, d: x.d } }); if (!m) return; Object.assign(x, { v: m.v, th: m.th || x.th, d: x.d || m.d }); } if (clip) await findClip(x); if (me !== seq || !st.on) return;
     if (x.u) scUrl.set(x.v, x.u); const v = playV(x); if (v === wv?._v || nxt?._v === v) return; dropNext(); nxt = view(v, true);
   }
-  const stopEngine = () => { spStop(); dropNext(); if (wv) { wv.remove(); if (musWv === wv) musWv = null; wv = null; ready = false; musTell(); } };
+  const stopEngine = () => { spStop(); dropNext(); dropBak(); if (wv) { wv.remove(); if (musWv === wv) musWv = null; wv = null; ready = false; musTell(); } };
   function send() { const c = cur(); if (!ready || !c?.v) return; const at = resumeAt; resumeAt = 0; js(`load(${JSON.stringify({ v: playV(c), id: c.v, t: c.t, a: c.a, al: c.al || '', d: c.d || 0, th: art(c, 500), at })})`); }
   let heardOf = null; const count = () => { const c = heardOf;  if (heardAt) { heard += (Date.now() - heardAt) / 1000; heardAt = 0; } if (c?.v && heard >= 20) ytStat({ v: c.v, t: c.t, a: c.a, th: c.th, sec: heard }); heard = 0; };
 
@@ -94,6 +97,8 @@
     if (!c.v) { const m = await ask('match', { t: { t: c.t, a: c.a, d: c.d } }); if (me !== seq) return; if (!m) { return failed('ما لقيت'); } Object.assign(c, { v: m.v, th: m.th || c.th, d: c.d || m.d }); paint(true); }
     D().recent = [slim(c), ...(D().recent || []).filter((x) => !same(x, c))].slice(0, 60); save(); keepQ();
     if (clip && !(await findClip(c)) && me === seq) { paint(); musPlace(); } if (me !== seq) return;
+    // pressing "next" several times quickly: only the song you stop at is opened
+    if (Date.now() - startAt < 700 && wv && nxt?._v !== playV(c) && bak?._v !== playV(c)) { startAt = Date.now(); js("key('pause')"); await new Promise((ok) => setTimeout(ok, 300)); if (me !== seq) return; } startAt = Date.now();
     if (pip) pipAt = Date.now(); load(playV(c));
     tellApp(); if (nowTab === 'lyr') loadLyrics();
     if (D().more !== false && !rep() && Q.length - qi <= 2) fill();
@@ -115,7 +120,7 @@
       if (m.dur > 1 && !m.ad && m.v === c.v && Math.abs((c.d || 0) - m.dur) > 1) c.d = Math.round(m.dur);
       if (m.on && !m.wait && !m.ad) heardAt ||= Date.now(); else if (heardAt) { heard += (Date.now() - heardAt) / 1000; heardAt = 0; }
       if (was !== m.on) { tellApp(); keepQ(); rest(); }
-      if (m.on && !m.wait && !m.ad && m.dur > 0 && m.dur - m.pos < 32 && m.dur - m.pos > 1) prepare();
+      if (m.on && !m.wait && !m.ad && m.dur > 0 && m.dur - m.pos > 1 && (m.dur - m.pos < 32 || (Date.now() - skipAt < 40e3 && m.pos > 1))) prepare();
       return paint();
     }
     if (m.e === 'stuck') { // it went quiet in the middle: a fresh page, at the same second
@@ -164,13 +169,13 @@
     const add = l.filter((x) => !Q.some((y) => same(x, y))).slice(0, 25).map((x) => ({ ...slim(x), auto: true })); if (add.length) { Q.push(...add); keepQ(); drawQueue(); }
   }
   async function next(auto, skipBad) {
-    if (!Q.length) return; if (arm && Q.length > 1) return armNow(); arm = null;
+    if (!Q.length) return; if (!auto) skipAt = Date.now(); if (arm && Q.length > 1) return armNow(); arm = null;
     if (auto && !skipBad && rep() === 'one') return start();
     if (qi + 1 >= Q.length && D().more !== false && rep() !== 'all') await fill();
     if (qi + 1 < Q.length) qi++; else if (rep() === 'all') qi = 0; else { st.on = st.wait = false; js("key('pause')"); count(); paint(); tellApp(); return; }
     start();
   }
-  function prev() { if (pos() > 4 || qi <= 0) return seek(0); qi--; start(); }
+  function prev() { skipAt = Date.now(); if (pos() > 4 || qi <= 0) return seek(0); qi--; start(); }
   function seek(t) { t = Math.max(0, t); st.pos = t; st.at = Date.now(); if (sp || (wv && ready)) js(`seek(${t})`); else resumeAt = t; paint(); }
   function toggle(want) {
     if (!cur()) return openPanel();
@@ -532,7 +537,7 @@
   let drag = false;
   function paintTime() {
     const r = $$('.tn-bar input'), d = st.dur || cur()?.d || 0, p = drag ? Number(r.value) : pos(); r.max = Math.max(1, d); if (!drag) r.value = p; r.style.setProperty('--p', (d ? p / d * 100 : 0) + '%');
-    if (D().skin === 'cd') root.style.setProperty('--at', (d ? Math.min(1, p / d) : 0).toFixed(3));
+    if (D().skin === 'cd') { const at = (d ? Math.min(1, p / d) : 0).toFixed(3), g = $$('.tn-armg'); if (g._at !== at) { g._at = at; g.style.setProperty('--at', at); } }
     const [a, b] = root.querySelectorAll('.tn-bar span'); const ta = fmtClock(p), tb = fmtClock(d); if (a.textContent !== ta) a.textContent = ta; if (b.textContent !== tb) b.textContent = tb;
     const em = $$('.tn-bar em'), t = st.ad && st.on ? 'إعلان من يوتيوب، ثواني وتبدأ' : ''; const key = t + st.skip; if (em.dataset.k !== key) { em.dataset.k = key; em.innerHTML = t ? esc(t) + (st.skip ? ' <button class="btn ghost sm" data-act="skipad">تخطي</button>' : '') : ''; }
     if (nowTab === 'lyr') lyricNow(p);
@@ -540,11 +545,12 @@
   const setVol = (v) => { D().vol = Math.max(0, Math.min(100, v)); js(`vol(${D().vol / 100})`); paintVol(); clearTimeout(setVol.t); setVol.t = setTimeout(save, 600); };
   const linkOf = (x) => (isSc(x?.v) ? x.u || '' : x?.v ? 'https://music.youtube.com/watch?v=' + x.v : '');
   const paintVol = () => { const v = $$('.tn-vol input'); v.value = D().vol ?? 70; v.style.setProperty('--p', v.value + '%'); };
+  let qShow = 24;
   function drawQueue() {
-    if (nowTab !== 'q') return; if (lift) { lift.again = 1; return; } const top = low.scrollTop, from = Math.max(0, qi), l = Q.slice(from, from + 60);
+    if (nowTab !== 'q') return; if (lift) { lift.again = 1; return; } const top = low._top || 0, from = Math.max(0, qi), l = Q.slice(from, from + qShow);
     const autoAt = l.findIndex((x, n) => n > 0 && x.auto);
     low.innerHTML = l.length > 1 ? l.slice(1).map((x, n) => (n + 1 === autoAt ? '<h4>شبيهات باللي تسمعه</h4>' : '') + row(x, 'q', from + 1 + n)).join('') : `<p class="tn-hint">${cur() ? 'ما بعدها شي. اضغط ⋯ على أي أغنية واختر "ضيفها للطابور"' : 'الأغاني اللي بعدها تطلع هنا'}</p>`;
-    low.scrollTop = top;
+    if (top) low.scrollTop = top;
   }
   async function loadLyrics() {
     const c = cur(); if (!c) { low.innerHTML = '<p class="tn-hint">شغّل أغنية وتطلع كلماتها هنا</p>'; return; }
@@ -638,6 +644,7 @@
   root.addEventListener('contextmenu', (e) => { const r = e.target.closest('.tn-row'); if (r) return songMenu(e, songAt(r), r.dataset.l); const c = e.target.closest('[data-go]'); if (c) return cardMenu(e, JSON.parse(c.dataset.go)); if (e.target.closest('.tn-now') && cur()) songMenu(e, cur(), ''); });
   root.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.classList?.contains('tn-row')) { e.preventDefault(); e.target.click(); } });
   body.addEventListener('scroll', moreRows, { passive: true });
+  low.addEventListener('scroll', () => { low._top = low.scrollTop; if (nowTab === 'q' && !lift && qShow < 200 && Q.length - qi > qShow && low.scrollTop + low.clientHeight * 2 > low.scrollHeight) { qShow += 40; drawQueue(); } }, { passive: true });
   // hold a song (or just pull it with the mouse) and move it up or down: in your lists, in what you liked and in the queue
   let lift = null;
   const canLift = (r) => !sel && (r.dataset.l === 'q' || (['mine', 'liked'].includes(view_.k) && !!open_ && reg[Number(r.dataset.l)] === open_.tracks));
@@ -680,7 +687,7 @@
   function spin() {
     if (!isDeck()) { if (plate.l.length) { cancelAnimationFrame(plate.raf); plate.raf = 0; plate.l.forEach((x) => x.cancel()); plate.l = []; plate.doc = null; } if (spun) { spun = 0; disc.querySelectorAll('.tn-vin, img, i').forEach((x) => { x.style.rotate = ''; }); } return; }
     const on = !!(cur() && st.on && !root.classList.contains('held') && !root.classList.contains('clip') && root.isConnected && !document.body.matches('.sb-rest, .afk') && !matchMedia('(prefers-reduced-motion: reduce)').matches);
-    if (plate.doc !== root.ownerDocument) { if (!on) return; const at = plate.l[0]?.currentTime || 0; plate.l.forEach((x) => x.cancel()); plate.doc = root.ownerDocument; plate.l = [...disc.querySelectorAll('.tn-vin, img, i')].map((x) => { const a = x.animate([{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }], { duration: 2400, iterations: Infinity }); a.pause(); a.currentTime = at; return a; }); plate.rate = 0; }
+    if (plate.doc !== root.ownerDocument) { if (!on) return; const at = plate.l[0]?.currentTime || 0; plate.l.forEach((x) => x.cancel()); plate.doc = root.ownerDocument; plate.l = [...disc.querySelectorAll('.tn-vin, img, i')].map((x) => { const a = x.animate([{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }], { duration: 2400, iterations: Infinity, easing: data.settings.lite ? 'steps(72)' : 'linear' }); a.pause(); a.currentTime = at; return a; }); plate.rate = 0; }
     
     if (root.classList.contains('held')) { cancelAnimationFrame(plate.raf); plate.raf = 0; plate.rate = plate.to = 0; plate.l.forEach((x) => x.pause()); return; }
     plate.to = on ? 1 : 0; if (plate.raf || plate.rate === plate.to) return; let was = performance.now(); if (on) plate.l.forEach((x) => x.play());
@@ -751,7 +758,7 @@
   const popMenu = (e) => showCtx(e, [{ label: window.POP.has('songs') ? 'رجّعها للبرنامج' : 'نافذة لحالها', run: popSongs }, { label: mini || pip ? 'سكّر النافذة الصغيرة' : clip && hasClip(cur()) ? 'الكليب فوق كل شي' : 'نافذة صغيرة فوق كل شي', run: popOut }]);
   window.POP?.grab(root.querySelector('.tn-top'), popSongs);
   function toMini() {
-    if (!mini && !flash) return; const c = cur(), g = getComputedStyle(root.isConnected ? root : document.body), v = (n, d) => g.getPropertyValue(n).trim() || d, lines = lyr?.of === c?.v ? lyr.l : miniL?.of === c?.v ? miniL.l : null; if (c?.v && !lines && miniL?.of !== c.v) { miniL = { of: c.v, l: null }; ask('lyrics', { t: { v: c.v, t: c.t, a: c.a, d: c.d } }).then((r) => { if (miniL.of === c.v && r?.lines?.length) { miniL.l = r.lines; toMini(); } }); }
+    if (!mini && !flash) return; const c = cur(), g = getComputedStyle(root.isConnected ? root : document.body), v = (n, d) => g.getPropertyValue(n).trim() || d, lines = !c ? null : lyr?.of === c.v ? lyr.l : miniL?.of === c.v ? miniL.l : null; if (c?.v && !lines && miniL?.of !== c.v) { miniL = { of: c.v, l: null }; ask('lyrics', { t: { v: c.v, t: c.t, a: c.a, d: c.d } }).then((r) => { if (miniL.of === c.v && r?.lines?.length) { miniL.l = r.lines; toMini(); } }); }
     const s = { flash, vol: D().vol ?? 70, next: Q[qi + 1]?.t || '', t: c?.t || (rtl() ? 'ما فيه شي شغّال' : 'Nothing playing'), a: c?.a || '', th: art(c, 226), on: st.on, wait: st.wait, dur: st.dur || c?.d || 0, liked: isLiked(c), shuffle: !!D().shuffle, rep: rep(), rate, rtl: rtl(), q: Q.slice(qi + 1, qi + 16).map((x, n) => ({ t: x.t, a: x.a, th: art(x, 120), i: qi + 1 + n })), css: { '--p': v('--panel', '#12151c'), '--t': v('--panel-text', '#f3f5fa'), '--a': v('--accent', '#7aa2ff'), '--at': v('--accent-text', '#0b0f17') } };
     const k = JSON.stringify(s) + !!lines, p = pos(); if (k === miniKey && Math.abs(p - (miniAt.p + (st.on && !st.wait ? (Date.now() - miniAt.t) / 1000 * rate : 0))) < 1.5) return; miniKey = k; miniAt = { p, t: Date.now() }; pv.miniState?.({ ...s, pos: p, lines });
   }

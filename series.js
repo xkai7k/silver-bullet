@@ -4,7 +4,11 @@
   const S = (window.Series = {});
   const prog = () => (data.seriesProgress ||= {});      // file -> { t, d, at }
   const showState = () => (data.seriesLast ||= {});     // show dir -> last file
-  let shows = [];
+  let shows = [], scanKey = '', scanAt = 0, scanning = null;
+  // The folders are read off the disk once, then kept: every redraw of the page (and every "carry on") used to read them all again.
+  // Older than a minute: what's known is used right away, and they're read again behind it
+  const scan = (folders) => (scanning ||= pv.seriesScan(folders || []).then((r) => { shows = r || []; scanKey = JSON.stringify(folders || []); scanAt = Date.now(); return shows; }).finally(() => { scanning = null; }));
+  const known = (folders) => scanAt && scanKey === JSON.stringify(folders || []);
   const fmt = (t) => fmtClock(t);
   const cleanEp = (n) => n.replace(/\.[^.]+$/, '').replace(/[._]+/g, ' ').replace(/\s*(1080p|720p|2160p|480p|x26[45]|hevc|web-?dl|bluray|webrip|hdtv|aac|ddp?5\.1|-\w+$).*$/i, '').trim();
   const epCode = (n) => { const m = /s(\d{1,2})\s*e(\d{1,3})/i.exec(n) || /(\d{1,2})x(\d{2,3})/.exec(n); return m ? `م${+m[1]} ح${+m[2]}` : ''; };
@@ -18,25 +22,35 @@
   };
   S.render = async (box, p) => {
     const folders = p.folders || [];
-    if (!folders.length) { box.innerHTML = '<div class="empty small">اضغط "＋ مجلد" واختر المجلد اللي فيه مسلسلاتك أو أفلامك. كل مجلد داخله يصير مسلسل لحاله، ويحفظ لك وين وقفت.</div>'; return; }
-    shows = await pv.seriesScan(folders);
-    if (!box.isConnected) return;
+    if (!folders.length) { box.innerHTML = '<p class="w-none">اضغط "أضف مجلد" واختر المجلد اللي فيه مسلسلاتك أو أفلامك. كل مجلد داخله يصير مسلسل لحاله، ويحفظ لك وين وقفت.</p>'; return; }
+    const look = () => JSON.stringify(shows.map((s) => [s.dir, s.poster, s.episodes.length])), was = known(folders) ? look() : null;
+    if (was !== null) draw(box, p, folders);
+    if (was !== null && Date.now() - scanAt < 60000) return;
+    if (scanning) await scanning.catch(() => {});
+    if (!known(folders) || Date.now() - scanAt > 60000) await scan(folders).catch(() => {});
+    if (box.isConnected && look() !== was) draw(box, p, folders);
+    if (box.isConnected && pageQuery.q) applySearch(p);
+  };
+  function draw(box, p, folders) {
     if (!shows.length) { box.innerHTML = '<div class="empty small">ما لقيت فيديوهات في المجلدات اللي اخترتها.</div>'; return; }
-    box.innerHTML = `<div class="series-row">${shows.map((sh, n) => {
+    box.innerHTML = `<div class="w-grid series-row">${shows.map((sh, n) => {
       const last = showState()[sh.dir], lp = last && prog()[last];
       const done = sh.episodes.filter((e) => (prog()[e.file]?.t || 0) > (prog()[e.file]?.d || 1) * 0.9).length;
       const pct = lp && lp.d ? Math.round((lp.t / lp.d) * 100) : 0;
+      const seen = !sh.movie && done ? `شفت ${done} من ${sh.episodes.length}` : sh.movie ? 'فيلم' : cnt(sh.episodes.length, 'حلقة');
       return `<div class="show" tabindex="0" data-show="${n}" title="${esc(sh.name)}">
-        <div class="show-poster" style="--h:${hue(sh.name)}">${sh.poster ? `<img src="${esc(toImageUrl(sh.poster))}" alt="">` : `<span>${esc(sh.name)}</span>`}
-          ${last ? `<i class="show-bar" style="--p:${pct}%"></i>` : ''}<b class="show-count">${sh.movie ? 'فيلم' : `${done}/${sh.episodes.length}`}</b></div>
-        <div class="label">${esc(sh.name)}</div>
-        <div class="sub">${last ? `كمّل: ${esc(epCode(last.split(/[\\/]/).pop()) || cleanEp(last.split(/[\\/]/).pop()))}` : sh.movie ? '' : `${cnt(sh.episodes.length, 'حلقة')}`}</div>
+        <div class="show-poster" style="--h:${hue(sh.name)}">${sh.poster ? `<img src="${esc(toImageUrl(sh.poster))}" alt="" loading="lazy" decoding="async">` : `<span dir="auto">${esc(sh.name)}</span>`}</div>
+        <div class="w-tx"><div class="label" dir="auto">${esc(sh.name)}</div>
+          ${last && !sh.movie ? `<div class="w-ep" dir="auto">${esc(S.epName(last))}</div>` : ''}<div class="sub">${seen}</div>
+          ${pct ? `<i class="w-bar" style="--p:${pct}%"></i>` : ''}</div>
       </div>`;
     }).join('')}</div>
     <div class="series-dirs">${folders.map((f, i) => `<span class="sdir" dir="ltr">${esc(f)}<button data-rm="${i}" title="شيل المجلد">✕</button></span>`).join('')}</div>`;
     box.querySelectorAll('[data-show]').forEach((el) => { el.onclick = () => openShow(shows[Number(el.dataset.show)]); });
     box.querySelectorAll('[data-rm]').forEach((b) => b.onclick = () => { p.folders.splice(Number(b.dataset.rm), 1); save(); renderPage(); });
-  };
+  }
+  // "الموسم 1 • الحلقة 3" out of a file's name, or the name itself
+  S.epName = (file) => { const n = String(file).split(/[\\/]/).pop(), m = /s(\d{1,2})\s*e(\d{1,3})/i.exec(n) || /(\d{1,2})x(\d{2,3})/.exec(n); return m ? `الموسم ${+m[1]} • الحلقة ${+m[2]}` : cleanEp(n); };
 
 
   // ---------- take episodes to the phone / iPad (download over Wi-Fi, watch later without the PC) ----------
@@ -116,7 +130,10 @@
   document.body.appendChild(pl);
   const video = pl.querySelector('video');
   video.controls = true;
-  let cur = null, curShow = null, saveT = 0;
+  let cur = null, curShow = null, saveT = 0, liveT = 0;
+  // the bar over the picture (and the pointer) leave once the mouse rests, and come back when it moves
+  const live = () => { pl.classList.add('live'); clearTimeout(liveT); liveT = setTimeout(() => { if (!pl.querySelector('.pl-top').matches(':hover')) pl.classList.remove('live'); }, 2600); };
+  pl.addEventListener('pointermove', live); pl.addEventListener('focusin', live);
   const look = () => window.__sbQ?.(pl.hidden ? 0 : vqLook(), 0, video, vqPc?.max); // ✨ (quality.js)
   window.__sbqTell = async (px, part) => { pv.lookHeavy?.(px, part); await vqRead(); look(); };
   function play(sh, ep) {
@@ -194,7 +211,7 @@
   pl.querySelector('[data-vq]').onclick = (e) => { e.stopPropagation(); vqMenu(e, look()?.h, look); };
   pl.querySelector('[data-next]').onclick = () => { const n = nextEp(); if (n) { remember(); play(curShow, n); } };
   window.addEventListener('keydown', (e) => {
-    if (pl.hidden) return;
+    if (pl.hidden) return; live();
     if (e.key === 'Escape' || e.key === 'Backspace') { e.preventDefault(); e.stopImmediatePropagation(); close(); }
     else if (e.key === ' ') { e.preventDefault(); e.stopImmediatePropagation(); video.paused ? video.play() : video.pause(); }
     else if (e.key === 'ArrowLeft') { e.stopImmediatePropagation(); video.currentTime = Math.max(0, video.currentTime - 10); }
@@ -204,15 +221,16 @@
   S.close = close;
   // for the home screen's "continue watching" row
   S.resumeList = () => Object.entries(showState()).map(([dir, file]) => ({ dir, file, p: prog()[file] })).filter((x) => x.p && x.p.t > 30 && x.p.t < x.p.d * 0.95).sort((a, b) => (b.p.at || 0) - (a.p.at || 0)).slice(0, 4);
-  S.posterOf = (dir) => window.showPoster?.(dir) || '';
+  S.posterOf = (dir) => shows.find((x) => x.dir === dir)?.poster || window.showPoster?.(dir) || '';
   S.resume = async (dir) => {
     const w = data.pages.find((p) => p.id === 'watch'); if (!w) return;
-    shows = await pv.seriesScan(w.folders || []);
-    const sh = shows.find((x) => x.dir === dir); if (!sh) return toast('ما لقيت المجلد');
+    const sh = await find(dir); if (!sh) return toast('ما لقيت المجلد');
     play(sh, sh.episodes.find((e) => e.file === showState()[dir]) || sh.episodes[0]);
   };
+  const find = async (dir) => { const at = () => shows.find((x) => x.dir === dir); if (!at()) await scan(page('watch')?.folders).catch(() => {}); return at(); };
+  S.openDir = async (dir) => { const sh = await find(dir); sh ? openShow(sh) : toast('ما لقيت المجلد'); };
   // the phone: a fresh list of shows (with where you are in each), play one on the PC, and keep its progress
-  S.scanAll = async () => { const w = data.pages.find((p) => p.id === 'watch'); if (!w?.folders?.length) return []; return (shows = await pv.seriesScan(w.folders)); };
+  S.scanAll = async () => { const w = data.pages.find((p) => p.id === 'watch'); if (!w?.folders?.length) return []; return scan(w.folders); };
   S.playFile = async (dir, file) => {
     if (!shows.some((x) => x.dir === dir)) await S.scanAll();
     const sh = shows.find((x) => x.dir === dir); if (!sh) return toast('ما لقيت المجلد');

@@ -798,14 +798,7 @@ function drawPage() {
         <div class="group-title">📚 مكتبتي <small>ألعاب عندي بس مو مثبتة • ${owned.length}</small><button class="btn ghost sm" id="ownedSync" title="يقرأ مكتبة ستيم وإيبك من جهازك">⟳ جيب ألعابي من ستيم وإيبك</button></div>
         <div class="tiles portrait">${owned.map((i) => tileHtml(i, p)).join('')}<div class="tile add" id="addOwned"><div class="cover"><span class="initial">+</span></div><div class="label">لعبة عندي</div></div></div>`;
     } else if (p.id === 'watch' || p.type === 'watch') {
-      // favourites first (right-click → ⭐, or the star on the phone), then everything else
-      const favs = items.filter((i) => i.fav), rest = items.filter((i) => !i.fav);
-      body = `<div class="group-title">⭐ المفضلة <small>${favs.length}</small></div>
-        ${favs.length ? `<div class="tiles square">${favs.map((i) => tileHtml(i, p)).join('')}</div>` : '<p class="hint fav-hint">كليك يمين على أي موقع واختر "⭐ أضفه للمفضلة" عشان يطلع هنا.</p>'}
-        <div class="group-title">📺 الباقي <small>${rest.length}</small></div>
-        <div class="tiles square">${rest.map((i) => tileHtml(i, p)).join('')}${addTile}</div>
-        <div class="group-title">🎞️ مسلسلاتي وأفلامي <small>من مجلدات جهازك</small><span class="spacer"></span><button class="btn ghost sm" id="addSeriesDir">＋ مجلد</button></div>
-        <div id="seriesBox"><p class="hint">أدوّر في مجلداتك…</p></div>`;
+      body = window.Watch.html(p, items, addTile, currentFilter === 'all'); // watch.js
     } else {
       body = `<div class="tiles ${['games', 'emu', 'owned'].includes(p.type) ? 'portrait' : 'square'}">${items.map((i) => tileHtml(i, p)).join('')}${addTile}</div>`;
     }
@@ -831,12 +824,13 @@ function drawPage() {
   view.querySelectorAll('[data-rate]').forEach((el) => {
     el.onclick = (e) => { e.stopPropagation(); openRater(el.dataset.rate); };
   });
+  const watching = !!window.Watch?.is(p);
   view.querySelectorAll('[data-item]').forEach((el) => {
     const item = p.items.find((i) => i.id === el.dataset.item);
     if (!item) return;
-    const hover = () => { if (el.classList.contains('is-new')) { markSeen([item.id]); el.classList.add('seen-now'); setTimeout(() => { el.classList.remove('is-new', 'seen-now'); el.querySelector('.new-badge')?.remove(); const c = $('#clearNew'); const n = document.querySelectorAll('.tile.is-new').length; if (c) { if (n) c.textContent = `✓ شيل علامة "جديد" عن الكل (${n})`; else c.remove(); } }, 600); } setBackground(item.hero || item.image ? toImageUrl(item.hero || item.image) : ''); window.Music?.hoverItem(item); };
+    const hover = () => { if (el.classList.contains('is-new')) { markSeen([item.id]); el.classList.add('seen-now'); setTimeout(() => { el.classList.remove('is-new', 'seen-now'); el.querySelector('.new-badge')?.remove(); const c = $('#clearNew'); const n = document.querySelectorAll('.tile.is-new').length; if (c) { if (n) c.textContent = `✓ شيل علامة "جديد" عن الكل (${n})`; else c.remove(); } }, 600); } const bg = () => setBackground(item.hero || item.image ? toImageUrl(item.hero || item.image) : ''); clearTimeout(window._bgHoverT); if (watching) window._bgHoverT = setTimeout(() => { if (el.isConnected) bg(); }, 260); /* (only once the pointer rests: see the home cards) */ else bg(); window.Music?.hoverItem(item); };
     el.onmouseenter = hover; el.onfocus = hover;
-    el.onmouseleave = () => window.Music?.leaveItems();
+    el.onmouseleave = () => { if (watching) clearTimeout(window._bgHoverT); window.Music?.leaveItems(); };
     // Games open their detail screen first (play, rating, settings); apps and sites open straight away
     el.onclick = (ev) => {
       if (ev.shiftKey || ev.ctrlKey) { // pick several, then move or delete them together
@@ -858,7 +852,7 @@ function drawPage() {
       { label: 'فتح', run: () => launchItem(item) },
       ...(isGameItem(item, p) ? [{ label: 'قيّمها', run: () => openRater(item.id) }] : []),
       '-', { label: 'تعديل', run: () => openEditor(item.id) },
-      ...(p.id === 'watch' || p.type === 'watch' ? [{ label: item.fav ? 'إزالة من المفضلة' : 'إضافة للمفضلة', run: () => { item.fav = !item.fav; save(); renderPage(); pushRemote(); } }] : []),
+      ...(p.id === 'watch' || p.type === 'watch' ? [{ label: item.fav ? 'إزالة من المفضلة' : 'إضافة للمفضلة', run: () => { item.fav = !item.fav; save(); renderPage(); pushRemote(); } }, ...(isWeb(item.target) ? [{ label: window.Watch.isSite(item) ? 'نقله لقسم المسلسلات' : 'نقله لقسم المواقع', run: () => { item.kind = window.Watch.isSite(item) ? 'show' : 'site'; save(); renderPage(); } }] : [])] : []),
       { label: item.pinTop ? 'إلغاء التثبيت' : 'تثبيت أول الصفحة', run: () => { if (item.pinTop) delete item.pinTop; else item.pinTop = Date.now(); save(); renderPage(); pushRemote(); toast(item.pinTop ? `📍 ${item.name} صارت أول القائمة` : 'رجعت لمكانها'); } },
       { label: 'إضافة للشريط العلوي', run: () => window.SB?.pin(item.id) },
       ...((data.moods || []).length ? [{ label: 'إضافة لمزاج…', run: () => setTimeout(() => showCtx(e, data.moods.map((m) => ({ label: `${m.emoji || ''} ${m.name}${m.items.includes(item.id) ? ' ✓' : ''}`, run: () => { m.items = m.items.includes(item.id) ? m.items.filter((x) => x !== item.id) : [...m.items, item.id]; save(); toast(m.items.includes(item.id) ? `انضاف لمود ${m.name}` : `انشال من مود ${m.name}`); } }))), 0) }] : []),
@@ -905,6 +899,7 @@ function drawPage() {
   $('#addOwned')?.addEventListener('click', addOwnedGame);
   $('#ownedSync')?.addEventListener('click', () => importOwned(true));
   if ($('#seriesBox')) window.Series?.render($('#seriesBox'), p);
+  if (window.Watch?.is(p)) Watch.wire(p);
   $('#addSeriesDir')?.addEventListener('click', () => window.Series?.addFolder(p));
 }
 // ---------- Torrent library (Games ← 🧲): game torrents kept for later; one press downloads, unpacks and adds the game ----------
@@ -1045,9 +1040,10 @@ function applySearch(p) {
     const ok = !q || (it && (searchKey(it.name).includes(q) || searchKey(it.voice).includes(q) || soundsLike(it.name, pageQuery.q)));
     t.hidden = !ok; if (ok) hits++;
   });
-  view.querySelectorAll('.tile.add, #seriesBox, .series-dirs').forEach((t) => { t.hidden = !!q; });
+  view.querySelectorAll('.tile.add, .series-dirs').forEach((t) => { t.hidden = !!q; });
   // hide group titles whose row is now empty
   view.querySelectorAll('.group-title').forEach((g) => { const row = g.nextElementSibling; if (row?.classList.contains('tiles')) { const any = row.querySelector('.tile[data-item]:not([hidden])'); g.hidden = !!q && !any; row.hidden = !!q && !any; } });
+  if (window.Watch?.is(p)) hits += window.Watch.search(q);
   const c = $('#pgCount'); if (c) c.textContent = q ? `${hits}` : '';
   const nh = $('#noHits'); if (nh) nh.hidden = !q || hits > 0;
 }
@@ -1604,7 +1600,7 @@ pv.onWebDead?.((h) => {
   setTimeout(() => $('#wvMovedUrl')?.focus(), 50);
 });
 // a server that wanted its own window: a small button over the page opens it here (✕ or 15 s hides it)
-pv.onWebFill?.((w) => { if (w === 'page') return $('#webWrap').classList.remove('wv-peek'); if (!openItem || !wvFill) return; if (w === 'move' || w === 'drm') return wvFill[w](); if (/^gone:/.test(w)) return Number(w.slice(5)) === wvTab() ? wvCrash() : undefined; wvFill(w === 'on' ? true : w === 'off' ? false : undefined); });
+pv.onWebFill?.((w) => { if (w === 'page') { window.Watch.closeMenu?.(); return $('#webWrap').classList.remove('wv-peek'); } if (!openItem || !wvFill) return; if (w === 'move' || w === 'drm') return wvFill[w](); if (/^gone:/.test(w)) return Number(w.slice(5)) === wvTab() ? wvCrash() : undefined; wvFill(w === 'on' ? true : w === 'off' ? false : undefined); });
 pv.onWebPopup?.((u) => {
   const host = $('#wvHost'), wv = host?.querySelector('webview'); if (!wv || !/^https?:/i.test(u)) return;
   let h = ''; try { h = new URL(u).hostname.replace(/^www\./, ''); } catch {}
@@ -2019,16 +2015,17 @@ const PLAY_PAGE = /\/(watch|video|videos|play|player|movie|movies|film|films|tit
 // 😴 sleep timer for watching: after the chosen time (or at the end of the current episode) the player closes
 // on its own — it saves where you stopped first — so a late-night binge doesn't run till morning.
 const watchSleep = { timer: null, warn: null, mode: 0, afterEp: false };
-const SLEEP_STEPS = [{ m: 0, t: '😴' }, { m: 30, t: '😴 ٣٠' }, { m: 60, t: '😴 ٦٠' }, { m: 90, t: '😴 ٩٠' }, { m: -1, t: '😴 الحلقة' }];
-function clearWatchSleep() { clearTimeout(watchSleep.timer); clearTimeout(watchSleep.warn); watchSleep.timer = watchSleep.warn = null; watchSleep.mode = 0; watchSleep.afterEp = false; const b = $('#wvSleep'); if (b) b.textContent = '😴'; }
+const SLEEP_STEPS = [{ m: 0 }, { m: 30 }, { m: 60 }, { m: 90 }, { m: -1 }];
+const wvSleepTag = (t) => { const b = $('#wvSleep'); if (!b) return; b.querySelector('em').textContent = t || 'مطفي'; b.classList.toggle('on', !!t); $('#wvMore')?.classList.toggle('on', !!t); };
+function clearWatchSleep() { clearTimeout(watchSleep.timer); clearTimeout(watchSleep.warn); watchSleep.timer = watchSleep.warn = null; watchSleep.mode = 0; watchSleep.afterEp = false; wvSleepTag(''); }
 function cycleWatchSleep() {
   clearTimeout(watchSleep.timer); clearTimeout(watchSleep.warn); watchSleep.timer = watchSleep.warn = null; watchSleep.afterEp = false;
   watchSleep.mode = (watchSleep.mode + 1) % SLEEP_STEPS.length;
-  const s = SLEEP_STEPS[watchSleep.mode]; const b = $('#wvSleep'); if (b) b.textContent = s.t;
+  const s = SLEEP_STEPS[watchSleep.mode]; wvSleepTag(s.m === -1 ? 'آخر الحلقة' : s.m ? cnt(s.m, 'دقيقة') : '');
   if (s.m === 0) { toast('أُلغي مؤقّت النوم'); return; }
   if (s.m === -1) { watchSleep.afterEp = true; toast('😴 بيوقف بعد ما تخلص هالحلقة'); return; }
   toast(`😴 بيوقف بعد ${cnt(s.m, 'دقيقة')}`);
-  watchSleep.warn = setTimeout(() => toast('😴 باقي دقيقة ويوقف — اضغط 😴 لو تبي تكمّل'), Math.max(0, s.m - 1) * 60000);
+  watchSleep.warn = setTimeout(() => toast('😴 باقي دقيقة ويوقف — غيّره من ⋯ فوق لو تبي تكمّل'), Math.max(0, s.m - 1) * 60000);
   watchSleep.timer = setTimeout(() => { toast('😴 تصبح على خير'); if (!$('#webWrap').hidden) closeWeb(); }, s.m * 60000);
 }
 // ---------- The video out in a window of its own, while you use the rest of the app ----------
@@ -2070,7 +2067,7 @@ function openWeb(item, go) { // go: starts playing by itself
   const saved = item.lastUrl || item.target;
   const url = inElectron ? siteNow(saved) : saved; // the site moved before: straight to its new address, instead of loading the old one first
   const resumeAt = item.lastTime && item.lastUrl === saved ? item.lastTime : 0;
-  $('#wvTitle').textContent = item.name;
+  $('#wvTitle').textContent = item.name; window.Watch.title(item, item.lastNote, item.lastUrl);
   $('#wvUrl').value = url;
   const note = $('#wvNote');
   note.hidden = true; // no resume prompt: the episode just plays normally from where the site starts it
@@ -2170,7 +2167,7 @@ function openWeb(item, go) { // go: starts playing by itself
     wvAsk('🔒 هالفيديو محمي وما يشتغل هنا، افتحه بمتصفحك', () => { const u = curUrl(); item.external = true; save(); pv.openExternal(/^https?:/.test(u) ? u : item.target); closeWeb(); toast(`من الحين "${item.name}" يفتح في متصفحك. ترجّعه بكليك يمين عليه`, 6000); });
   }, 6000); };
   $('#wvLook').onclick = async (e) => vqMenu(e, (await wvLook())?.h, wvLook, true);
-  $('#wvOut').onclick = detachWatch; $('#wvSplit').onclick = () => (wvPop() ? attachWatch() : popWatch()); $('#wvSplit').textContent = wvPop() ? '↩ رجّعها' : '⧉ افصلها'; $('#wvFull').onclick = () => wvFill(); $('#wvFullX').onclick = () => wvFill(false); $('#wvFullX').hidden = true;
+  $('#wvOut').onclick = detachWatch; $('#wvSplit').onclick = () => (wvPop() ? attachWatch() : popWatch()); $('#wvSplit span').textContent = wvPop() ? 'رجّعها' : 'افصلها'; $('#wvFull').onclick = () => wvFill(); $('#wvFullX').onclick = () => wvFill(false); $('#wvFullX').hidden = true;
   // the next episode, or another server, while the screen is full: it's stretched again as soon as its video is there
   const refill = async (st) => { if (!filled || fillBusy || !st || st.k === fillK) return; fillBusy = true; try { if (await pv.videoFill(wcId, true).catch(() => false)) fillK = st.k; } finally { fillBusy = false; } };
   wv.addEventListener('did-navigate', () => { if (filled) fillK = '?'; });
@@ -2324,7 +2321,7 @@ function openWeb(item, go) { // go: starts playing by itself
   };
   wv.addEventListener('did-navigate-in-page', (e) => { if (e.isMainFrame) remember(e); });
   wv.addEventListener('page-title-updated', (e) => {
-    $('#wvTitle').textContent = `${item.name} — ${e.title}`;
+    $('#wvTitle').textContent = `${item.name} — ${e.title}`; window.Watch.title(item, e.title, curUrl());
     if (item._away) return; // a page on another site (a server): not the episode you're on
     if (!NOT_TITLE.test(e.title)) item.lastNote = e.title;
     save();
@@ -2461,7 +2458,7 @@ function openWeb(item, go) { // go: starts playing by itself
       killPick();
       if (w < 30 || h < 30) return; // too small → treat as a cancel
       try { zoomTo(l, t, w, h); } catch { return; }
-      toast('🔍 كبّرت الجزء اللي حددته — اضغط 🔍 ترجّع الحجم');
+      toast('🔍 كبّرت الجزء اللي حددته — اضغط زر التكبير ترجّع الحجم');
     };
   };
   clearWatchSleep(); $('#wvSleep').onclick = cycleWatchSleep; // fresh sleep timer each time you open a show
@@ -3477,7 +3474,7 @@ function openSettings(tab = 'general') {
   if (tab === 'phone') drawRemote();
   if (tab === 'keys') keysStatus();
   if (tab === 'plugins') drawPlugins();
-  if (tab === 'advanced') { pv.drivesList?.().then((ds) => { const sel = $('#advDrive'); if (!sel || !ds) return; sel.innerHTML = '<option value="">اسألني كل مرة</option>' + ds.map((x) => `<option value="${esc(x.root)}">${esc(x.root)} — فاضي ${(x.free / 1073741824).toFixed(0)} GB</option>`).join(''); sel.value = data.settings.installDrive || ''; }); drawDevice(); $('#advSongKey').textContent = SongKey.name(); $('#advLite').checked = !!data.settings.lite; $('#advTorGame').value = data.settings.torGame || ''; drawTurbo(); $('#advReduceFx').checked = !!data.settings.noBlur; $('#advAutoNext').checked = data.settings.autoNext !== false; $('#advSpWeb').checked = !!data.settings.spWeb; $('#advYtKey').value = data.settings.ytKey || ''; $('#advYtHint').textContent = data.settings.ytKey ? '✓ البحث واستيراد القوائم شغّال' : 'بدونه تقدر بس تلصق روابط يوتيوب. للبحث: فعّل YouTube Data API v3 في console.cloud.google.com وانسخ المفتاح.'; if ($('#advDiscordId')) { $('#advDiscordId').value = data.settings.discordId || ''; $('#advDcSong').checked = dcOn('dcSong') && !!dcId(); $('#advDcGame').checked = dcOn('dcGame') && !!dcId(); if (DISCORD_APP) $('#advDiscordId').closest('label').hidden = $('#advDiscordHint').hidden = true; } }
+  if (tab === 'advanced') { pv.drivesList?.().then((ds) => { const sel = $('#advDrive'); if (!sel || !ds) return; sel.innerHTML = '<option value="">اسألني كل مرة</option>' + ds.map((x) => `<option value="${esc(x.root)}">${esc(x.root)} — فاضي ${(x.free / 1073741824).toFixed(0)} GB</option>`).join(''); sel.value = data.settings.installDrive || ''; }); drawDevice(); $('#advSongKey').textContent = SongKey.name(); $('#advSongPeek').checked = data.settings.songPeek !== false; $('#advOnClose').value = data.settings.onClose || ''; $('#advLite').checked = !!data.settings.lite; $('#advTorGame').value = data.settings.torGame || ''; drawTurbo(); $('#advReduceFx').checked = !!data.settings.noBlur; $('#advAutoNext').checked = data.settings.autoNext !== false; $('#advSpWeb').checked = !!data.settings.spWeb; $('#advYtKey').value = data.settings.ytKey || ''; $('#advYtHint').textContent = data.settings.ytKey ? '✓ البحث واستيراد القوائم شغّال' : 'بدونه تقدر بس تلصق روابط يوتيوب. للبحث: فعّل YouTube Data API v3 في console.cloud.google.com وانسخ المفتاح.'; if ($('#advDiscordId')) { $('#advDiscordId').value = data.settings.discordId || ''; $('#advDcSong').checked = dcOn('dcSong') && !!dcId(); $('#advDcGame').checked = dcOn('dcGame') && !!dcId(); if (DISCORD_APP) $('#advDiscordId').closest('label').hidden = $('#advDiscordHint').hidden = true; } }
   $('#setLang').value = data.settings.lang || 'ar';
   if (tab === 'moods') window.renderMoodSettings?.($('#setMoods'));
   if (tab === 'controls') window.renderControlSettings?.($('#setControls'));
@@ -3756,18 +3753,25 @@ function dcGame(item) { if (!dcId() || (!item && !dcItem)) return; dcItem = item
 pv.onRest?.((m, why) => { if (m) { if (dcItem) return; const exe = String(why || '').toLowerCase().replace(/\.exe$/, ''), i = exe && !/^launch /.test(exe) && [...(page('games')?.items || []), ...(page('emu')?.items || [])].find((x) => isDrivePath(x.target) && x.target.toLowerCase().split(/[\\/]/).pop().replace(/\.exe$/, '') === exe); if (i) dcGame(i); } else if (why !== 'esc held') dcGame(null); });
 // ---------- A key of your choice brings the song's small window at the bottom right, from anywhere, for five seconds ----------
 const SongKey = {
-  get: () => data?.settings?.songKey ?? 'Control+Alt+M', name: (k = SongKey.get()) => (k ? k.replace('Control', 'Ctrl').replace(/\bnum(\d)/, 'Num $1').replace(/\+/g, ' + ') : 'بدون'),
+  get: () => data?.settings?.songKey ?? 'Control+Alt+S', name: (k = SongKey.get()) => (k ? k.replace('Control', 'Ctrl').replace(/\bnum(\d)/, 'Num $1').replace(/\+/g, ' + ') : 'بدون'),
   of(e) { const c = e.code, M = { Backquote: '`', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', Space: 'Space', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', Insert: 'Insert', Delete: 'Delete', Home: 'Home', End: 'End', PageUp: 'PageUp', PageDown: 'PageDown', NumpadAdd: 'numadd', NumpadSubtract: 'numsub', NumpadMultiply: 'nummult', NumpadDivide: 'numdiv', NumpadDecimal: 'numdec', ScrollLock: 'Scrolllock' };
     const k = /^Key[A-Z]$/.test(c) ? c[3] : /^Digit\d$/.test(c) ? c[5] : /^F\d+$/.test(c) ? c : /^Numpad\d$/.test(c) ? 'num' + c[6] : M[c]; if (!k) return null;
     const mods = [e.ctrlKey && 'Control', e.altKey && 'Alt', e.shiftKey && 'Shift'].filter(Boolean); return { k: [...mods, k].join('+'), free: /^(F\d+|num|Insert|Home|End|Page|Scroll)/.test(k) || e.ctrlKey || e.altKey }; },
-  async set(k) { const ok = await pv.songHotkey?.(k); if (ok === false) { toast('هالزر ماخوذ من برنامج ثاني، جرّب غيره'); pv.songHotkey?.(SongKey.get()); return false; } data.settings.songKey = k; save(); const b = $('#advSongKey'); if (b) b.textContent = SongKey.name(); toast(k ? `اضغط ${SongKey.name()} من أي مكان وتطلع لك` : 'شلت الزر'); return true; },
+  // at the start: your key. One you never chose is picked from a few, the first that no other program holds (NVIDIA's overlay keeps Ctrl+Alt+M)
+  async first() {
+    const S = data.settings; if (S.songKey === '') return; if (S.songKey === 'Control+Alt+M' && !S.songKeyMine) delete S.songKey; const mine = S.songKey != null && !S.songKeyAuto, was = S.songKey;
+    for (const k of mine ? [S.songKey] : [...new Set([S.songKey, 'Control+Alt+S', 'Control+Alt+J', 'Control+Alt+K', 'Control+Shift+F9', 'F8'].filter(Boolean))]) if ((await pv.songHotkey?.(k)) !== false) { if (!mine && was !== k) { S.songKey = k; S.songKeyAuto = 1; save(); pv.log?.('song key: ' + k); } return; }
+    pv.log?.('song key taken: ' + SongKey.get()); if (S.songKeyTold !== SongKey.get()) { S.songKeyTold = SongKey.get(); save(); setTimeout(() => toast(`زر نافذة الأغنية (${SongKey.name()}) ماخوذ من برنامج ثاني`, 12000, { label: 'غيّره', run: () => SongKey.ask() }), 6000); }
+  },
+  async set(k) { const ok = await pv.songHotkey?.(k); if (ok === false) { toast('هالزر ماخوذ من برنامج ثاني، جرّب غيره'); pv.songHotkey?.(SongKey.get()); return false; } data.settings.songKey = k; data.settings.songKeyMine = 1; delete data.settings.songKeyAuto; save(); const b = $('#advSongKey'); if (b) b.textContent = SongKey.name(); toast(k ? `اضغط ${SongKey.name()} من أي مكان وتطلع لك` : 'شلت الزر'); return true; },
   ask() {
     const d = document.createElement('dialog'); d.className = 'tn-ask song-key'; d.innerHTML = `<h2>زر نافذة الأغنية</h2><p class="hint">اضغط الزر اللي تبيه الحين (مثلًا F8 أو Ctrl مع حرف). تطلع لك نافذة الأغنية تحت يمين، وتختفي بعد 5 ثواني إذا ما جاها الماوس.</p><b class="sk-now" dir="ltr">${SongKey.name()}</b><div class="actions"><button class="btn ghost" data-n>بدون زر</button><button class="btn ghost" data-x>إلغاء</button></div>`; pv.songHotkey?.('');
     const key = async (e) => { if (e.code === 'Escape' || e.code === 'Tab') return; e.preventDefault(); e.stopImmediatePropagation(); const r = SongKey.of(e); if (!r) return; d.querySelector('.sk-now').textContent = SongKey.name(r.k); if (!r.free) return toast('هذا تستخدمه بالكتابة. اضغطه مع Ctrl أو Alt'); if (await SongKey.set(r.k)) d.close(); };
     window.addEventListener('keydown', key, true); d.addEventListener('close', () => { window.removeEventListener('keydown', key, true); pv.songHotkey?.(SongKey.get()); d.remove(); }); document.body.appendChild(d); d.showModal(); d.querySelector('[data-x]').onclick = () => d.close(); d.querySelector('[data-n]').onclick = async () => { await SongKey.set(''); d.close(); };
   },
 };
-$('#advSongKey').onclick = () => SongKey.ask(); window.SongKey = SongKey; { const w = setInterval(() => { if (typeof data === 'undefined' || !data?.settings) return; clearInterval(w); pv.songHotkey?.(SongKey.get()); }, 500); }
+$('#advSongPeek').onchange = (e) => { data.settings.songPeek = e.target.checked; save(); trayTell(); }; $('#advOnClose').onchange = (e) => { data.settings.onClose = e.target.value; save(); trayTell(); };
+$('#advSongKey').onclick = () => SongKey.ask(); window.SongKey = SongKey; { const w = setInterval(() => { if (typeof data === 'undefined' || !data?.settings) return; clearInterval(w); SongKey.first(); }, 500); }
 // another music program (Spotify, Apple Music…): the small window shows and drives that one instead
 { let t = 0; const send = async () => { const r = await pv.mediaNow(false).catch(() => null), g = getComputedStyle(document.body), v = (n) => g.getPropertyValue(n).trim(); pv.miniState?.({ flash: true, t: r?.title || (musicNow() ? musicNow().name : 'ما فيه شي شغّال'), a: r?.artist || '', th: spArtNow, on: !!r?.playing, pos: r?.pos && r.playing && r.updated ? r.pos + (Date.now() - r.updated) / 1000 : r?.pos || 0, dur: r?.dur || 0, plain: true, rtl: data.settings.lang !== 'en', css: { '--p': v('--panel'), '--t': v('--panel-text'), '--a': v('--accent'), '--at': v('--accent-text') } }); };
   pv.onMini?.((c, v) => { if (window.Tunes?.on()) return; if (c === 'flash') { clearInterval(t); for (const m of [0, 400, 1200]) setTimeout(send, m); t = setInterval(window.keepAwake(send), 1500); } else if (c === 'hidden' || c === 'closed') clearInterval(t); else if (c === 'pp' || c === 'next' || c === 'prev') { spKey(c === 'pp' ? 'playpause' : c); setTimeout(send, 700); } else if (c === 'seek') pv.mediaSeek(Number(v)); else if (c === 'back') openSpotify(); }); }
@@ -4204,6 +4208,20 @@ window.addEventListener('unhandledrejection', (e) => { if (/ERR_ABORTED|\(-3\)/.
   const stop = () => { vy = 0; };
   document.addEventListener('dragend', stop, true); document.addEventListener('drop', stop, true);
 })();
+
+// ---------- The small logo by the clock, and what closing the window does ----------
+const trayTell = () => { // (main.js draws it: the song's name and buttons are in its menu)
+  if (!data?.settings) return; const T = window.Tunes?.on() ? window.Tunes.state() : null, S = data.settings, o = { on: T ? !!T.on : !!spState.playing, any: T ? !!T.cur : !!(spState.running && spState.track), t: (T ? T.cur?.t : spState.track) || '', a: (T ? T.cur?.a : spState.artist) || '', en: S.lang === 'en', close: S.onClose || '', peek: S.songPeek !== false };
+  const k = JSON.stringify(o); if (k !== trayTell.k) { trayTell.k = k; pv.trayState?.(o); }
+};
+if (inElectron) setInterval(keepAwake(trayTell), 1500);
+pv.onAskClose?.(() => {
+  pv.closeAnswer('asked'); document.querySelector('.close-ask')?.remove(); let how = ''; const d = document.createElement('dialog'); d.className = 'tn-ask close-ask';
+  d.innerHTML = '<h2>تقفله نهائي؟</h2><p class="hint">تقدر تخليه شغال جنب الساعة تحت يمين: الأغاني تكمل، وتضغط الشعار ويرجع لك. وتغيّر اختيارك من الإعدادات ← متقدم.</p><div class="actions"><button class="btn ghost" data-h="quit">اقفله</button><button class="btn primary" data-h="tray">خله تحت يمين</button></div>';
+  d.addEventListener('close', () => { d.remove(); pv.closeAnswer(how); }); d.querySelectorAll('[data-h]').forEach((b) => b.onclick = () => { how = b.dataset.h; data.settings.onClose = how; save(); trayTell(); d.close(); }); document.body.appendChild(d); d.showModal(); d.querySelector('[data-h="tray"]').focus();
+});
+pv.onHid?.(() => { if (openItem && !window.wvOff && !window.Party?.on) closeWeb(); }); // (the window is gone: an episode doesn't go on talking by itself. Its minute is kept)
+pv.onSave?.(() => { if (openItem) lastVideoState(); save(); });
 
 // ---------- Closing: a goodbye, then the app really quits ----------
 pv.onBye(() => {
