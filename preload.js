@@ -55,6 +55,8 @@ contextBridge.exposeInMainWorld('api', {
   gpuDue: () => ipcRenderer.invoke('gpu:due'),
   videoPip: (wcId, on) => ipcRenderer.invoke('video:pip', wcId, on),
   miniOpen: (flash) => ipcRenderer.invoke('mini:open', !!flash),
+  voiceRun: (on) => ipcRenderer.invoke('voice:run', on),
+  onVoice: (cb) => ipcRenderer.on('voice', (_e, x) => cb(x)),
   spReal: (what, x) => ipcRenderer.invoke('sp:real', what, x),
   scIn: () => ipcRenderer.invoke('sc:in'),
   songsSite: (id) => ipcRenderer.send('songs:site', id),

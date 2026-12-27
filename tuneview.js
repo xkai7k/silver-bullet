@@ -28,7 +28,9 @@ const hook = function () {
   const isAd = (p) => p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting');
   const skip = () => document.querySelector('.ytp-skip-ad-button, .ytp-ad-skip-button-modern, .ytp-ad-skip-button');
   const quality = (p) => { try { p.setPlaybackQualityRange(clip ? 'hd1080' : 'small', clip ? 'hd1080' : 'small'); } catch {} };
-  const loud = (p) => { try { p.unMute(); p.setVolume(Math.round(vol * mult)); } catch {} };
+  const loud = (p) => { try { p.unMute(); p.setVolume(Math.round(vol * mult * low)); } catch {} };
+  // somebody is talking: the song steps back quickly, and comes back slowly when they're done
+  let low = 1, lowTo = 1; setInterval(() => { if (low === lowTo) return; low = lowTo < low ? Math.max(lowTo, low - .16) : Math.min(lowTo, low + .045); const p = mp(); if (p) loud(p); }, 50);
   // a soft change from song to song: down over the last seconds, up over the first one
   setInterval(() => { const p = mp(); if (!p || (!fade && mult === 1)) return; let m = 1; if (fade && cur && want && !isAd(p)) { const t = p.getCurrentTime() || 0, d = p.getDuration() || 0; m = d > 20 && d - t < 4 && !ab ? Math.max(0, (d - t) / 4) : Math.min(1, .15 + (Date.now() - (rose || (p.getPlayerState() === 1 ? rose = Date.now() : Date.now()))) / 1600); } if (Math.abs(m - mult) > .02 || (m === 1 && mult !== 1)) { mult = m; loud(p); } }, 120);
   // the sound: an equaliser, a wider stage and an even loudness, with a limiter at the end so nothing cracks. Off = the sound as it came
@@ -128,9 +130,9 @@ const hook = function () {
     },
     seek(t) { try { mp().seekTo(t, true); } catch {} over = false; tick(); setTimeout(tick, 120); return true; },
     vol(v) { vol = Math.round(Math.max(0, Math.min(1, v)) * 100); const p = mp(); if (p) loud(p); say({ e: 'vol', vol }); return true; },
-    rate(x) { rate = Number(x) || 1; tick(); return true; }, ab(x) { ab = x; if (x) S.seek(x[0]); return true; }, fade(x) { fade = !!x; return true; },
+    duck(x) { lowTo = Math.max(0, Math.min(1, Number(x))); return true; }, rate(x) { rate = Number(x) || 1; tick(); return true; }, ab(x) { ab = x; if (x) S.seek(x[0]); return true; }, fade(x) { fade = !!x; return true; },
     fx(o) { fx = o; sound(); return true; }, info() { const p = mp(); let s = {}; try { s = p.getStatsForNerds() || {}; } catch {} let level = null; if (A) { const d = new Float32Array(2048); A.meter.getFloatTimeDomainData(d); level = +Math.sqrt(d.reduce((x, y) => x + y * y, 0) / d.length).toFixed(4); } return { codecs: s.codecs, ctx: A?.c.state, on: !!fx?.on, level }; },
-    deck(on) { deck = !!on; if (deck) { sound(); tape(); } else if (T) { try { T.r.disconnect(); T.of.dry.disconnect(T.r); T.of.out.disconnect(T.r); } catch {} T = null; } return true; }, grab, turn(deg) { if (H) H.want += deg / 360 * 1.8 * H.sr; return true; }, hand: () => ({ tape: T ? +(T.full / T.c.sampleRate).toFixed(1) : null, on: !!H, peak: H ? +H.peak.toFixed(3) : 0, v: H ? +H.v.toFixed(2) : 0, vol: mp()?.getVolume?.(), mult }),
+    deck(on) { deck = !!on; if (deck) { sound(); tape(); } else if (T) { try { T.r.disconnect(); T.of.dry.disconnect(T.r); T.of.out.disconnect(T.r); } catch {} T = null; } return true; }, grab, turn(deg) { if (H) H.want += deg / 360 * 1.8 * H.sr; return true; }, hand: () => ({ tape: T ? +(T.full / T.c.sampleRate).toFixed(1) : null, on: !!H, peak: H ? +H.peak.toFixed(3) : 0, v: H ? +H.v.toFixed(2) : 0, vol: mp()?.getVolume?.(), mult, low }),
     clip(on, fill) { clip = !!on; cover = clip && !!fill; document.documentElement.classList.toggle('sb-clip', clip); document.documentElement.classList.toggle('sb-cover', cover); // (fill: it's a background, no black edges)
       const p = mp(); if (p) quality(p); place(); setTimeout(place, 400); return true; },
     skip() { const b = skip(); if (b) b.click(); return !!b; }, // (the ad's own "skip", when it shows one)

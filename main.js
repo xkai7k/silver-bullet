@@ -2572,6 +2572,19 @@ async function audioCmd(line) {
   clearTimeout(audioIdle); audioIdle = setTimeout(() => { try { audioProc?.kill(); } catch {} audioProc = null; }, 5 * 60000); // nobody used the mixer for 5 minutes: the helper goes away
   return new Promise((res) => { const w = { res, t: setTimeout(() => { audioWait = audioWait.filter((x) => x !== w); res({ ok: false }); }, 4000) }; audioWait.push(w); try { p.stdin.write(line.replace(/[\r\n]/g, ' ') + '\n'); } catch { res({ ok: false }); } });
 }
+// somebody talks in Discord → the song goes down (ps/sbvoice.cs says when). It runs only while a song plays and you asked for it
+let voiceProc = null, voiceWant = false, voiceT = null, voiceFails = 0;
+const voiceSay = (x) => { try { mainWin?.webContents.send('voice', x); } catch {} };
+async function voiceRun(on) {
+  voiceWant = !!on; clearTimeout(voiceT);
+  if (!voiceWant) { voiceT = setTimeout(() => { try { voiceProc?.kill(); } catch {} voiceProc = null; }, 20000); return { ok: true }; }
+  if (voiceProc) return { ok: true }; if (process.platform !== 'win32') return { ok: false };
+  const exe = await helperExe('sbvoice'); if (!exe) return { ok: false }; if (voiceProc || !voiceWant) return { ok: true };
+  const p = voiceProc = spawn(exe, [], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] }); let buf = ''; p.stdin.on('error', () => {}); p.stdout.setEncoding('utf8'); log('voice helper on');
+  p.stdout.on('data', (d) => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (/^in /.test(l)) { log('voice: discord sound ' + (l === 'in 1' ? 'found' : 'not there')); voiceSay({ found: l === 'in 1' }); } else voiceSay({ talk: l === '1' }); } });
+  const gone = () => { if (voiceProc !== p) return; voiceProc = null; voiceSay({ talk: false }); if (voiceWant && ++voiceFails < 4) voiceT = setTimeout(() => voiceRun(true), 5000); }; p.on('exit', gone); p.on('error', gone); return { ok: true };
+}
+ipcMain.handle('voice:run', (_e, on) => voiceRun(on)); app.on('will-quit', () => { try { voiceProc?.kill(); } catch {} });
 const mixIcons = new Map(); // program path → small picture (made once)
 async function mixIcon(file) {
   if (!file) return '';

@@ -35,8 +35,9 @@
   const tellApp = () => { if (typeof pollSpotify === 'function') setTimeout(pollSpotify, 250); };
 
   // ---- a song that came from Spotify, played by the Spotify program itself: a real listen there, so it's in your year (Wrapped). The queue stays ours
+  const voice = { run: false, talk: false, found: null, box: null }, duckAt = () => Number(D().duck) || 0, duckNow = () => (voice.talk && duckAt() ? duckAt() : 1);
   let sp = null, spOff = 0; const real = () => D().real || {}, spOf = (c) => !!(c && real().sp && inElectron && !(clip && (!bg || c.vid || c.clip !== '')) && Date.now() > spOff && /^spotify:track:\w{22}$/.test(c.o || ''));
-  function spDo(code) { const k = /^(key|seek|vol)\((.*)\)$/.exec(code); if (!k) return null; const v = k[2].replace(/'/g, ''); if (k[1] === 'key') return pv.spReal('set', v === 'play'); if (k[1] === 'seek') return pv.spReal('seek', Number(v)); clearTimeout(spDo.t); spDo.t = setTimeout(() => sp && pv.setVolume(Number(v) * 100), 250); return null; }
+  function spDo(code) { const k = /^(key|seek|vol|duck)\((.*)\)$/.exec(code); if (!k) return null; const v = k[2].replace(/'/g, ''); if (k[1] === 'key') return pv.spReal('set', v === 'play'); if (k[1] === 'seek') return pv.spReal('seek', Number(v)); if (k[1] === 'duck') { pv.setVolume(D().vol * Number(v)); return null; } clearTimeout(spDo.t); spDo.t = setTimeout(() => sp && pv.setVolume(Number(v) * 100 * duckNow()), 250); return null; }
   function spStop(quiet) { if (!sp) return; clearInterval(sp.t); sp = null; if (!quiet) pv.spReal('set', false); musTell(); }
   async function spStart(c, at, me) {
     dropNext(); if (wv) { wv.remove(); if (musWv === wv) musWv = null; wv = null; ready = false; } if (sp) clearInterval(sp.t); const S = sp = { c, t: 0, miss: 0, busy: false, title: '' }; pv.musicSet({ kind: 'app', native: true, match: 'Spotify', proc: 'spotify' }, 0);
@@ -66,7 +67,7 @@
     w.addEventListener('did-fail-load', (e) => { if (!e.isMainFrame || e.errorCode === -3) return; if (w === nxt) return void dropNext(); if (wv === w) { stopEngine(); st.on = st.wait = false; paint(); toast('ما قدرت أشغّل، تأكد من النت'); } });
     to.appendChild(w); return w;
   }
-  const up = () => { musTell(); js(`vol(${D().vol / 100})`); sendFx(); sendMore(); send(); if (clip) js(`clip(true, ${!!bg && !fs})`); };
+  const up = () => { musTell(); js(`vol(${D().vol / 100})`); if (voice.talk) js(`duck(${duckNow()})`); sendFx(); sendMore(); send(); if (clip) js(`clip(true, ${!!bg && !fs})`); };
   const dropNext = () => { nxt?.remove(); nxt = null; };
   // the song you just left stays open, silent, for a little while: going back to it (or forward again) is at once
   let bak = null, bakT = 0, skipAt = 0, startAt = 0; const dropBak = () => { clearTimeout(bakT); bak?.remove(); bak = null; };
@@ -374,6 +375,17 @@
   // ---------- Counting what you hear where it belongs ----------
   // Spotify and SoundCloud only count a song their own player played. So a song of theirs can be left to them: same page, same buttons, same queue
   function askReal() { (D().real ||= {}).asked = 1; save(); toast('تبي أغاني سبوتيفاي تنحسب في حسابك وتدخل في Wrapped؟', 20000, { label: 'خلها تنحسب', run: realBox }); }
+  // "gaming": the song goes down by itself while somebody talks in Discord (D().duck: how much of it is left, 0 = off)
+  function duckSync() { const w = !!(inElectron && ((duckAt() && cur() && st.on) || voice.box)); if (w === voice.run) return; voice.run = w; pv.voiceRun?.(w); if (!w && voice.talk) { voice.talk = false; js('duck(1)'); } }
+  pv.onVoice?.((x) => { if ('found' in x) voice.found = x.found; if ('talk' in x && x.talk !== voice.talk) { voice.talk = x.talk; js(`duck(${duckNow()})`); } voice.box?.(); });
+  function duckBox() {
+    const d = document.createElement('dialog'); d.className = 'tn-fx';
+    const draw_ = () => { const v = duckAt(); d.innerHTML = `<h2>وضع اللعب</h2><button type="button" class="tn-sw2" data-k role="switch" aria-checked="${!!v}"><span><b>وطّ الأغنية لما أحد يتكلم</b><small>أول ما يتكلم أحد في ديسكورد تنزل الأغنية، ولما يسكت ترجع. يشتغل وأنت داخل اللعبة</small></span><i></i></button>
+      ${v ? `<h3>قد إيش توطى</h3><div class="tn-chips">${[[.55, 'شوي'], [.3, 'نص نص'], [.12, 'كثير'], [0.001, 'تسكت']].map(([k, n]) => `<button type="button" class="chip ${v === k ? 'on' : ''}" data-v="${k}">${n}</button>`).join('')}</div>` : ''}<p class="hint tn-live"></p><div class="actions"><button type="button" class="btn primary" data-x>تم</button></div>`;
+      d.querySelector('[data-x]').onclick = () => d.close(); d.querySelector('[data-k]').onclick = () => set_(v ? 0 : D().duckWas || .3); d.querySelectorAll('[data-v]').forEach((b) => b.onclick = () => set_(Number(b.dataset.v))); live(); };
+    const set_ = (v) => { if (v) D().duckWas = v; D().duck = v; save(); js(`duck(${duckNow()})`); draw_(); duckSync(); }, live = () => { const p = d.querySelector('.tn-live'); if (p) p.textContent = voice.talk ? '🗣️ أحد يتكلم الحين' : voice.found ? '🎧 ديسكورد شغّال، وما أحد يتكلم' : voice.found === false ? 'ما أسمع ديسكورد الحين. ادخل مكالمة وتلقاه هنا' : 'أدوّر على ديسكورد…'; };
+    voice.box = live; draw_(); here().appendChild(d); d.addEventListener('close', () => { voice.box = null; duckSync(); d.remove(); }); d.showModal(); duckSync();
+  }
   function realBox() {
     const R = (D().real ||= {}); R.asked = 1; const d = document.createElement('dialog'); d.className = 'tn-fx'; const sw = (k, t, s_) => `<button type="button" class="tn-sw2" data-k="${k}" role="switch" aria-checked="${!!R[k]}"><span><b>${t}</b><small>${s_}</small></span><i></i></button>`;
     const draw_ = () => { d.innerHTML = `<h2>ينحسب في حسابك الأصلي</h2><p class="hint">سبوتيفاي وساوند كلاود ما يحسبون إلا اللي يشتغل من عندهم. شغّلها هنا، والأغنية تطلع من المصدر نفسه وتبقى الأزرار والطابور من البرنامج.</p>${sw('sp', 'سبوتيفاي', 'أغاني القوائم اللي جبتها من سبوتيفاي تشتغل من برنامجه وهو مصغّر، وتدخل في Wrapped')}${sw('sc', 'SoundCloud', 'أغاني ساوند كلاود تشتغل من موقعه بحسابك، وتدخل في سجل سمعك')}<p class="hint">مع سبوتيفاي ما تشتغل جودة الصوت والسرعة، لأن الصوت يطلع من برنامجه. واللي حسابه مجاني تجيه إعلانات سبوتيفاي.</p><div class="actions"><button type="button" class="btn primary" data-x>تم</button></div>`;
@@ -532,7 +544,7 @@
       if (nowTab === 'q') drawQueue(); drawNav();
     }
     const T = D(); $$('[data-act="shuffle"]').classList.toggle('on', !!T.shuffle); const R = $$('[data-act="repeat"]'); R.classList.toggle('on', !!T.rep); R.classList.toggle('one', T.rep === 'one'); $$('[data-act="fx"]').classList.toggle('on', fxNow().on); $$('[data-act="tools"]').classList.toggle('on', !!sleep || !!ab || rate !== 1); $$('[data-act="song"]').classList.toggle('on', !clip); $$('[data-act="clip"]').classList.toggle('on', clip); $$('[data-act="popout"]').classList.toggle('on', pip || mini); $$('[data-act="full"]').hidden = !clip || pip;
-    root.classList.toggle('out', pip || mini); const u_ = art(cur(), 226); if (paint.u !== u_ && D().skin) { paint.u = u_; root.style.setProperty('--cover', u_ ? `url("${u_.replace(/["\\]/g, '')}")` : 'none'); if (D().skin === 'sc') root.style.setProperty('--wave', wave(cur()?.t || '')); setTone('--tone', u_, cur()?.t || ''); if (['home', 'lib', 'q', 'mood', 'year'].includes(view_.k)) setTone('--page', u_, cur()?.t || 'home'); } paintTime(); paintPill(); toMini(); marks(); if (plate_) spin(); window.spPopSync?.(); window.dcSong?.();
+    root.classList.toggle('out', pip || mini); const u_ = art(cur(), 226); if (paint.u !== u_ && D().skin) { paint.u = u_; root.style.setProperty('--cover', u_ ? `url("${u_.replace(/["\\]/g, '')}")` : 'none'); if (D().skin === 'sc') root.style.setProperty('--wave', wave(cur()?.t || '')); setTone('--tone', u_, cur()?.t || ''); if (['home', 'lib', 'q', 'mood', 'year'].includes(view_.k)) setTone('--page', u_, cur()?.t || 'home'); } paintTime(); paintPill(); toMini(); marks(); duckSync(); if (plate_) spin(); window.spPopSync?.(); window.dcSong?.();
   }
   let drag = false;
   function paintTime() {
@@ -617,9 +629,9 @@
     seldel: () => { const L = lists()[view_.n], was = [...L.tracks], l = new Set(picked()); L.tracks = L.tracks.filter((x) => !l.has(x)); setSel(null); save(); pushRemote(); draw(); toast(`انشالت ${num(l.size)}`, 6000, { label: 'تراجع', run: () => { L.tracks = was; save(); pushRemote(); draw(); } }); },
     pp: () => toggle(), next: () => next(), prev, likenow: () => cur() && like(cur()), skipad: () => js('skip()'),
     shuffle: () => { D().shuffle = !D().shuffle; if (D().shuffle) Q = [...Q.slice(0, qi + 1), ...mix(Q.slice(qi + 1))]; save(); keepQ(); paint(); drawQueue(); toast(D().shuffle ? 'العشوائي شغّال' : 'العشوائي طافي'); }, repeat: () => { D().rep = { '': 'all', all: 'one', one: '' }[rep()]; if (arm) arm.rep = rep(); save(); paint(); toast({ all: 'أكرر القائمة كلها', one: 'أكرر هالأغنية', '': 'التكرار طافي' }[rep()]); },
-    real: realBox, big: () => setBig(!root.classList.contains('big')), blend: () => blend(), refresh: () => refreshList(view_.n), fx: soundBox, year: () => go({ k: 'year' }), yearget: () => yearGet(true), wrapped, yearsave: () => yearSave(), yearpl: () => yearList(),
+    real: realBox, duck: duckBox, big: () => setBig(!root.classList.contains('big')), blend: () => blend(), refresh: () => refreshList(view_.n), fx: soundBox, year: () => go({ k: 'year' }), yearget: () => yearGet(true), wrapped, yearsave: () => yearSave(), yearpl: () => yearList(),
     tabq: () => tab('q'), tabl: () => tab('lyr'), clip: () => setClip(true), full: () => setFs(true), grow: () => { if (clip) return; if (root.parentElement === panel) root.classList.toggle('grown'); else if (cur()) setBig(!root.classList.contains('big')); },
-    menu: (e) => showCtx(e, [{ label: 'قائمة جديدة…', run: () => importLink() }, { label: 'شفل بين قوائمي…', run: () => blend() }, ...(SEASON() ? [{ label: 'سنتي في سبوتيفاي', run: () => go({ k: 'year' }) }] : []), '-', { label: 'ينحسب في حسابي الأصلي…', run: realBox }, { label: 'شكل الصفحة…', run: skinBox }, { label: 'جودة الصوت…', run: soundBox }, { label: 'مميزات التشغيل…', run: tools }, { label: 'زر النافذة الصغيرة…', run: () => window.SongKey.ask() }, '-', { label: 'غيّر برنامج السمع', run: () => { closePanel(true); musWant = 'pick'; goPage('music'); musWant = 'pick'; renderPage(); } }]),
+    menu: (e) => showCtx(e, [{ label: 'قائمة جديدة…', run: () => importLink() }, { label: 'شفل بين قوائمي…', run: () => blend() }, ...(SEASON() ? [{ label: 'سنتي في سبوتيفاي', run: () => go({ k: 'year' }) }] : []), '-', { label: 'ينحسب في حسابي الأصلي…', run: realBox }, { label: 'شكل الصفحة…', run: skinBox }, { label: 'جودة الصوت…', run: soundBox }, { label: 'مميزات التشغيل…', run: tools }, { ic: '🎮', label: 'وضع اللعب…', run: duckBox }, { label: 'زر النافذة الصغيرة…', run: () => window.SongKey.ask() }, '-', { label: 'غيّر برنامج السمع', run: () => { closePanel(true); musWant = 'pick'; goPage('music'); musWant = 'pick'; renderPage(); } }]),
   };
   // the song on its own, large, with its words beside it
   function setBig(v) { if (v && (!cur() || root.parentElement === panel)) return; root.classList.toggle('big', v); if (v) { setBig.was = nowTab; tab('lyr'); } else if (setBig.was === 'q') tab('q'); $$('[data-act="big"]').classList.toggle('on', v); root.animate?.([{ opacity: .35 }, { opacity: 1 }], { duration: 180, easing: 'ease-out' }); musPlace(); setTimeout(musPlace, 220); }
