@@ -262,8 +262,8 @@ async function installApp() {
     let src = SRC_DIR.replace(/[\\/]+$/, '');
     if (app.isPackaged && !process.env.SB_INSTALLED) { // the ready-made download: keep its code with the app, so the downloaded folder can be deleted
       src = path.join(INSTALL_DIR, 'src');
-      require('original-fs').cpSync(__dirname, src, { recursive: true, force: true });
-      try { fs.rmSync(updFile(), { force: true }); } catch {} // this download can be older than what was there: ask GitHub for the newest again
+      let was = null; try { was = JSON.parse(fs.readFileSync(updFile(), 'utf8')); } catch {} // a download can be months old: it never goes over a copy that already came from GitHub
+      if (!(was?.sha && was.main && was.main === codeSum(src))) { require('original-fs').cpSync(__dirname, src, { recursive: true, force: true }); try { fs.rmSync(updFile(), { force: true }); } catch {} }
     }
     let cur = {}; try { cur = JSON.parse(fs.readFileSync(path.join(appDir, 'boot.json'), 'utf8')); } catch {}
     if (cur.src !== src) fs.writeFileSync(path.join(appDir, 'boot.json'), JSON.stringify({ src }, null, 1));
@@ -2255,9 +2255,10 @@ ipcMain.handle('spotify:now', async () => { // asks the media helper that's alre
 });
 // ---------- Updates: new versions come from GitHub by themselves (no need to download the app again) ----------
 const UPDATE_REPO = 'xkai7k/silver-bullet';
+const codeSum = (d) => { try { return require('crypto').createHash('md5').update(fs.readFileSync(path.join(d, 'main.js'))).digest('hex'); } catch { return ''; } };
 const updFile = () => path.join(app.getPath('userData'), 'update.json');
 let updBusy = false;
-async function checkUpdate(manual) {
+async function checkUpdate(manual, quick) { // quick: the app is waiting to open, so a slow answer isn't waited for
   if (TEST_COPY || updBusy || process.platform !== 'win32') return { ok: false };
   // opened from the downloaded folder: the copy it installed is the one that's kept up to date (and opened from then on)
   const fresh = app.isPackaged && !process.env.SB_INSTALLED; if (fresh && !installDone) return { ok: false, reason: 'installing' };
@@ -2266,14 +2267,15 @@ async function checkUpdate(manual) {
   if (fs.existsSync(path.join(src, '.git')) || !/[\\/](SilverBullet[\\/]src|SilverBullet-src)$/i.test(src)) return { ok: false, reason: 'dev' };
   updBusy = true;
   try {
-    const sha = (await (await net.fetch(`https://api.github.com/repos/${UPDATE_REPO}/commits/main`, { headers: { Accept: 'application/vnd.github.sha', 'User-Agent': 'SilverBullet' } })).text()).trim();
+    const sha = (await (await net.fetch(`https://api.github.com/repos/${UPDATE_REPO}/commits/main`, { headers: { Accept: 'application/vnd.github.sha', 'User-Agent': 'SilverBullet' }, cache: 'no-store', signal: AbortSignal.timeout(quick || 20000) })).text()).trim();
     if (!/^[0-9a-f]{40}$/.test(sha)) return { ok: false, reason: 'no answer' };
     let cur = {}; try { cur = JSON.parse(fs.readFileSync(updFile(), 'utf8')); } catch {}
     // first start: a downloaded copy (the ready zip especially) can be older than GitHub, so take the newest once
-    if (cur.sha === sha) return { ok: true, latest: true };
+    if (cur.sha === sha && (!cur.main || cur.main === codeSum(src))) return { ok: true, latest: true }; // (main: an old download copied over it is noticed)
+    quick && splash();
     const tmp = path.join(app.getPath('temp'), 'sb-update'); fs.rmSync(tmp, { recursive: true, force: true }); fs.mkdirSync(tmp, { recursive: true });
     const zip = path.join(tmp, 'u.zip');
-    const buf = Buffer.from(await (await net.fetch(`https://codeload.github.com/${UPDATE_REPO}/zip/${sha}`)).arrayBuffer());
+    const buf = Buffer.from(await (await net.fetch(`https://codeload.github.com/${UPDATE_REPO}/zip/${sha}`, { signal: AbortSignal.timeout(!quick ? 600000 : quick < 5000 ? 25000 : 120000) })).arrayBuffer());
     if (buf.length < 10000) throw new Error('download too small');
     fs.writeFileSync(zip, buf);
     const r = await run('tar', ['-xf', zip, '-C', tmp]);
@@ -2281,7 +2283,8 @@ async function checkUpdate(manual) {
     const top = fs.readdirSync(tmp).map((d) => path.join(tmp, d)).find((d) => fs.statSync(d).isDirectory());
     if (!top || !fs.existsSync(path.join(top, 'main.js'))) throw new Error('not the app');
     fs.cpSync(top, src, { recursive: true, force: true, filter: (f) => !/[\\/]\.git(hub)?([\\/]|$)/.test(f) });
-    fs.writeFileSync(updFile(), JSON.stringify({ sha, at: Date.now() }));
+    for (const d of ['.', 'ps', 'assets', 'fonts', 'docs', 'qr']) { try { const now = new Set(fs.readdirSync(path.join(top, d))); for (const f of fs.readdirSync(path.join(src, d))) if (!now.has(f) && /\.(js|css|html|svg|ps1|cs)$/i.test(f)) fs.rmSync(path.join(src, d, f), { force: true }); } catch {} } // what the new version doesn't have any more goes
+    fs.writeFileSync(updFile(), JSON.stringify({ sha, main: codeSum(src), at: Date.now() }));
     log('updated to', sha.slice(0, 7)); updReady = Date.now();
     return { ok: true, updated: true };
   } catch (e) { log('update failed', e.message); return { ok: false, reason: e.message }; } finally { updBusy = false; }
@@ -2292,6 +2295,25 @@ setInterval(() => checkUpdate(), 30 * 60 * 1000);
 // aren't using it (nothing playing, no game, no download, no phone on it, and nobody at the keyboard). The app comes back as it
 // was: same page, and still minimised if it was. Whatever happens, it's there the next time the app opens.
 let updReady = 0, installDone = false, applying = false;
+// Before the window opens: whoever downloads the app, however old the file is, sees the newest version from the first second.
+// The same at every start. Nothing to wait for without internet, or when it's already the newest (a third of a second)
+let splashWin = null;
+function splash() {
+  if (splashWin || process.argv.includes('--sb-min')) return;
+  splashWin = new BrowserWindow({ width: 420, height: 190, frame: false, resizable: false, center: true, backgroundColor: '#12151c', title: 'Silver Bullet', icon: path.join(__dirname, 'assets', 'icon.png'), webPreferences: { sandbox: true } });
+  const ar = /^ar/i.test(app.getLocale()); splashWin.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(`<body dir="${ar ? 'rtl' : 'ltr'}" style="margin:0;height:100vh;display:grid;place-content:center;gap:12px;text-align:center;background:#12151c;color:#eef1f6;font:16px 'Segoe UI',Tahoma,sans-serif;-webkit-app-region:drag"><b style="font-size:23px">Silver Bullet</b><span>${ar ? 'أجيب لك آخر نسخة، ثواني ويفتح' : 'Getting the newest version, a few seconds'}</span><i style="height:4px;border-radius:4px;overflow:hidden;background:#ffffff1f"><u style="display:block;height:100%;width:40%;border-radius:4px;background:#7aa2ff;animation:m 1.1s ease-in-out infinite alternate"></u></i><style>@keyframes m{to{transform:translateX(${ar ? '-' : ''}150%)}}</style></body>`)).catch(() => {});
+}
+async function newestFirst() { // true: another start is on its way, this one stops here
+  if (TEST_COPY || process.platform !== 'win32' || process.argv.includes('--sb-updated')) return false;
+  const fresh = app.isPackaged && !process.env.SB_INSTALLED;
+  try {
+    if (fresh) { splash(); await installApp(); installDone = true; }
+    const r = await checkUpdate(false, fresh ? 15000 : 2500); updReady = 0;
+    if ((fresh || r.updated) && fs.existsSync(INSTALLED_EXE)) { log('opening the newest', r.updated ? '(just downloaded)' : r.reason || ''); byeSaid = true; app.relaunch({ execPath: INSTALLED_EXE, args: ['--sb-updated', ...(process.argv.includes('--sb-min') ? ['--sb-min'] : [])] }); app.exit(0); return true; }
+    if (r.updated) updReady = Date.now();
+  } catch (e) { log('newest first', e.message); }
+  return false;
+}
 const STARTED_AT = Date.now();
 // a folder someone works on (no updates from GitHub there): new files in it count as an update once they've stopped changing
 const srcStamp = () => { let out = ''; for (const d of [SRC_DIR, path.join(SRC_DIR, 'ps')]) { try { for (const f of fs.readdirSync(d).sort()) if (/\.(js|css|html|ps1|cs)$/i.test(f)) { const st = fs.statSync(path.join(d, f)); out += f + st.size + ':' + Math.round(st.mtimeMs / 1000) + ' '; } } catch {} } return out; };
@@ -4469,9 +4491,10 @@ function watchSnapRequests() {
   }, 2000);
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   if (!gotLock) return;
-  createWindow();
+  if (await newestFirst()) return;
+  createWindow(); try { splashWin?.destroy(); } catch {}
   watchSnapRequests();
   roms = null;
   let tor = null;
@@ -4575,25 +4598,28 @@ app.whenReady().then(() => {
     wses.setPermissionRequestHandler((wc, p, cb, d) => { const u = d?.requestingUrl || wc?.getURL() || '', ok = may(wc, p, u); if (!ok) log('web: refused', p, hostName(u)); cb(ok); });
     wses.setPermissionCheckHandler((wc, p, origin) => may(wc, p, origin || wc?.getURL() || ''));
   } catch (e) { log('web tab setup failed', e.message); }
-  installApp().finally(() => { installDone = true; });
+  if (installDone) {} else installApp().finally(() => { installDone = true; });
   // Downloads from sites opened inside the app go straight to the Downloads folder (with progress),
   // where game files are picked up automatically
   const passThrough = new Set();
+  const formSent = new Map(), liveItems = new Set(); // files a site only gives to a form it sent: asking for their address again gets nothing, so those stay with the normal download
+  for (const ses of [session.fromPartition('persist:preview'), session.defaultSession]) ses.webRequest.onSendHeaders({ urls: ['*://*/*'], types: ['mainFrame', 'subFrame'] }, (d) => { if (d.method === 'POST') { formSent.set(d.url, Date.now()); if (formSent.size > 40) formSent.delete(formSent.keys().next().value); } else formSent.delete(d.url); });
+  app.on('before-quit', () => { for (const i of liveItems) try { i.cancel(); } catch {} }); // (half a file left behind looked like a whole game)
   const onDownload = async (_e, item, wc) => {
     // Big files (games) go to the fast downloader: many connections at once instead of one
     const url = item.getURL();
     // "download.htm": the site answered with a web page (an ad, a link that ran out) instead of the file
-    if (/^text\/html|xhtml/i.test(item.getMimeType()) && /^download( \(\d+\))?(\.x?html?)?$/i.test(item.getFilename() || 'download')) { item.cancel(); log('download: a page came instead of the file', url.slice(0, 160)); mainWin?.webContents.send('dl:progress', { name: item.getFilename(), state: 'page' }); return; }
-    if (tor?.fastGet && /^https?:/i.test(url) && item.getTotalBytes() > (tor.turbo() ? 5e6 : 30e6) && !passThrough.has(url)) {
-      const name = item.getFilename() || 'download';
+    if (/^text\/html|xhtml/i.test(item.getMimeType()) && /^download( \(\d+\))?(\.x?html?)?$/i.test(item.getFilename() || 'download')) { item.cancel(); log('download: a page came instead of the file', url.slice(0, 160)); const busy = await tor?.siteBusy?.(url).catch(() => '') || ''; mainWin?.webContents.send('dl:progress', { name: item.getFilename(), state: 'page', busy }); return; }
+    if (tor?.fastGet && /^https?:/i.test(url) && !(Date.now() - (formSent.get(url) || 0) < 120000) && item.getTotalBytes() > (tor.turbo() ? 5e6 : 30e6) && !passThrough.has(url)) {
+      const name = item.getFilename() || 'download', total = item.getTotalBytes(), page = wc && !wc.isDestroyed() ? wc.getURL() : '';
       item.cancel();
       try {
         const ses = wc?.session || session.defaultSession;
         const cookies = (await ses.cookies.get({ url })).map((c) => `${c.name}=${c.value}`).join('; ');
         const header = [`User-Agent: ${ses.getUserAgent()}`, ...(cookies ? [`Cookie: ${cookies}`] : []), ...(wc?.getURL?.() ? [`Referer: ${wc.getURL()}`] : [])];
-        await tor.fastGet(url, { dir: app.getPath('downloads'), out: name, header, slow: () => { passThrough.add(url); try { (wc && !wc.isDestroyed() ? wc : mainWin.webContents).downloadURL(url); } catch {} } });
-        log('fast download', name);
-        mainWin?.webContents.send('dl:progress', { name, state: 'fast' });
+        const got = await tor.fastGet(url, { dir: app.getPath('downloads'), out: name, header, total, page: /^https?:/.test(page) ? page : '', slow: () => { passThrough.add(url); try { (wc && !wc.isDestroyed() ? wc : mainWin.webContents).downloadURL(url); } catch {} } });
+        log('fast download', name, got.had ? '(already going)' : got.more ? '(carried on)' : '');
+        mainWin?.webContents.send('dl:progress', { name, state: 'fast', had: got.had, more: got.more, after: got.after });
         return;
       } catch (err) {
         log('fast download failed, normal one instead', err.message);
@@ -4609,12 +4635,13 @@ app.whenReady().then(() => {
       const name = path.basename(file);
       log('download start', name, item.getTotalBytes());
       mainWin?.webContents.send('dl:progress', { name, state: 'start', total: item.getTotalBytes() });
-      let last = 0;
+      let last = 0, back = 0; liveItems.add(item);
       item.on('updated', (_ev, state) => {
+        if (state === 'interrupted') { if (item.canResume() && back++ < 8) { log('download interrupted, going on', name); setTimeout(() => { try { item.resume(); } catch {} }, 1500 * back); } else item.cancel(); return; }
         if (Date.now() - last < 700) return; last = Date.now();
         mainWin?.webContents.send('dl:progress', { name, state, got: item.getReceivedBytes(), total: item.getTotalBytes() });
       });
-      item.once('done', (_ev, state) => { log('download', state, name); mainWin?.webContents.send('dl:progress', { name, state: state === 'completed' ? 'done' : 'fail', file }); });
+      item.once('done', (_ev, state) => { liveItems.delete(item); if (state !== 'completed') { try { fs.rmSync(file, { force: true }); } catch {} } log('download', state, name); mainWin?.webContents.send('dl:progress', { name, state: state === 'completed' ? 'done' : 'fail', file }); });
     } catch (err) { log('download failed', err.message); }
   };
   try { session.fromPartition('persist:preview').on('will-download', onDownload); session.defaultSession.on('will-download', onDownload); } catch (e) { log('download hook failed', e.message); }

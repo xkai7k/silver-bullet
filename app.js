@@ -1958,7 +1958,7 @@ async function launchItemNow(item) {
     await askTorSpeed();
     toast(`🎮 جاري تشغيل ${item.name}…`);
     const e2 = await pv.romLaunch(item.id, item.rom, item.console, item.emuPref || '');
-    if (e2) toast(e2); else pv.restStart?.(item.name); // the game is starting: the whole app stops until it closes
+    if (e2) toast(e2); else { pv.restStart?.(item.name); dcGame(item); } // the game is starting: the whole app stops until it closes
     return;
   }
   // a game (games / emulators page): the app stops completely while you play
@@ -2045,6 +2045,7 @@ async function detachWatch() {
     if (s.paused) { attachWatch(true); closeWeb(); toast(`وقفت "${item.name}" ومكانك محفوظ`); } else attachWatch(true); }), 900);
 }
 function attachWatch(gone) { if (!window.wvOff) return; if (window.wvOff === 'win') { const item = openItem; lastVideoState(); clearInterval(videoPoll); window.POP.done('watch'); if (item) openWeb(item); return; } const id = wvId(), was = window.wvOff; wvOffEnd(); $('#webWrap').hidden = false; closeDrawer(); if (was === 'mini') pv.videoFill(id, false).catch(() => {}); else if (!gone) pv.videoPip(id, false).catch(() => {}); }
+const openPageAt = (u) => { let h = u; try { h = new URL(u).hostname.replace(/^www\./, ''); } catch {} openWeb({ id: uid(), name: h, target: u }); }; // one page of a site, without keeping it as a card
 function openWeb(item, go) { // go: starts playing by itself
   if (window.wvOff === 'win') { lastVideoState(); window.POP.win('watch').document.title = item.name; if (openItem !== item) pv.popFocus('watch'); } else if (window.wvOff) { lastVideoState(); wvOffEnd(); }
   wvFill?.leave(); // (the phone opened another show over one that filled the screen: the app stayed stuck without its bar)
@@ -2522,8 +2523,9 @@ function drawCatChips() {
 // ---------- Downloads from the in-app browser ----------
 const mb = (b) => ltr((b / 1048576).toFixed(b > 1073741824 ? 0 : 1) + ' MB');
 pv.onDownload((m) => {
+  if (m.state === 'page' && m.busy) { const b = $('#torBox'); if (b) { b.hidden = false; b.classList.add('tb-open'); } toast(`هالموقع يعطي تحميل واحد في نفس الوقت، و"${m.busy}" لسا يتحمّل. خلّه يخلص، أو ألغه من صندوق التحميلات وجرّب مرة ثانية`, 9000); return; }
   if (m.state === 'page') { toast('الموقع عطاك صفحة بدل الملف، فوقّفت التحميل. ارجع لصفحة التحميل واضغط الزر مرة ثانية', 8000); return; }
-  if (m.state === 'fast') { toast(`⚡ ${m.name}: يتحمّل بالتحميل السريع (تحت يسار)`); $('#dlBox') && ($('#dlBox').hidden = true); return; }
+  if (m.state === 'fast') { toast(m.had ? `${m.name}: يتحمّل الحين من قبل، شوفه تحت يسار` : m.more ? `${m.name}: يكمّل من المكان اللي وقف عنده` : m.after ? `${m.name}: يبدأ لحاله بعد ما يخلص "${m.after}"، الموقع يعطي واحد في نفس الوقت` : `⚡ ${m.name}: يتحمّل بالتحميل السريع (تحت يسار)`, 6000); $('#dlBox') && ($('#dlBox').hidden = true); return; }
   let box = $('#dlBox');
   if (!box) { box = document.createElement('div'); box.id = 'dlBox'; document.body.appendChild(box); }
   box.hidden = false;
@@ -2554,6 +2556,7 @@ pv.onTorrent((m) => {
   if (m.status === 'done') { toast(`✅ خلص تحميل ${m.name}`); return; }
   if (m.status === 'note') { toast(m.text, 12000); return; }
   if (m.status === 'dead') { toast(`⏸ ${m.name}: ما لقيت أحد ينشره الحين، فوقّفته. جرّبه بعدين من ▶، أو جرّب تورنت ثاني`, 9000); return; }
+  if (m.status === 'relink') { toast(`${m.name}: رابط التحميل انتهى. افتح صفحته واضغط تحميل${m.some ? '، ويكمّل من نفس المكان' : ''}`, 14000, m.page ? { label: 'افتح صفحته', run: () => openPageAt(m.page) } : undefined); return; }
   if (m.status === 'off') { const b = $('#torBox'); if (b) b.hidden = true; return; }
   if (m.status === 'list') torLibProgress(m.items || []);
   let box = $('#torBox');
@@ -3704,15 +3707,19 @@ function drawPlugins() {
 $('#advAutoNext').onchange = () => { data.settings.autoNext = $('#advAutoNext').checked; save(); };
 $('#advYtKey').onchange = () => { data.settings.ytKey = $('#advYtKey').value.trim(); save(); pv.remoteYtKey?.(data.settings.ytKey); $('#advYtHint').textContent = data.settings.ytKey ? '✓ انحفظ المفتاح' : 'انشال المفتاح'; pushRemote(); };
 $('#advDiscordId') && ($('#advDiscordId').onchange = () => { data.settings.discordId = $('#advDiscordId').value.replace(/\D/g, ''); save(); $('#advDiscordHint').textContent = data.settings.discordId ? '✓ انحفظ' : 'انشال'; window.dcSong(true); });
-for (const [id, k] of [['advDcSong', 'dcSong'], ['advDcGame', 'dcGame']]) $('#' + id).onchange = (e) => { data.settings[k] = e.target.checked; save(); if (k === 'dcSong') window.dcSong(true); else if (!e.target.checked) dcGame(null); if (e.target.checked && !dcId()) toast('حط معرّف تطبيق ديسكورد تحت أول'); };
+for (const [id, k] of [['advDcSong', 'dcSong'], ['advDcGame', 'dcGame']]) $('#' + id).onchange = (e) => { data.settings[k] = e.target.checked; save(); if (k === 'dcSong') window.dcSong(true); else if (!e.target.checked) dcGame(null); else if (dcItem) dcGame(dcItem); if (e.target.checked && !dcId()) toast('حط معرّف تطبيق ديسكورد تحت أول'); };
 // ---------- Discord: people see what you listen to and what you play (each one on or off; off until you ask for it) ----------
 const DISCORD_APP = '1586472298603487284'; // the app's own id (a public number), so nobody has to make one
 function dcId() { return data?.settings?.discordId || DISCORD_APP; }
 const dcOn = (k) => (data?.settings?.[k] ?? !!data?.settings?.discordId);
 // everybody has it, and everybody is asked once, when Discord is open: it's their profile. No answer = off; it's in the settings
-async function dcAsk() { const S = data?.settings; if (!S || S.dcAsked || S.dcSong != null || S.dcGame != null || S.discordId || !(await pv.discordHere?.())) return; S.dcAsked = 1; save(); toast('تبي أصحابك في ديسكورد يشوفون وش تسمع ووش تلعب؟', 15000, { label: 'إيه', run: () => { S.dcSong = S.dcGame = true; save(); window.dcSong(true); toast('تمام، تقدر تطفيها من الإعدادات ← متقدم'); } }); }
-function dcGame(item) { if (!dcId()) return; if (item) dcAsk(); pv.discordGame?.(dcId(), item && dcOn('dcGame') ? { t: item.name, th: item.image || item.hero || '', at: Date.now() } : null); }
-pv.onRest?.((m) => { if (!m) dcGame(null); });
+async function dcAsk() { const S = data?.settings; if (!S || S.dcAsked || S.dcSong != null || S.dcGame != null || S.discordId || !(await pv.discordHere?.())) return; S.dcAsked = 1; save(); toast('تبي أصحابك في ديسكورد يشوفون وش تسمع ووش تلعب؟', 40000, { label: 'إيه', run: () => { S.dcSong = S.dcGame = true; save(); window.dcSong(true); toast('تمام، تقدر تطفيها من الإعدادات ← متقدم'); } }); }
+let dcItem = null;
+const dcPic = (i) => { const id = (/^steam:\/\/(?:rungameid|run|launch)\/(\d+)/.exec(i.target || '') || [])[1]; return [i.image, i.hero, i.cover, id && `https://cdn.cloudflare.steamstatic.com/steam/apps/${id}/library_600x900.jpg`].find((x) => /^https:\/\//.test(x || '')) || ''; };
+function dcGame(item) { if (!dcId() || (!item && !dcItem)) return; dcItem = item || null; if (item) dcAsk(); pv.discordGame?.(dcId(), item && dcOn('dcGame') ? { t: item.name, th: dcPic(item), on: item.rom ? PLATFORMS[item.console]?.label || item.platformLabel || '' : '', at: Date.now() } : null); }
+// the game goes from your profile when it closes (not when its launcher does, and not when you only wake the app up with Esc). One you opened
+// from outside the app is known by its program's name
+pv.onRest?.((m, why) => { if (m) { if (dcItem) return; const exe = String(why || '').toLowerCase().replace(/\.exe$/, ''), i = exe && !/^launch /.test(exe) && [...(page('games')?.items || []), ...(page('emu')?.items || [])].find((x) => isDrivePath(x.target) && x.target.toLowerCase().split(/[\\/]/).pop().replace(/\.exe$/, '') === exe); if (i) dcGame(i); } else if (why !== 'esc held') dcGame(null); });
 // ---------- A key of your choice brings the song's small window at the bottom right, from anywhere, for five seconds ----------
 const SongKey = {
   get: () => data?.settings?.songKey ?? 'Control+Alt+M', name: (k = SongKey.get()) => (k ? k.replace('Control', 'Ctrl').replace(/\bnum(\d)/, 'Num $1').replace(/\+/g, ' + ') : 'بدون'),
@@ -3730,10 +3737,15 @@ $('#advSongKey').onclick = () => SongKey.ask(); window.SongKey = SongKey; { cons
 // another music program (Spotify, Apple Music…): the small window shows and drives that one instead
 { let t = 0; const send = async () => { const r = await pv.mediaNow(false).catch(() => null), g = getComputedStyle(document.body), v = (n) => g.getPropertyValue(n).trim(); pv.miniState?.({ flash: true, t: r?.title || (musicNow() ? musicNow().name : 'ما فيه شي شغّال'), a: r?.artist || '', th: spArtNow, on: !!r?.playing, pos: r?.pos && r.playing && r.updated ? r.pos + (Date.now() - r.updated) / 1000 : r?.pos || 0, dur: r?.dur || 0, plain: true, rtl: data.settings.lang !== 'en', css: { '--p': v('--panel'), '--t': v('--panel-text'), '--a': v('--accent'), '--at': v('--accent-text') } }); };
   pv.onMini?.((c, v) => { if (window.Tunes?.on()) return; if (c === 'flash') { clearInterval(t); for (const m of [0, 400, 1200]) setTimeout(send, m); t = setInterval(window.keepAwake(send), 1500); } else if (c === 'hidden' || c === 'closed') clearInterval(t); else if (c === 'pp' || c === 'next' || c === 'prev') { spKey(c === 'pp' ? 'playpause' : c); setTimeout(send, 700); } else if (c === 'seek') pv.mediaSeek(Number(v)); else if (c === 'back') openSpotify(); }); }
+// another music program (Spotify, Apple Music, Cider…): asked what it's playing now and then, during a game too
+let dcOther = null; setInterval(keepAwake(async () => {
+  if (!inElectron || !data?.settings || window.Tunes?.on() || !dcOn('dcSong') || !musicNow()) { if (dcOther) { dcOther = null; window.dcSong?.(true); } return; }
+  const r = await pv.mediaNow(false).catch(() => null); if (window.Tunes?.on()) return; dcOther = r?.playing && r.title ? { on: true, wait: false, ad: false, pos: (r.pos || 0) + (r.pos && r.updated ? (Date.now() - r.updated) / 1000 : 0), dur: r.dur || 0, cur: { t: r.title, a: r.artist || musicNow()?.name || '', th: /^https:/.test(spArtNow || '') ? spArtNow : '', other: 1 } } : null; window.dcSong();
+}), 12000);
 { let k = '', t = 0; window.dcSong = (now) => { // called whenever the player changes; Discord hears only about a new song, a jump or a stop
   if (t && !now) return; clearTimeout(t); t = setTimeout(() => { t = 0; // (it's called twice a second: the first call counts, the rest wait for it)
-    if (!dcId()) return; const s = window.Tunes?.on() ? window.Tunes.state() : null; if (s?.on && !s.wait) dcAsk(); const c = dcOn('dcSong') && s?.on && !s.wait && !s.ad ? s.cur : null, from = c ? Math.round((Date.now() / 1000 - s.pos) / 4) : 0, key = c ? c.t + c.a + s.dur + '|' + from : ''; if (!now && (key === k || (c && k.startsWith(c.t + c.a + s.dur + '|') && Math.abs(from - Number(k.split('|').pop())) < 2))) return; k = key;
-    pv.discordSong?.(dcId(), c ? { t: c.t, a: c.a, al: c.al || '', th: String(c.th || '').replace(/=w\d+-h\d+/, '=w500-h500'), pos: s.pos, dur: s.dur, u: window.Tunes.linkOf(c), btn: data.settings.lang === 'en' ? 'Listen' : 'اسمعها' } : null);
+    if (!dcId()) return; const s = window.Tunes?.on() ? window.Tunes.state() : dcOther; if (s?.on && !s.wait) dcAsk(); const c = dcOn('dcSong') && s?.on && !s.wait && !s.ad ? s.cur : null, from = c ? Math.round((Date.now() / 1000 - s.pos) / 4) : 0, key = c ? c.t + c.a + s.dur + '|' + from : ''; if (!now && (key === k || (c && k.startsWith(c.t + c.a + s.dur + '|') && Math.abs(from - Number(k.split('|').pop())) < 2))) return; k = key;
+    pv.discordSong?.(dcId(), c ? { t: c.t, a: c.a, al: c.al || '', th: String(c.th || '').replace(/=w\d+-h\d+/, '=w500-h500'), pos: s.pos, dur: s.dur, u: c.other ? '' : window.Tunes.linkOf(c), btn: data.settings.lang === 'en' ? 'Listen' : 'اسمعها' } : null);
   }, 1200); }; }
 let emuUpdating = false;
 pv.onEmuUpdateProgress?.((m) => { const h = $('#advEmuUpdateHint'); if (!h) return;
@@ -3847,7 +3859,7 @@ window.addEventListener('unhandledrejection', (e) => { if (/ERR_ABORTED|\(-3\)/.
     f.item.playtime = (f.item.playtime || 0) + secs;
     if (secs >= 30) { f.item.lastPlayed = Date.now(); (data.playLog ||= []).push({ id: f.item.id, t: Date.now(), s: secs }); if (data.playLog.length > 3000) data.playLog.splice(0, data.playLog.length - 3000); }
     save();
-    dcGame(null);
+    if (window.SB_PAUSED?.() !== 'game') dcGame(null);
     if (currentPageId === f.page.id) renderPage();
     if (secs >= 60) toast(`لعبت ${f.item.name} ${fmtTime(Math.round(secs / 60))}`);
   });
@@ -4031,16 +4043,16 @@ window.addEventListener('unhandledrejection', (e) => { if (/ERR_ABORTED|\(-3\)/.
   }
   if (!data.artV9) { const g = page('games'); if (g) g.items = g.items.filter((i) => !(i.owned && /\b(playtest|demo|beta)\b/i.test(i.name))); allItems().forEach((i) => { delete i.artTried; delete i.artTried2; }); data.artV9 = true; save(); }
   if (!data.artV10) { allItems().forEach((i) => { delete i.artTried; delete i.artTried2; if (/linecad\.com|Shrimp_Jesus/i.test(i.image || '') || (/^(steam|com\.epicgames)/.test(i.target || '') && /^https?:/.test(i.image || '') && !/steamstatic|steampowered|akamaihd|wikimedia|epicgames|unrealengine/.test(i.image))) i.image = ''; }); data.artV10 = true; save(); }
-  // Retro Project on this PC: its downloaded PC games come in by themselves, at start and every 20 minutes (its console games
+  // Retro Project on this PC: its downloaded PC games come in by themselves, at start and every 6 hours (its console games
   // already come in through the Retro folder watch). A game you deleted stays deleted.
   if (inElectron) {
     const retroRun = async () => { const g = page('games'); if (!g) return; const n = await runImport('retro', g, true).catch(() => 0); if (n) pv.retroPrepare?.(); if (n) { pv.log('retro auto import added ' + n); toast(`🎮 انضافت ${cnt(n, 'لعبة')} من Retro Project`); pushRemote(); } };
     let retroQ = Promise.resolve(); const autoRetro = () => (retroQ = retroQ.then(retroRun).catch(() => {})); // one at a time: two together could add a game twice
-    setTimeout(autoRetro, 40000); setInterval(autoRetro, 20 * 60 * 1000);
+    setTimeout(autoRetro, 40000); setInterval(autoRetro, 6 * 60 * 60 * 1000);
     // a download there just finished: it comes in now, not at the next round
     pv.onRetroNew?.(async (dir) => {
       const m = /[\\/]PC Game[\\/]([^\\/]+)$/i.exec(dir);
-      if (m) { if (!allItems().some((i) => retroKey(i) === 'retro:' + m[1].toLowerCase())) await autoRetro(); return; }
+      if (m) { const here = () => allItems().some((i) => retroKey(i) === 'retro:' + m[1].toLowerCase()); if (!here()) { await autoRetro(); if (!here()) setTimeout(() => { if (!here()) autoRetro(); }, 120000); } return; } // one more try, if its last file was still being written
       const n = await syncRomGames(); if (n) { toast(`🎮 انضافت ${cnt(n, 'لعبة')} من Retro Project`); pushRemote(); }
     });
   }

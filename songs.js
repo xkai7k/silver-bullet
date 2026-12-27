@@ -58,7 +58,7 @@ module.exports = function setupSongs({ ipcMain, net, log, app, base }) {
   const WANT = { songs: 'EgWKAQIIAWoKEAkQBRAKEAMQBA==', artists: 'EgWKAQIgAWoKEAkQChAFEAMQBA==', albums: 'EgWKAQIYAWoKEAkQChAFEAMQBA==', lists: 'EgeKAQQoAEABagoQAxAEEAoQCRAF' };
   let hl = 'ar', gl = 'SA'; try { gl = app.getLocaleCountryCode() || 'SA'; } catch {}
   const memo = new Map(); // what was asked a moment ago is answered at once
-  const keep = (k, ms, fn) => { const m = memo.get(k); if (m && Date.now() - m.at < ms) return m.p; const p = fn(); memo.set(k, { at: Date.now(), p }); p.catch(() => memo.delete(k)); if (memo.size > 250) memo.delete(memo.keys().next().value); return p; };
+  const keep = (k, ms, fn) => { const m = memo.get(k); if (m && Date.now() - m.at < ms) return m.p; const p = fn(); memo.set(k, { at: Date.now(), p }); p.then((x) => { if (x === null) memo.delete(k); }, () => memo.delete(k)); if (memo.size > 250) memo.delete(memo.keys().next().value); return p; };
   const timed = async (url, o = {}, ms = 15000) => { const c = new AbortController(), t = setTimeout(() => c.abort(), ms); try { const r = await net.fetch(url, { ...o, signal: c.signal }); if (r.status >= 400) throw new Error('HTTP ' + r.status); return await r.text(); } finally { clearTimeout(t); } };
   const json = async (url, o, ms) => JSON.parse(await timed(url, o, ms));
   const day = () => new Date(Date.now() - 864e5).toISOString().slice(0, 10).replace(/-/g, '');
@@ -68,23 +68,48 @@ module.exports = function setupSongs({ ipcMain, net, log, app, base }) {
 
   // a song known only by its name (from a Spotify list): the one with the same name, singer and length
   const flat = (x) => String(x || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f\u064b-\u0652]/g, '').replace(/\(.*?\)|\[.*?\]|\s-\s.*$|\bfeat\b.*$/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-  async function match(t) {
-    const l = (await songsOf(`${t.t} ${String(t.a || '').split(/[,،]/)[0]}`)).slice(0, 8); if (!l.length) return null;
-    const name = flat(t.t), who = flat(String(t.a || '').split(/[,،]/)[0]);
-    const score = (x, i) => { const n = flat(x.t); return (n === name ? 5 : n.includes(name) || name.includes(n) ? 3 : 0) + (who && flat(x.a).includes(who) ? 3 : 0) + (t.d && x.d ? (Math.abs(t.d - x.d) <= 3 ? 3 : Math.abs(t.d - x.d) > 25 ? -3 : 0) : 0) - i * .3; };
-    const best = l.map((x, i) => [score(x, i), x]).sort((a, b) => b[0] - a[0])[0]; if (t.sure) return best[0] >= 6 ? best[1] : null; if (best[0] >= 4) return best[1];
-    const own = (await scFind(`${t.t} ${String(t.a || '').split(/[,،]/)[0]}`, 40).catch(() => [])).slice(0, 8).map((x, i) => [score({ ...x, a: x.a + ' ' + x.t }, i), x]).sort((a, b) => b[0] - a[0])[0]; // (not there: a remix or a cover may be on SoundCloud)
-    return own && own[0] >= 6 ? own[1] : best[1];
+  async function match(t) { // looked for among the songs first; when it isn't one of them, in all of YouTube and on SoundCloud (a list you bring in should come whole)
+    const one = String(t.a || '').split(/[,،&]/)[0].trim(), name = flat(t.t), who = flat(one), q = `${t.t} ${one}`.trim();
+    const score = (x, i) => { const n = flat(x.t); return (n === name ? 5 : name && n && (n.includes(name) || name.includes(n)) ? 3 : 0) + (who && flat(x.a).includes(who) ? 3 : 0) + (t.d && x.d ? (Math.abs(t.d - x.d) <= 3 ? 3 : Math.abs(t.d - x.d) > 25 ? -3 : 0) : 0) - i * .3; };
+    const top = (l) => l.slice(0, 8).map((x, i) => [score(x, i), x]).sort((a, b) => b[0] - a[0])[0], loose = (l) => l.map((x) => ({ ...x, a: x.a + ' ' + x.t })), real = (r, l) => r && [r[0], l.find((x) => x.v === r[1].v)];
+    const first = await songsOf(q); let best = top(first); if (t.sure) return best?.[0] >= 6 ? best[1] : null; if (best?.[0] >= 4) return best[1];
+    const take = (r) => { if (r && (!best || r[0] > best[0] + .5)) best = r; };
+    const bare = String(t.t || '').replace(/\(.*?\)|\[.*?\]|\s-\s.*$/g, '').trim(); if (bare && bare !== t.t) take(top(await songsOf(`${bare} ${one}`).catch(() => []))); if (best?.[0] >= 5) return best[1];
+    const [vids, own] = await Promise.all([DO.videos({ q }).catch(() => []), scFind(q, 40).catch(() => [])]); take(real(top(loose(vids)), vids)); if (!(best?.[0] >= 6)) take(real(top(loose(own)), own));
+    return best && best[0] > 0 ? best[1] : null;
   }
+  // Spotify's page for other sites describes the first 100 songs only. The list itself (every song's number, in order) is open to the same
+  // page, so the rest are asked for by their numbers, a few at a time
+  const prog = { n: 0, of: 0 }, B62 = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ', hex = (id) => { let n = 0n; for (const c of id) n = n * 62n + BigInt(B62.indexOf(c)); return n.toString(16).padStart(32, '0'); };
+  const pool = async (l, n, fn) => { let i = 0; await Promise.all(Array.from({ length: Math.min(n, l.length) }, async () => { while (i < l.length) { const k = i++; await fn(l[k], k); } })); };
+  const again = async (fn, n = 4) => { for (let i = 0; ; i++) { try { return await fn(); } catch (e) { if (i >= n || /HTTP 40[0134]/.test(e.message)) throw e; await new Promise((r) => setTimeout(r, 600 * 2 ** i)); } } };
+  async function spotifyAll(id, token, have) {
+    const SC_ = base ? base + '/spc' : 'https://spclient.wg.spotify.com', o = { headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' } }; let uris = [], of = 0;
+    for (let n = 0; n < 40; n++) { const j = await again(() => json(`${SC_}/playlist/v2/playlist/${id}?format=json${uris.length ? `&from=${uris.length}&length=500` : ''}`, o)), got = (j.contents?.items || []).map((x) => x.uri); of = j.length || of; if (uris.length && (j.contents?.pos || 0) < uris.length) break; uris = uris.concat(got); if (!got.length || uris.length >= of) break; }
+    const un = (x) => { try { return decodeURIComponent(x.replace(/\+/g, ' ')); } catch { return x; } }, known = new Map(have.map((x) => [x.uri, x])), out = new Array(uris.length).fill(null); prog.of = uris.length; prog.n = 0; let lost = 0;
+    await pool(uris, 8, async (u, i) => {
+      const [, kind, x] = u.split(':');
+      if (known.has(u)) out[i] = known.get(u);
+      else if (kind === 'local') { const [, , a, al, t, d] = u.split(':'); if (t) out[i] = { k: 'song', v: '', t: un(t), a: un(a || ''), d: Number(d) || 0, th: '', cv: '' }; } // (a file of theirs: its name is in the address)
+      else if (kind === 'track') {
+        const m = await again(() => json(`${SC_}/metadata/4/track/${hex(x)}?market=from_token`, o)).catch(() => null);
+        if (m?.name) { const im = (m.album?.cover_group?.image || []).find((y) => y.size === 'DEFAULT')?.file_id; out[i] = { k: 'song', v: '', t: m.name, a: (m.artist || []).map((y) => y.name).join(', '), d: Math.round((m.duration || 0) / 1000), th: '', cv: im ? 'https://i.scdn.co/image/' + im : '' }; }
+        else { const e = await spEntity('track', x).catch(() => null); if (e?.e) out[i] = spSong(e.e, ''); else lost++; }
+      }
+      prog.n++;
+    });
+    prog.of = 0; return { tracks: out.filter(Boolean), of: uris.filter((u) => /^spotify:(track|local):/.test(u)).length, lost };
+  }
+  const spSong = (x, th) => ({ k: 'song', v: '', t: x.title || x.name || '', a: String(x.subtitle || (x.artists || []).map((y) => y.name).join(', ')).replace(/\u00a0/g, ' '), d: Math.round((x.duration || 0) / 1000), th: '', cv: th, uri: x.uri || '' });
+  async function spEntity(kind, id) { const nd = /<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/.exec(await timed(`${SP}/embed/${kind}/${id}`)); if (!nd) return null; return { e: JSON.parse(nd[1])?.props?.pageProps?.state?.data?.entity, token: /"accessToken":"([^"]+)"/.exec(nd[1])?.[1] || '' }; }
   async function spotify(link) { // a public Spotify playlist / album / song, read from the page Spotify gives to other sites
     const m = /(playlist|album|track|artist)[/:](\w+)/.exec(link); if (!m) return { error: 'link' };
-    const html = await timed(`${SP}/embed/${m[1]}/${m[2]}`);
-    const nd = /<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/.exec(html); const e = nd && JSON.parse(nd[1])?.props?.pageProps?.state?.data?.entity;
+    const E = await again(() => spEntity(m[1], m[2])), e = E?.e;
     if (!e) return { error: 'private' };
     const th = e.coverArt?.sources?.[0]?.url || e.visualIdentity?.image?.slice(-1)[0]?.url || '';
-    const one = (x) => ({ k: 'song', v: '', t: x.title || x.name || '', a: String(x.subtitle || (x.artists || []).map((y) => y.name).join(', ')).replace(/\u00a0/g, ' '), d: Math.round((x.duration || 0) / 1000), th: '', cv: th });
-    const tracks = m[1] === 'track' ? [one(e)] : (e.trackList || []).filter((x) => !x.entityType || x.entityType === 'track').map(one);
-    return { t: e.name || e.title || '', s: 'Spotify', th, tracks: tracks.filter((x) => x.t), full: tracks.length < 100 };
+    let tracks = m[1] === 'track' ? [spSong(e, th)] : (e.trackList || []).filter((x) => !x.entityType || x.entityType === 'track').map((x) => spSong(x, th)), full = tracks.length < 100;
+    if (m[1] === 'playlist' && E.token) { try { const r = await spotifyAll(m[2], E.token, tracks); if (r.tracks.length >= tracks.length) { tracks = r.tracks; full = !r.lost && tracks.length >= r.of; } log('songs: spotify list', tracks.length, 'of', r.of); } catch (x) { prog.of = 0; log('songs: spotify, only the first songs', tracks.length, String(x.message || x).slice(0, 80)); } }
+    return { t: e.name || e.title || '', s: 'Spotify', th, tracks: tracks.filter((x) => x.t).map(({ uri, ...x }) => x), full };
   }
   // ---------- SoundCloud: songs, remixes and covers people put up themselves ----------
   // the same answers its own site reads (the page says which key to use). A song that only gives 30 seconds is left out
@@ -94,12 +119,13 @@ module.exports = function setupSongs({ ipcMain, net, log, app, base }) {
   const scSong = (t) => (t?.title && t.id && !/BLOCK|SNIP/.test(t.policy || '') && t.streamable !== false ? { k: 'song', v: 'sc:' + t.id, t: plain(t.title), a: plain(t.publisher_metadata?.artist || t.user?.username), aid: t.user?.id ? 'sc:u:' + t.user.id : '', d: Math.round((t.full_duration || t.duration || 0) / 1000), th: scPic(t.artwork_url || t.user?.avatar_url), u: t.permalink_url || '' } : null);
   const scCard = (p) => (p?.title && (p.urn || p.id) ? { k: 'list', id: p.kind === 'system-playlist' ? 'sc:s:' + (p.urn || p.id) : 'sc:p:' + p.id, t: plain(p.title), s: 'SoundCloud' + (p.user?.username && p.kind !== 'system-playlist' ? ' • ' + plain(p.user.username) : ''), th: scPic(p.artwork_url || p.calculated_artwork_url || p.tracks?.find((x) => x.artwork_url)?.artwork_url || p.user?.avatar_url) } : null);
   async function scTracks(l) { // a list names all its songs but describes only the first few: the rest are asked for, 50 at a time
-    const want = (l || []).filter((x) => x?.id), have = new Map(want.filter((x) => x.title).map((x) => [x.id, x])), miss = want.filter((x) => !x.title).map((x) => x.id).slice(0, 1000), parts = []; for (let i = 0; i < miss.length; i += 50) parts.push(miss.slice(i, i + 50));
-    for (let i = 0; i < parts.length; i += 4) for (const r of await Promise.all(parts.slice(i, i + 4).map((p) => sc('/tracks?ids=' + p.join(',')).catch(() => [])))) for (const x of r || []) have.set(x.id, x);
+    const want = (l || []).filter((x) => x?.id), have = new Map(want.filter((x) => x.title).map((x) => [x.id, x])), miss = want.filter((x) => !x.title).map((x) => x.id), parts = []; for (let i = 0; i < miss.length; i += 50) parts.push(miss.slice(i, i + 50));
+    for (let i = 0; i < parts.length; i += 4) for (const r of await Promise.all(parts.slice(i, i + 4).map((p) => again(() => sc('/tracks?ids=' + p.join(','))).catch(() => [])))) for (const x of r || []) have.set(x.id, x);
     return want.map((x) => scSong(have.get(x.id))).filter(Boolean);
   }
   const scList = async (p) => ({ t: plain(p.title), s: 'SoundCloud', th: scPic(p.artwork_url || p.calculated_artwork_url), tracks: await scTracks(p.tracks), full: true });
-  async function scUser(id) { const [u, t, p] = await Promise.all([sc('/users/' + id), sc(`/users/${id}/tracks?limit=50`), sc(`/users/${id}/playlists?limit=20`).catch(() => null)]); return { t: plain(u.username), s: 'SoundCloud', th: scPic(u.avatar_url), tracks: (t.collection || []).map(scSong).filter(Boolean), shelves: [{ t: 'قوائم', items: (p?.collection || []).map(scCard).filter(Boolean) }].filter((x) => x.items.length), full: true }; }
+  const scPages = async (p, max = 25) => { const r = await sc(p); let next = r.next_href; for (let n = 0; next && n < max; n++) { const u = new URL(next), q = await sc(u.pathname + u.search).catch(() => null); if (!q?.collection?.length) break; r.collection.push(...q.collection); next = q.next_href; } return r; };
+  async function scUser(id) { const [u, t, p] = await Promise.all([sc('/users/' + id), scPages(`/users/${id}/tracks?limit=200`), sc(`/users/${id}/playlists?limit=20`).catch(() => null)]); return { t: plain(u.username), s: 'SoundCloud', th: scPic(u.avatar_url), tracks: (t.collection || []).map(scSong).filter(Boolean), shelves: [{ t: 'قوائم', items: (p?.collection || []).map(scCard).filter(Boolean) }].filter((x) => x.items.length), full: true }; }
   const scOpen = async (id) => { const m = /^sc:([psu]):(.+)$/.exec(id); return m[1] === 'u' ? scUser(m[2]) : scList(await sc(m[1] === 's' ? '/system-playlists/' + encodeURIComponent(m[2]) : '/playlists/' + m[2])); };
   const scFind = (q, n = 40) => keep('sc|' + n + q, 36e5, async () => ((await sc(`/search/tracks?limit=${n}&q=${encodeURIComponent(q)}`)).collection || []).map(scSong).filter(Boolean));
   const scLists = (q) => keep('scl|' + q, 6 * 36e5, async () => ((await sc('/search/playlists_without_albums?limit=18&q=' + encodeURIComponent(q))).collection || []).map(scCard).filter(Boolean));
@@ -113,7 +139,7 @@ module.exports = function setupSongs({ ipcMain, net, log, app, base }) {
     const ld = [...html.matchAll(/<script[^>]*ld\+json[^>]*>([\s\S]*?)<\/script>/g)].map((x) => { try { return JSON.parse(x[1]); } catch { return null; } }).find((x) => x && /MusicPlaylist|MusicAlbum/.test(x['@type'])), th = /property="og:image" content="([^"]+)"/.exec(html)?.[1] || '';
     const who = ld?.byArtist?.[0]?.name || ld?.byArtist?.name || '', tracks = secs.filter((x) => x.title).map((x) => ({ k: 'song', v: '', t: x.title, a: x.artistName || (x.subtitleLinks || []).map((y) => y.title).join(', ') || who, d: Math.round((x.duration || 0) / 1000), th: '', cv: pic(x.artwork) || th }));
     const un = (x) => String(x || '').replace(/&quot;/g, '"').replace(/&#0?39;|&#x27;/g, "'").replace(/&amp;/g, '&').replace(/[\u200e\u200f\u202a-\u202e]/g, '').trim(), name = un(ld?.name || /property="og:title" content="([^"]+)"/.exec(html)?.[1] || /<title>([^<]*?)(?: - [^<]*)?<\/title>/.exec(html)?.[1]).replace(/ (on|على) Apple Music$/i, '').replace(/ by [^]+$/, (m) => (/pl\.u-/.test(url) ? '' : m));
-    return { t: name, th, tracks, full: tracks.length < 100 && (!ld?.numTracks || tracks.length >= ld.numTracks) }; // (100 at most come with the page: a longer list is read to its end from the page itself)
+    return { t: name, th, tracks, full: Number(ld?.numTracks) > 0 ? tracks.length >= Number(ld.numTracks) : !tracks.length || tracks.length % 100 !== 0 }; // (100 at most come with the page: a longer list is read to its end from the page itself)
   }
   // one song, or a singer's songs, by Apple's own open lookup
   const appleLook = async (id, cc, more = '') => ((await json(`${base ? base + '/it' : 'https://itunes.apple.com'}/lookup?id=${id}&country=${cc}${more}`)).results || []);
@@ -124,31 +150,42 @@ module.exports = function setupSongs({ ipcMain, net, log, app, base }) {
     const tryAll = async (f) => { for (const c of [...new Set([cc, 'us'])]) { const l = await f(c).catch(() => []); if (l.length) return l; } return []; };
     if (one) { const x = (await tryAll((c) => appleLook(one, c))).find((y) => y.trackName); if (x) return { t: x.trackName, one: true, tracks: [appleSong(x)] }; }
     if (who) { const l = await tryAll((c) => appleLook(who, c, '&entity=song&limit=100')), a = l.find((x) => x.wrapperType === 'artist'), T = l.filter((x) => x.trackName).map(appleSong); if (T.length) return { t: a?.artistName || T[0].a, th: T[0].cv, tracks: T, full: true, src: p }; }
-    const r = await apple(page).catch((e) => { log('songs: apple', String(e.message || e).slice(0, 80)); return null; }); if (r?.tracks.length) return { ...r, src: p, ...(r.full ? {} : { page }) }; return { page, src: p };
+    const r = await again(() => apple(page), 2).catch((e) => { log('songs: apple', String(e.message || e).slice(0, 80)); return null; }); if (r?.tracks.length) return { ...r, src: p, ...(r.full ? {} : { page }) }; return { page, src: p };
   }
   async function deezer(kind, id) {
     const j = await json(`${base ? base + '/dz' : 'https://api.deezer.com'}/${kind}/${id}`); if (j.error) return { error: 'private' }; const th = j.picture_medium || j.cover_medium || ''; let l = j.tracks?.data || [], next = j.tracks?.next || (l.length < (j.nb_tracks || 0) ? `https://api.deezer.com/${kind}/${id}/tracks?index=${l.length}&limit=100` : ''), n = 0;
-    while (next && n++ < 20) { const p = await json(next).catch(() => null); if (!p?.data?.length) break; l = l.concat(p.data); next = p.next; }
-    return { t: j.title || '', th, tracks: l.map((x) => ({ k: 'song', v: '', t: x.title, a: x.artist?.name || j.artist?.name || '', d: x.duration || 0, th: '', cv: x.album?.cover_medium || th })), full: true };
+    while (next && n++ < 60) { const p = await again(() => json(next)).catch(() => null); if (!p?.data?.length) break; l = l.concat(p.data); next = p.next; }
+    return { t: j.title || '', th, tracks: l.map((x) => ({ k: 'song', v: '', t: x.title, a: x.artist?.name || j.artist?.name || '', d: x.duration || 0, th: '', cv: x.album?.cover_medium || th })), full: l.length >= (j.nb_tracks || 0) };
   }
   // a list a site writes in its page for search engines (schema.org)
+  const pageOf = (url) => keep('pg|' + url, 6e4, () => timed(url, { headers: { 'Accept-Language': hl } }));
   async function listed(url) {
-    const html = await timed(url, { headers: { 'Accept-Language': hl } }), un = (x) => String(x || '').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&amp;/g, '&'), all = [];
+    const html = await pageOf(url), un = (x) => String(x || '').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&amp;/g, '&'), all = [];
     for (const m of html.matchAll(/<script[^>]*ld\+json[^>]*>([\s\S]*?)<\/script>/g)) { try { const j = JSON.parse(m[1]); all.push(...[].concat(j['@graph'] || j)); } catch {} }
     const o = all.find((x) => /MusicPlaylist|MusicAlbum/.test(x?.['@type']) || (x?.track && x.name)); if (!o) return null; const who = (x) => [].concat(x?.byArtist || []).map((y) => y.name || y).join(', '), T = [].concat(o.track?.itemListElement || o.track || o.tracks || []).map((x) => x.item || x), th = /property="og:image" content="([^"]+)"/.exec(html)?.[1] || '';
     const len = (d) => { const m = /PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec(d || ''); return m ? (m[1] || 0) * 3600 + (m[2] || 0) * 60 + Number(m[3] || 0) : 0; }, tracks = T.filter((x) => x?.name).map((x) => ({ k: 'song', v: '', t: un(x.name), a: un(who(x) || who(o)), d: len(x.duration), th: '', cv: un(th) }));
     return tracks.length ? { t: un(o.name), th: un(th), tracks, full: tracks.length >= Number(o.numTracks || o.numtracks || 0) } : null;
   }
+  // one song's page on any site: what it says about itself for sharing (title, singer, cover)
+  async function lone(url) {
+    const html = await pageOf(url), un = (x) => String(x || '').replace(/&quot;/g, '"').replace(/&#0?39;|&#x27;/g, "'").replace(/&amp;/g, '&').trim(), meta = (k) => un((new RegExp(`<meta[^>]+(?:property|name)=["']${k}["'][^>]*content=["']([^"']*)["']`, 'i').exec(html) || new RegExp(`<meta[^>]+content=["']([^"']*)["'][^>]*(?:property|name)=["']${k}["']`, 'i').exec(html) || [])[1]);
+    let ld = null; for (const m of html.matchAll(/<script[^>]*ld\+json[^>]*>([\s\S]*?)<\/script>/g)) { try { const j = JSON.parse(m[1]); ld ||= [].concat(j['@graph'] || j).find((x) => /MusicRecording/.test(x?.['@type'])); } catch {} }
+    if (!ld && !/song/.test(meta('og:type')) && !/\/(tracks?|songs?)\//i.test(new URL(url).pathname)) return null;
+    let t = un(ld?.name) || meta('og:title') || meta('twitter:title'), a = [].concat(ld?.byArtist || ld?.inAlbum?.byArtist || []).map((x) => un(x.name || x)).join(', ') || meta('music:musician_name'); if (!t) return null;
+    t = t.replace(/\s*[|–—-]\s*(TIDAL|Qobuz|Amazon Music|Audiomack|Anghami|Bandcamp|Boomplay|Napster|Deezer)\b.*$/i, ''); if (!a) { const m = /^(.+?)\s+(?:by|-|–|من)\s+(.+)$/.exec(t); if (m) { const by = / by /.test(t); [t, a] = by ? [m[1], m[2]] : [m[2], m[1]]; } }
+    return { t, one: true, tracks: [{ k: 'song', v: '', t, a, d: 0, th: '', cv: meta('og:image') }] };
+  }
   // a link from anywhere. { page } = the app has to open the page itself and read it
   async function link(url) {
-    let u = new URL(url); if (/(^|\.)(spotify\.link|spoti\.fi|link\.deezer\.com|deezer\.page\.link|on\.soundcloud\.com|snd\.sc|link\.tidal\.com|apple\.co|open\.anghami\.com|youtu\.be)$/.test(u.hostname) && !/youtu/.test(u.hostname)) { const r = await net.fetch(url); u = new URL(r.url); }
+    let u = new URL(url); if (/(^|\.)(spotify\.link|spoti\.fi|link\.deezer\.com|deezer\.page\.link|on\.soundcloud\.com|snd\.sc|link\.tidal\.com|tidal\.link|apple\.co|open\.anghami\.com|amzn\.to|album\.link|song\.link|youtu\.be)$/.test(u.hostname) && !/youtu/.test(u.hostname)) { const r = await net.fetch(url); u = new URL(r.url); }
     const h = u.hostname.replace(/^www\./, ''), p = u.pathname; let m;
-    if (/(^|\.)(youtube\.com|youtu\.be)$/.test(h)) { const l = u.searchParams.get('list'), v = u.searchParams.get('v') || (/^\/(?:shorts\/|embed\/)?([\w-]{11})$/.exec(p) || [])[1]; if (l && !/^(RD|LL|WL)/.test(l)) return { ...(await open(/^(OLAK|PL|UU|FL|VL)/.test(l) ? 'VL' + l.replace(/^VL/, '') : l)), src: l }; if (v) { const x = await DO.video({ v }); return { t: x.t, one: true, tracks: [x] }; } return { page: u.href }; }
+    if (/(^|\.)(youtube\.com|youtu\.be)$/.test(h)) { const l = u.searchParams.get('list'), v = u.searchParams.get('v') || (/^\/(?:shorts\/|embed\/)?([\w-]{11})$/.exec(p) || [])[1]; if (l && !/^(RD|LL|WL|LM)/.test(l)) return { ...(await open(/^(OLAK|PL|UU|FL|VL)/.test(l) ? 'VL' + l.replace(/^VL/, '') : l)), src: l }; if (v) { const x = await DO.video({ v }); return { t: x.t, one: true, tracks: [x] }; } return { page: u.href }; }
     if (h === 'open.spotify.com' && (m = /(playlist|album|track|artist)\/(\w+)/.exec(p))) { const r = await spotify(`spotify:${m[1]}:${m[2]}`); if (r.error) return { ...r, page: `https://open.spotify.com/${m[1]}/${m[2]}` }; return { ...r, src: m[2], one: m[1] === 'track', ...(r.full === false ? { page: `https://open.spotify.com/${m[1]}/${m[2]}` } : {}) }; }
     if (/(^|\.)deezer\.com$/.test(h) && (m = /\/(playlist|album)\/(\d+)/.exec(p))) return { ...(await deezer(m[1], m[2])), src: 'dz' + m[2] };
     if (h === 'soundcloud.com' && !/^\/(you|discover|search)\b/.test(p)) { const r = await scLink(u.href).catch(() => null); if (r?.tracks.length) return r; return { page: u.href, src: h + p }; }
     if (/(^|\.)(music|itunes)\.apple\.com$/.test(h)) return appleLink(u);
     const r = await listed(u.href).catch(() => null); if (r) return { ...r, src: h + p, ...(r.full ? {} : { page: u.href }) }; // (Anghami and others)
+    const x = await lone(u.href).catch(() => null); if (x) return x;
     return { page: u.href, src: h + p };
   }
   // the real music video of a song (songs themselves come with a still picture)
@@ -160,8 +197,8 @@ module.exports = function setupSongs({ ipcMain, net, log, app, base }) {
   }
   async function open(id) {
     const j = await ask('browse', { browseId: id }), r = parse.open(j); let token = r.more, n = 0;
-    while (token && r.tracks.length && n++ < 9) { // long lists come in pages of about 100
-      const c = await ask('browse', { continuation: token }).catch(() => null); if (!c) break;
+    while (token && r.tracks.length && n++ < 60) { // long lists come in pages of about 100
+      const c = await again(() => ask('browse', { continuation: token })).catch(() => null); if (!c) break;
       const items = parse.find(c, 'continuationItems')[0] || parse.find(c, 'musicPlaylistShelfContinuation')[0]?.contents || [];
       const add = parse.list(items).filter((x) => x.k === 'song'); if (!add.length) break;
       r.tracks.push(...add.map((x) => ({ ...x, th: x.th || r.th }))); token = parse.more(items);
@@ -207,6 +244,7 @@ module.exports = function setupSongs({ ipcMain, net, log, app, base }) {
     radio: ({ v }) => keep('r|' + v, 36e5, async () => /^sc:/.test(v) ? ((await sc(`/tracks/${v.slice(3)}/related?limit=30`)).collection || []).map(scSong).filter(Boolean) : parse.queue(await ask('next', { videoId: v, playlistId: 'RDAMVM' + v, isAudioOnly: true }))),
     match: ({ t }) => keep('m|' + (t.sure ? 1 : '') + t.t + '|' + t.a, 24 * 36e5, () => match(t)),
     lyrics: ({ t }) => keep('l|' + t.v, 24 * 36e5, () => lyrics(t)),
+    progress: () => (prog.of ? { n: prog.n, of: prog.of } : null),
     spotify: ({ link }) => keep('sp|' + link, 6e5, () => spotify(String(link))),
     link: ({ url }) => keep('u|' + url, 6e5, () => link(String(url))),
     clip: ({ t }) => keep('c|' + t.t + '|' + t.a, 24 * 36e5, () => clipOf(t)),
