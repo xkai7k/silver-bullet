@@ -2192,6 +2192,7 @@ function mediaAskPc(cmd, wait = 8000) {
     p.stdin.write(`${id} ${cmd}\n`);
   });
 }
+ipcMain.handle('media:spotify', () => mediaAskPc('spot')); // the Spotify program, also while the app plays with something else
 ipcMain.handle('media:now', (_e, withThumb) => mediaAsk(withThumb ? 'get thumb' : 'get', withThumb ? 15000 : 8000));
 // A song played by the Spotify program itself (so it's really listened to there, and counts in your account), driven by this app's queue.
 // Its window stays out of the way: minimised, unless you had it open yourself
@@ -2753,7 +2754,7 @@ function watchGame(exe) { try { sbw?.stdin.write('watch ' + (exe || '') + '\n');
 function setRest(next, why) {
   if (restState.game === next) return;
   restState.game = next; restState.reason = why;
-  if (next) { restState.since = Date.now(); } else { restState.exe = ''; restState.pendingUntil = 0; watchGame(''); }
+  if (next) { restState.since = Date.now(); restState.front = ''; } else { restState.exe = ''; restState.pendingUntil = 0; watchGame(''); }
   log(next ? `pause: on (${why})` : `pause: off (${why})`);
   appPriority(next && !restState.web);
   if (!next) restState.web = false;
@@ -2794,6 +2795,8 @@ async function startWatcher() {
         if (restState.heldFor !== fg) { restState.heldFor = fg; log('pause: not pausing for', fg, '(you are watching in the app)'); }
         continue;
       }
+      // which program is in front while you play (a launcher opened from here hands over to the game itself): Discord shows the game's name
+      if ((restState.game || restState.skip) && fg && !ours && !NOT_GAME.test(fg) && restState.front !== fg + (m.fs === 2 || m.fs === 3)) { restState.front = fg + (m.fs === 2 || m.fs === 3); try { mainWin?.webContents.send('game:front', fg, m.fs === 2 || m.fs === 3); } catch {} }
       if (restState.game) {
         if (game && !restState.exe) { restState.exe = fg; restState.pendingUntil = 0; watchGame(fg); log('pause: watching', fg);
           if (lastGameLaunch && Date.now() - lastGameLaunch.at < 600000) { playSession = { itemId: lastGameLaunch.itemId, start: lastGameLaunch.at }; lastGameLaunch = null; } }

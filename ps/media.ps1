@@ -1,5 +1,5 @@
 # Reads what Spotify (or any player) is playing from Windows' media controls.
-# Commands on stdin, one JSON answer per line on stdout:  get [thumb] | seek <seconds> | play | key next/prev/playpause | use <program name>
+# Commands on stdin, one JSON answer per line on stdout:  get [thumb] | spot | seek <seconds> | play | key next/prev/playpause | use <program name>
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 [Console]::InputEncoding = [System.Text.Encoding]::UTF8
@@ -43,7 +43,7 @@ while ($true) {
   $id = ''; if ($line -match '^(\d+) (.*)$') { $id = $Matches[1]; $line = $Matches[2] }
   if ($line -like 'use *') { $script:want = $line.Substring(4).Trim(); continue }
   try {
-    $s = Session
+    $s = if ($line -eq 'spot') { $mgr.GetSessions() | Where-Object { $_.SourceAppUserModelId -like '*Spotify*' } | Select-Object -First 1 } else { Session } # spot = the Spotify program itself, whatever you listen with here
     if (-not $s) { Out @{ id = $id; ok = $true; none = $true }; continue }
     $parts = $line.Split(' ')
     if ($parts[0] -eq 'key') {

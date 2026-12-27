@@ -3745,10 +3745,17 @@ async function dcAsk() {
 if (inElectron) { setTimeout(dcAsk, 25000); setInterval(dcAsk, 90000); }
 let dcItem = null;
 const dcPic = (i) => { const id = (/^steam:\/\/(?:rungameid|run|launch)\/(\d+)/.exec(i.target || '') || [])[1]; return [i.image, i.hero, i.cover, id && `https://cdn.cloudflare.steamstatic.com/steam/apps/${id}/library_600x900.jpg`].find((x) => /^https:\/\//.test(x || '')) || ''; };
-function dcGame(item) { if (!dcId() || (!item && !dcItem)) return; dcItem = item || null; pv.discordGame?.(dcId(), item && dcOn('dcGame') ? { t: item.name, th: dcPic(item), on: item.rom ? PLATFORMS[item.console]?.label || item.platformLabel || '' : '', at: Date.now() } : null); }
+// a launcher (RecompLauncher…) isn't the game: nothing shows until the game it opens comes in front, then the game's own name does
+const dcExe = (i) => (isDrivePath(i?.target) ? i.target.toLowerCase().split(/[\\/]/).pop().replace(/\.exe$/, '') : ''), dcLauncher = (i) => !i?.rom && /launcher/i.test(dcExe(i));
+const dcFind = (exe) => { const e = String(exe || '').toLowerCase().replace(/\.exe$/, ''); return e && [...(page('games')?.items || []), ...(page('emu')?.items || [])].find((x) => dcExe(x) === e); };
+const dcTell = (item) => pv.discordGame?.(dcId(), item && dcOn('dcGame') ? { t: item.name, th: dcPic(item), on: item.rom ? PLATFORMS[item.console]?.label || item.platformLabel || '' : '', at: Date.now() } : null);
+let dcIn = null; // the game that the launcher opened
+function dcGame(item) { if (!dcId() || (!item && !dcItem)) return; if (!item || item !== dcItem) dcIn = null; dcItem = item || null; dcTell(dcLauncher(item) ? dcIn : item); }
+pv.onGameFront?.((exe, full) => { if (!dcLauncher(dcItem)) return; const e = String(exe).replace(/\.exe$/i, ''); if (e.toLowerCase() === dcExe(dcItem) || /launcher|setup|install|update|crash/i.test(e)) return;
+  const i = dcFind(e) || (full && { name: e.replace(/[-_.]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/\b[a-z]/g, (c) => c.toUpperCase()) }); if (!i || dcIn?.name === i.name) return; /* (a program you don't have in the library counts only when it fills the screen) */ dcIn = i; dcTell(i); });
 // the game goes from your profile when it closes (not when its launcher does, and not when you only wake the app up with Esc). One you opened
 // from outside the app is known by its program's name
-pv.onRest?.((m, why) => { if (m) { if (dcItem) return; const exe = String(why || '').toLowerCase().replace(/\.exe$/, ''), i = exe && !/^launch /.test(exe) && [...(page('games')?.items || []), ...(page('emu')?.items || [])].find((x) => isDrivePath(x.target) && x.target.toLowerCase().split(/[\\/]/).pop().replace(/\.exe$/, '') === exe); if (i) dcGame(i); } else if (why !== 'esc held') dcGame(null); });
+pv.onRest?.((m, why) => { if (m) { if (dcItem) return; const i = !/^launch /.test(String(why || '')) && dcFind(why); if (i) dcGame(i); } else if (why !== 'esc held') dcGame(null); });
 // ---------- A key of your choice brings the song's small window at the bottom right, from anywhere, for five seconds ----------
 const SongKey = {
   get: () => data?.settings?.songKey ?? 'Control+Alt+S', name: (k = SongKey.get()) => (k ? k.replace('Control', 'Ctrl').replace(/\bnum(\d)/, 'Num $1').replace(/\+/g, ' + ') : 'بدون'),
@@ -3773,14 +3780,16 @@ $('#advSongKey').onclick = () => SongKey.ask(); window.SongKey = SongKey; { cons
 // another music program (Spotify, Apple Music…): the small window shows and drives that one instead
 { let t = 0; const send = async () => { const r = await pv.mediaNow(false).catch(() => null), g = getComputedStyle(document.body), v = (n) => g.getPropertyValue(n).trim(); pv.miniState?.({ flash: true, t: r?.title || (musicNow() ? musicNow().name : 'ما فيه شي شغّال'), a: r?.artist || '', th: spArtNow, on: !!r?.playing, pos: r?.pos && r.playing && r.updated ? r.pos + (Date.now() - r.updated) / 1000 : r?.pos || 0, dur: r?.dur || 0, plain: true, rtl: data.settings.lang !== 'en', css: { '--p': v('--panel'), '--t': v('--panel-text'), '--a': v('--accent'), '--at': v('--accent-text') } }); };
   pv.onMini?.((c, v) => { if (window.Tunes?.on()) return; if (c === 'flash') { clearInterval(t); for (const m of [0, 400, 1200]) setTimeout(send, m); t = setInterval(window.keepAwake(send), 1500); } else if (c === 'hidden' || c === 'closed') clearInterval(t); else if (c === 'pp' || c === 'next' || c === 'prev') { spKey(c === 'pp' ? 'playpause' : c); setTimeout(send, 700); } else if (c === 'seek') pv.mediaSeek(Number(v)); else if (c === 'back') openSpotify(); }); }
-// another music program (Spotify, Apple Music, Cider…): asked what it's playing now and then, during a game too
+// another music program (Spotify, Apple Music, Cider…): asked what it's playing now and then, during a game too. The Spotify program counts
+// also when you listen with the app's own songs: whichever of the two is playing shows, and the app's own song comes first
 let dcOther = null; setInterval(keepAwake(async () => {
-  if (!inElectron || !data?.settings || window.Tunes?.on() || !dcOn('dcSong') || !musicNow()) { if (dcOther) { dcOther = null; window.dcSong?.(true); } return; }
-  const r = await pv.mediaNow(false).catch(() => null); if (window.Tunes?.on()) return; dcOther = r?.playing && r.title ? { on: true, wait: false, ad: false, pos: (r.pos || 0) + (r.pos && r.updated ? (Date.now() - r.updated) / 1000 : 0), dur: r.dur || 0, cur: { t: r.title, a: r.artist || musicNow()?.name || '', th: /^https:/.test(spArtNow || '') ? spArtNow : '', other: 1 } } : null; window.dcSong();
+  const mine = window.Tunes?.on(), was = !!dcOther; if (!inElectron || !data?.settings || !dcOn('dcSong') || (mine && window.Tunes.state().on)) { dcOther = null; if (was) window.dcSong?.(true); return; }
+  const r = await (mine || !musicNow() ? pv.mediaSpotify?.() : pv.mediaNow(false))?.catch(() => null), art = !mine && /^https:/.test(spArtNow || '') ? spArtNow : ''; if (mine && window.Tunes.state().on) return;
+  dcOther = r?.playing && r.title ? { on: true, wait: false, ad: false, pos: (r.pos || 0) + (r.pos && r.updated ? (Date.now() - r.updated) / 1000 : 0), dur: r.dur || 0, cur: { t: r.title, a: r.artist || musicNow()?.name || '', th: art, other: 1 } } : null; if (dcOther || was) window.dcSong();
 }), 12000);
 { let k = '', t = 0; window.dcSong = (now) => { // called whenever the player changes; Discord hears only about a new song, a jump or a stop
   if (t && !now) return; clearTimeout(t); t = setTimeout(() => { t = 0; // (it's called twice a second: the first call counts, the rest wait for it)
-    if (!dcId()) return; const s = window.Tunes?.on() ? window.Tunes.state() : dcOther; const c = dcOn('dcSong') && s?.on && !s.wait && !s.ad ? s.cur : null, from = c ? Math.round((Date.now() / 1000 - s.pos) / 4) : 0, key = c ? c.t + c.a + s.dur + '|' + from : ''; if (!now && (key === k || (c && k.startsWith(c.t + c.a + s.dur + '|') && Math.abs(from - Number(k.split('|').pop())) < 2))) return; k = key;
+    if (!dcId()) return; const own = window.Tunes?.on() ? window.Tunes.state() : null, s = own?.on ? own : dcOther; const c = dcOn('dcSong') && s?.on && !s.wait && !s.ad ? s.cur : null, from = c ? Math.round((Date.now() / 1000 - s.pos) / 4) : 0, key = c ? c.t + c.a + s.dur + '|' + from : ''; if (!now && (key === k || (c && k.startsWith(c.t + c.a + s.dur + '|') && Math.abs(from - Number(k.split('|').pop())) < 2))) return; k = key;
     pv.discordSong?.(dcId(), c ? { t: c.t, a: c.a, al: c.al || '', th: String(c.th || '').replace(/=w\d+-h\d+/, '=w500-h500'), pos: s.pos, dur: s.dur, u: c.other ? '' : window.Tunes.linkOf(c), btn: data.settings.lang === 'en' ? 'Listen' : 'اسمعها' } : null);
   }, 1200); }; }
 let emuUpdating = false;
