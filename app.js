@@ -857,15 +857,15 @@ function drawPage() {
     el.oncontextmenu = (e) => showCtx(e, [
       { label: 'فتح', run: () => launchItem(item) },
       ...(isGameItem(item, p) ? [{ label: 'قيّمها', run: () => openRater(item.id) }] : []),
-      { label: 'تعديل', run: () => openEditor(item.id) },
+      '-', { label: 'تعديل', run: () => openEditor(item.id) },
       ...(p.id === 'watch' || p.type === 'watch' ? [{ label: item.fav ? 'إزالة من المفضلة' : 'إضافة للمفضلة', run: () => { item.fav = !item.fav; save(); renderPage(); pushRemote(); } }] : []),
       { label: item.pinTop ? 'إلغاء التثبيت' : 'تثبيت أول الصفحة', run: () => { if (item.pinTop) delete item.pinTop; else item.pinTop = Date.now(); save(); renderPage(); pushRemote(); toast(item.pinTop ? `📍 ${item.name} صارت أول القائمة` : 'رجعت لمكانها'); } },
       { label: 'إضافة للشريط العلوي', run: () => window.SB?.pin(item.id) },
       ...((data.moods || []).length ? [{ label: 'إضافة لمزاج…', run: () => setTimeout(() => showCtx(e, data.moods.map((m) => ({ label: `${m.emoji || ''} ${m.name}${m.items.includes(item.id) ? ' ✓' : ''}`, run: () => { m.items = m.items.includes(item.id) ? m.items.filter((x) => x !== item.id) : [...m.items, item.id]; save(); toast(m.items.includes(item.id) ? `انضاف لمود ${m.name}` : `انشال من مود ${m.name}`); } }))), 0) }] : []),
-      { label: 'تغيير الغلاف…', run: () => window.Covers.item(item) },
+      '-', { label: 'تغيير الغلاف…', run: () => window.Covers.item(item) },
       ...(!isWeb(item.target) && (!item.image || item.noArt) ? [{ label: 'البحث عن صورة', run: () => { delete item.noArt; autoCoverFor(item, true); } }] : []),
       ...(isGameItem(item, findItem(item.id)?.page) && !item.store ? [{ label: 'تغيير التصنيف…', run: () => editGenres(item) }] : []),
-      ...(item.rom && /\.(nsp|xci)$/i.test(item.rom) ? [{ label: item.emuPref === 'lichii' ? 'تشغيل بمحاكي Ryujinx' : 'تشغيل بمحاكي Lichii (لو ما اشتغلت)', run: () => { item.emuPref = item.emuPref === 'lichii' ? '' : 'lichii'; save(); toast(item.emuPref ? 'هاللعبة تشتغل الحين بـ Lichii' : 'رجعت تشتغل بـ Ryujinx'); } }] : []),
+      '-', ...(item.rom && /\.(nsp|xci)$/i.test(item.rom) ? [{ label: item.emuPref === 'lichii' ? 'تشغيل بمحاكي Ryujinx' : 'تشغيل بمحاكي Lichii (لو ما اشتغلت)', run: () => { item.emuPref = item.emuPref === 'lichii' ? '' : 'lichii'; save(); toast(item.emuPref ? 'هاللعبة تشتغل الحين بـ Lichii' : 'رجعت تشتغل بـ Ryujinx'); } }] : []),
       ...((item.image || item.icon) && !item.noArt ? [{ label: 'إزالة الصورة', run: () => { item.noArt = true; save(); renderPage(); } }] : []),
       ...(isWeb(item.target) ? [{ label: item.external ? 'فتح داخل البرنامج' : 'فتح في المتصفح', run: () => { item.external = !item.external; save(); toast(item.external ? 'بيفتح في المتصفح' : 'بيفتح داخل البرنامج'); } }] : []),
       ...(item.lastUrl ? [{ label: 'البدء من أول', run: () => { if (item.spots && item.lastUrl) delete item.spots[pageKey(item.lastUrl)]; delete item.lastUrl; delete item.lastNote; delete item.lastTime; save(); launchItem(item); } }] : []),
@@ -3027,18 +3027,32 @@ function editGenres(item) {
   };
   document.body.appendChild(d); d.addEventListener('close', () => d.remove()); draw(); d.showModal();
 }
+// every line in a menu carries its little picture: its own (ic), the one written at its start, or the one that fits its words
+const CTX_IC = [[/^تشغيل بمحاكي/, '🕹️'], [/^تشغيل|^فتح$|^افتح/, '▶️'], [/^عشوائي|^شفل/, '🔀'], [/^كرّر/, '🔁'], [/^ميكس/, '✨'], [/^فتح في المتصفح/, '🌐'], [/^فتح داخل/, '🖥️'], [/للطابور$/, '➕'], [/حدّثها/, '🔄'], [/الغلاف…|^حط غلاف|^البحث عن صورة/, '🖼️'], [/^شيل الغلاف|^إزالة الصورة/, '🚫'], [/^غيّر الاسم|^تعديل/, '✏️'], [/^رتّب/, '↕️'], [/المكرر$/, '🧹'], [/نسخة/, '📋'], [/^قدّمها/, '⬆️'], [/^احفظها/, '💾'], [/^قائمة جديدة/, '➕'], [/سنتي/, '🎁'], [/ينحسب/, '📈'], [/^شكل الصفحة/, '🎨'], [/^جودة الصوت/, '🎧'], [/^مميزات/, '🎛️'], [/^زر النافذة/, '⌨️'], [/^غيّر برنامج/, '🎵'], [/^قيّمها/, '⭐'], [/المفضلة$/, '❤️'], [/تثبيت|^شيله من المثبتة/, '📌'], [/للشريط العلوي/, '🔝'], [/^إضافة لمزاج/, '😌'], [/^تغيير التصنيف/, '🏷️'], [/^البدء من أول/, '⏮️'], [/^نقل/, '📂'], [/^إخفاء/, '🙈'], [/^رجّع|^تراجع/, '↩️'], [/^نافذة|^الكليب فوق/, '🪟'], [/^سكّر|^اطلع/, '❌'], [/^حذف|^شيل/, '🗑️'], [/^من /, '🎮']],
+  CTX_MARK = { '→': '➡️', '←': '⬅️', '＋': '➕', '✓': '✅' };
+function ctxParts(en) {
+  const l = String(en.label), m = l.match(/^((?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\uFE0F|\u200D)+|[→←＋✓])\s+(.+)$/u);
+  return { ic: en.ic ?? (m ? CTX_MARK[m[1]] || m[1] : (CTX_IC.find(([r]) => r.test(l)) || [])[1] || ''), text: m ? m[2] : l };
+}
 function showCtx(e, entries) {
   e.preventDefault(); { const d = window.POP?.doc(e) || document; if (ctx.ownerDocument !== d) d.body.append(ctx); }
   ctx.innerHTML = '';
+  const button = (en) => {
+    const b = document.createElement('button'), { ic, text } = ctxParts(en), i = document.createElement('i'), s = document.createElement('span');
+    i.textContent = ic; i.setAttribute('aria-hidden', 'true'); s.textContent = text; s.dir = 'auto'; b.append(i, s);
+    b.className = (en.danger ? 'danger ' : '') + (en.on ? 'on' : '');
+    b.onclick = (ev) => { ev.stopPropagation(); if (!en.keepOpen) hideCtx(); en.run(); }; return b;
+  };
+  let line = false; // (a line only between two groups, never first, last or twice)
   for (const en of entries) {
-    if (en === '-') { ctx.appendChild(document.createElement('hr')); continue; }
-    const b = document.createElement('button');
-    b.textContent = en.label;
-    if (en.danger) b.className = 'danger';
-    b.onclick = (ev) => { ev.stopPropagation(); if (!en.keepOpen) hideCtx(); en.run(); };
-    ctx.appendChild(b);
+    if (en === '-') { line = !!ctx.childElementCount; continue; }
+    if (line) { ctx.appendChild(document.createElement('hr')); line = false; }
+    if (en.head) { const h = document.createElement('div'); h.className = 'ctx-head'; h.innerHTML = en.head; ctx.appendChild(h); continue; }
+    if (en.tiles) { const t = document.createElement('div'); t.className = 'ctx-tiles'; t.append(...en.tiles.map(button)); ctx.appendChild(t); continue; }
+    ctx.appendChild(button(en));
   }
-  ctx.hidden = false;
+  ctx.classList.toggle('bare', ![...ctx.querySelectorAll('button > i')].some((x) => x.textContent));
+  ctx.hidden = false; ctx.scrollTop = 0;
   const r = ctx.getBoundingClientRect();
   const V = ctx.ownerDocument.defaultView; ctx.style.left = Math.max(8, Math.min(e.clientX, V.innerWidth - r.width - 8)) + 'px';
   ctx.style.top = Math.max(8, Math.min(e.clientY, V.innerHeight - r.height - 8)) + 'px';
@@ -3713,10 +3727,16 @@ const DISCORD_APP = '1586472298603487284'; // the app's own id (a public number)
 function dcId() { return data?.settings?.discordId || DISCORD_APP; }
 const dcOn = (k) => (data?.settings?.[k] ?? !!data?.settings?.discordId);
 // everybody has it, and everybody is asked once, when Discord is open: it's their profile. No answer = off; it's in the settings
-async function dcAsk() { const S = data?.settings; if (!S || S.dcAsked || S.dcSong != null || S.dcGame != null || S.discordId || !(await pv.discordHere?.())) return; S.dcAsked = 1; save(); toast('تبي أصحابك في ديسكورد يشوفون وش تسمع ووش تلعب؟', 40000, { label: 'إيه', run: () => { S.dcSong = S.dcGame = true; save(); window.dcSong(true); toast('تمام، تقدر تطفيها من الإعدادات ← متقدم'); } }); }
+// a window that waits for an answer (it used to be a message that went by in seconds: whoever missed it never had Discord at all)
+async function dcAsk() {
+  const S = data?.settings; if (!S || S.dcAsked2 || S.dcSong != null || S.dcGame != null || S.discordId || dcAsk.on || window.SB_PAUSED?.() || document.hidden || document.querySelector('dialog[open]') || !$('#webWrap').hidden || !(await pv.discordHere?.())) return; dcAsk.on = true;
+  const d = document.createElement('dialog'); d.className = 'tn-ask'; d.innerHTML = `<h2>يطلع في ديسكورد؟</h2><p class="hint">أصحابك في ديسكورد يشوفون الأغنية اللي تسمعها واللعبة اللي تلعبها، ومنها ألعاب المحاكيات. تقدر تطفيها متى ما تبي من الإعدادات ← متقدم.</p><div class="actions"><button type="button" class="btn ghost" data-n>لا</button><button type="button" class="btn primary" data-y>إيه، شغّلها</button></div>`;
+  document.body.append(d); d.addEventListener('close', () => { dcAsk.on = false; d.remove(); }); const end = (v) => { S.dcAsked2 = 1; S.dcSong = S.dcGame = v; save(); d.close(); if (v) { window.dcSong(true); if (dcItem) dcGame(dcItem); toast('تمام، صار يطلع في ديسكورد'); } }; d.querySelector('[data-y]').onclick = () => end(true); d.querySelector('[data-n]').onclick = () => end(false); d.showModal();
+}
+if (inElectron) { setTimeout(dcAsk, 25000); setInterval(dcAsk, 90000); }
 let dcItem = null;
 const dcPic = (i) => { const id = (/^steam:\/\/(?:rungameid|run|launch)\/(\d+)/.exec(i.target || '') || [])[1]; return [i.image, i.hero, i.cover, id && `https://cdn.cloudflare.steamstatic.com/steam/apps/${id}/library_600x900.jpg`].find((x) => /^https:\/\//.test(x || '')) || ''; };
-function dcGame(item) { if (!dcId() || (!item && !dcItem)) return; dcItem = item || null; if (item) dcAsk(); pv.discordGame?.(dcId(), item && dcOn('dcGame') ? { t: item.name, th: dcPic(item), on: item.rom ? PLATFORMS[item.console]?.label || item.platformLabel || '' : '', at: Date.now() } : null); }
+function dcGame(item) { if (!dcId() || (!item && !dcItem)) return; dcItem = item || null; pv.discordGame?.(dcId(), item && dcOn('dcGame') ? { t: item.name, th: dcPic(item), on: item.rom ? PLATFORMS[item.console]?.label || item.platformLabel || '' : '', at: Date.now() } : null); }
 // the game goes from your profile when it closes (not when its launcher does, and not when you only wake the app up with Esc). One you opened
 // from outside the app is known by its program's name
 pv.onRest?.((m, why) => { if (m) { if (dcItem) return; const exe = String(why || '').toLowerCase().replace(/\.exe$/, ''), i = exe && !/^launch /.test(exe) && [...(page('games')?.items || []), ...(page('emu')?.items || [])].find((x) => isDrivePath(x.target) && x.target.toLowerCase().split(/[\\/]/).pop().replace(/\.exe$/, '') === exe); if (i) dcGame(i); } else if (why !== 'esc held') dcGame(null); });
@@ -3744,7 +3764,7 @@ let dcOther = null; setInterval(keepAwake(async () => {
 }), 12000);
 { let k = '', t = 0; window.dcSong = (now) => { // called whenever the player changes; Discord hears only about a new song, a jump or a stop
   if (t && !now) return; clearTimeout(t); t = setTimeout(() => { t = 0; // (it's called twice a second: the first call counts, the rest wait for it)
-    if (!dcId()) return; const s = window.Tunes?.on() ? window.Tunes.state() : dcOther; if (s?.on && !s.wait) dcAsk(); const c = dcOn('dcSong') && s?.on && !s.wait && !s.ad ? s.cur : null, from = c ? Math.round((Date.now() / 1000 - s.pos) / 4) : 0, key = c ? c.t + c.a + s.dur + '|' + from : ''; if (!now && (key === k || (c && k.startsWith(c.t + c.a + s.dur + '|') && Math.abs(from - Number(k.split('|').pop())) < 2))) return; k = key;
+    if (!dcId()) return; const s = window.Tunes?.on() ? window.Tunes.state() : dcOther; const c = dcOn('dcSong') && s?.on && !s.wait && !s.ad ? s.cur : null, from = c ? Math.round((Date.now() / 1000 - s.pos) / 4) : 0, key = c ? c.t + c.a + s.dur + '|' + from : ''; if (!now && (key === k || (c && k.startsWith(c.t + c.a + s.dur + '|') && Math.abs(from - Number(k.split('|').pop())) < 2))) return; k = key;
     pv.discordSong?.(dcId(), c ? { t: c.t, a: c.a, al: c.al || '', th: String(c.th || '').replace(/=w\d+-h\d+/, '=w500-h500'), pos: s.pos, dur: s.dur, u: c.other ? '' : window.Tunes.linkOf(c), btn: data.settings.lang === 'en' ? 'Listen' : 'اسمعها' } : null);
   }, 1200); }; }
 let emuUpdating = false;

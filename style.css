@@ -243,10 +243,19 @@ dialog .actions { display: flex; justify-content: flex-start; gap: 10px; margin-
   box-shadow: 0 16px 40px rgba(0, 0, 0, .45);
 }
 body[data-theme="classic"] .ctx, body[data-theme="classic"] dialog { border-radius: 0; box-shadow: var(--bevel); }
-.ctx button { display: block; width: 100%; text-align: start; padding: 9px 12px; border: 0; background: none; border-radius: 9px; cursor: pointer; }
+.ctx { max-width: min(320px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow-y: auto; scrollbar-width: thin; animation: ctxIn .12s ease-out; }
+@keyframes ctxIn { from { opacity: 0; transform: translateY(-4px); } }
+.ctx button { display: flex; align-items: center; gap: 11px; width: 100%; text-align: start; padding: 8px 12px 8px 14px; border: 0; background: none; color: inherit; border-radius: 9px; cursor: pointer; }
+.ctx button > i { flex: none; width: 22px; font-style: normal; font-size: 16px; line-height: 1.3; text-align: center; } .ctx.bare button > i { display: none; }
+.ctx button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctx-head { display: flex; align-items: center; gap: 11px; padding: 6px 8px 10px; } .ctx-head img, .ctx-head em { flex: none; width: 44px; height: 44px; border-radius: 9px; object-fit: cover; font-style: normal; font-size: 20px; display: grid; place-items: center; background: rgba(127, 127, 127, .2); }
+.ctx-head div { min-width: 0; } .ctx-head :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ctx-head b { font-size: 14.5px; } .ctx-head small { font-size: 12.5px; opacity: .65; }
+.ctx-tiles { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 5px; padding: 0 2px; }
+.ctx .ctx-tiles button { flex-direction: column; justify-content: center; gap: 3px; padding: 9px 4px 8px; font-size: 12.5px; background: rgba(127, 127, 127, .13); } .ctx .ctx-tiles button:hover { background: rgba(127, 127, 127, .26); } .ctx .ctx-tiles button > i { font-size: 19px; } .ctx .ctx-tiles button > span { max-width: 100%; } .ctx .ctx-tiles .on { background: color-mix(in srgb, var(--accent) 28%, transparent); }
+.ctx:has(.ctx-tiles) { width: 292px; }
 .ctx button:hover { background: rgba(127, 127, 127, .2); }
 .ctx button.danger { color: #ff6b6b; }
-.ctx hr { border: 0; border-top: 1px solid var(--border); margin: 4px 0; }
+.ctx hr { border: 0; border-top: 1px solid var(--border); margin: 5px 8px; }
 
 #toast {
   position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%) translateY(20px);

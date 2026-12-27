@@ -93,8 +93,8 @@ module.exports = function setupSongs({ ipcMain, net, log, app, base }) {
       else if (kind === 'local') { const [, , a, al, t, d] = u.split(':'); if (t) out[i] = { k: 'song', v: '', t: un(t), a: un(a || ''), d: Number(d) || 0, th: '', cv: '' }; } // (a file of theirs: its name is in the address)
       else if (kind === 'track') {
         const m = await again(() => json(`${SC_}/metadata/4/track/${hex(x)}?market=from_token`, o)).catch(() => null);
-        if (m?.name) { const im = (m.album?.cover_group?.image || []).find((y) => y.size === 'DEFAULT')?.file_id; out[i] = { k: 'song', v: '', t: m.name, a: (m.artist || []).map((y) => y.name).join(', '), d: Math.round((m.duration || 0) / 1000), th: '', cv: im ? 'https://i.scdn.co/image/' + im : '' }; }
-        else { const e = await spEntity('track', x).catch(() => null); if (e?.e) out[i] = spSong(e.e, ''); else lost++; }
+        if (m?.name) { const im = (m.album?.cover_group?.image || []).find((y) => y.size === 'DEFAULT')?.file_id; out[i] = { k: 'song', uri: u, v: '', t: m.name, a: (m.artist || []).map((y) => y.name).join(', '), d: Math.round((m.duration || 0) / 1000), th: '', cv: im ? 'https://i.scdn.co/image/' + im : '' }; }
+        else { const e = await spEntity('track', x).catch(() => null); if (e?.e) out[i] = { ...spSong(e.e, ''), uri: u }; else lost++; }
       }
       prog.n++;
     });
@@ -109,7 +109,7 @@ module.exports = function setupSongs({ ipcMain, net, log, app, base }) {
     const th = e.coverArt?.sources?.[0]?.url || e.visualIdentity?.image?.slice(-1)[0]?.url || '';
     let tracks = m[1] === 'track' ? [spSong(e, th)] : (e.trackList || []).filter((x) => !x.entityType || x.entityType === 'track').map((x) => spSong(x, th)), full = tracks.length < 100;
     if (m[1] === 'playlist' && E.token) { try { const r = await spotifyAll(m[2], E.token, tracks); if (r.tracks.length >= tracks.length) { tracks = r.tracks; full = !r.lost && tracks.length >= r.of; } log('songs: spotify list', tracks.length, 'of', r.of); } catch (x) { prog.of = 0; log('songs: spotify, only the first songs', tracks.length, String(x.message || x).slice(0, 80)); } }
-    return { t: e.name || e.title || '', s: 'Spotify', th, tracks: tracks.filter((x) => x.t).map(({ uri, ...x }) => x), full };
+    return { t: e.name || e.title || '', s: 'Spotify', th, tracks: tracks.filter((x) => x.t).map(({ uri, ...x }) => ({ ...x, ...(/^spotify:track:\w{22}$/.test(uri || '') ? { o: uri } : {}) })), full };
   }
   // ---------- SoundCloud: songs, remixes and covers people put up themselves ----------
   // the same answers its own site reads (the page says which key to use). A song that only gives 30 seconds is left out

@@ -55,6 +55,8 @@ contextBridge.exposeInMainWorld('api', {
   gpuDue: () => ipcRenderer.invoke('gpu:due'),
   videoPip: (wcId, on) => ipcRenderer.invoke('video:pip', wcId, on),
   miniOpen: (flash) => ipcRenderer.invoke('mini:open', !!flash),
+  spReal: (what, x) => ipcRenderer.invoke('sp:real', what, x),
+  scIn: () => ipcRenderer.invoke('sc:in'),
   songsSite: (id) => ipcRenderer.send('songs:site', id),
   popFocus: (n) => ipcRenderer.send('pop:focus', n),
   popFull: (n, on) => ipcRenderer.send('pop:full', n, on),

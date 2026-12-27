@@ -100,6 +100,8 @@ while ($true) {
         Out @{ ok = $true }
       }
       'hide' { if ($docked -and [Dock]::IsWindow($h)) { [void][Dock]::ShowWindow($h, 0) }; Out @{ ok = $true } }
+      'state' { $o = (Ensure); Out @{ ok = $o; shown = ($o -and [Dock]::IsWindowVisible($h) -and -not [Dock]::IsIconic($h)) } }
+      'tuck' { if ((Ensure) -and -not $docked -and -not [Dock]::IsIconic($h)) { [void][Dock]::ShowWindow($h, 7) }; Out @{ ok = $true } } # minimised, and the window you were in stays in front
       'release' { Restore; Out @{ ok = $true } }
       default { Out @{ ok = $false } }
     }

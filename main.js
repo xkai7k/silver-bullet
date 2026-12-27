@@ -2161,6 +2161,27 @@ function mediaAskPc(cmd, wait = 8000) {
   });
 }
 ipcMain.handle('media:now', (_e, withThumb) => mediaAsk(withThumb ? 'get thumb' : 'get', withThumb ? 15000 : 8000));
+// A song played by the Spotify program itself (so it's really listened to there, and counts in your account), driven by this app's queue.
+// Its window stays out of the way: minimised, unless you had it open yourself
+const spSame = (a, b) => { const f = (x) => String(x || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f\u064b-\u0652]/g, '').replace(/\(.*?\)|\[.*?\]|\s-\s.*$/g, '').replace(/[^\p{L}\p{N}]+/gu, ''); a = f(a); b = f(b); return !!a && !!b && (a === b || a.includes(b) || b.includes(a)); };
+let spTurn = 0;
+ipcMain.handle('sp:real', async (_e, what, x = {}) => {
+  const get = () => mediaAskPc('get', 5000);
+  if (what === 'get') return get();
+  if (what === 'seek') return mediaAskPc(`seek ${Number(x) || 0}`, 5000);
+  if (what === 'set') { const r = await get(); if (r?.ok && !r.none && !!r.playing !== !!x) await mediaAskPc('key playpause', 5000); return true; }
+  if (what !== 'play' || !/^spotify:track:\w{22}$/.test(x.uri || '')) return { ok: false };
+  const me = ++spTurn, was = await dockAsk('state'), cold = !was?.ok, t0 = Date.now(); let nudged = 0;
+  try { await shell.openExternal(x.uri, { activate: false }); } catch (e) { log('spotify itself:', e.message); return { ok: false, none: true }; }
+  if (!was?.shown) (async () => { for (const ms of cold ? [900, 900, 1200, 1500, 2000, 2500, 3000] : [250, 400, 700, 1200]) { await new Promise((r) => setTimeout(r, ms)); if (me !== spTurn) return; await dockAsk('tuck'); } })();
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 450)); if (me !== spTurn) return { ok: false, old: true }; const r = await get(), here = r?.ok && !r.none && spSame(r.title, x.t), age = Date.now() - t0;
+    if (here && r.playing) { log('spotify itself: playing', x.t); return { ok: true, ...r }; }
+    if (age > (cold ? 9000 : 2500) && nudged < 2 && r?.ok && !r.none) { nudged++; if (here || nudged > 1) { if (!r.playing) await mediaAskPc('play', 5000); } else await shell.openExternal(x.uri + ':play', { activate: false }).catch(() => {}); }
+    if (age > (cold ? 26000 : 11000)) { log('spotify itself: did not start', x.t, JSON.stringify({ none: r?.none, title: r?.title, playing: r?.playing }).slice(0, 160)); return { ok: false, title: r?.title || '' }; }
+  }
+});
+ipcMain.handle('sc:in', async () => { try { return (await session.fromPartition('persist:preview').cookies.get({ url: 'https://soundcloud.com', name: 'oauth_token' })).some((c) => c.value); } catch { return false; } }); // signed in to SoundCloud in the app? (only yes or no)
 // Song cover when Windows doesn't hand it over: look the song up in the public iTunes catalogue
 const artCache = new Map();
 ipcMain.handle('media:art', async (_e, title, artist) => {
