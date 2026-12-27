@@ -2139,3 +2139,19 @@ body.pop-watch #webWrap[hidden].wv-off.wv-pop { position: fixed; inset: 0; width
 /* ---------- the app in a window (not full screen): the top bar makes room, so the song's name and the date can still be read ---------- */
 @media (max-width: 1740px) { #spotifyBar { min-width: 196px; } .mood-lbl { display: none; } #pins { gap: 4px; margin-inline-start: 6px; } #pins .pin { width: 38px; height: 38px; border-radius: 10px; } }
 @media (max-width: 1150px) { #spotifyBar { min-width: 0; } }
+
+/* ---------- sizes you drag yourself (panes.js) ---------- */
+.pane-bar { position: fixed; z-index: 60; touch-action: none; -webkit-app-region: no-drag; } .pane-bar[hidden] { display: none; }
+.pane-bar::after { content: ''; position: absolute; left: calc(50% - 1.5px); top: 0; bottom: 0; width: 3px; border-radius: 3px; background: var(--accent, #6ea8fe); opacity: .75; } .pane-bar.on::after { opacity: 1; box-shadow: 0 0 12px var(--accent, #6ea8fe); }
+.pane-bar::before { content: ''; position: absolute; left: calc(50% - 3.5px); top: calc(50% - 22px); width: 7px; height: 44px; border-radius: 7px; background: var(--accent, #6ea8fe); z-index: 1; }
+.pane-bar.k-shelf::after { left: 0; right: 0; top: calc(50% - 1.5px); bottom: auto; width: auto; height: 3px; } .pane-bar.k-shelf::before { left: calc(50% - 22px); top: calc(50% - 3.5px); width: 44px; height: 7px; }
+.pane-bar.k-tile::before { content: none; } .pane-bar.k-tile::after { left: auto; right: 3px; top: auto; bottom: 3px; width: 12px; height: 12px; border-radius: 0 0 5px 0; background: none; border: solid var(--accent, #6ea8fe); border-width: 0 4px 4px 0; opacity: 1; filter: drop-shadow(0 0 2px #000); } .pane-bar.k-tile.rtl::after { right: auto; left: 3px; border-width: 0 0 4px 4px; border-radius: 0 0 0 5px; }
+html.pane-drag, html.pane-drag * { cursor: var(--pane-cur, col-resize) !important; user-select: none !important; } html.pane-drag webview, html.pane-drag iframe { pointer-events: none !important; }
+@media (min-width: 1151px) { html.p-home .home-low:not(:has(> :only-child)) { grid-template-columns: var(--p-home); } html.p-wnow .w-now:is(.n1, .n2, .n3, .n4) { grid-template-columns: var(--p-wnow); } }
+@media (min-width: 1101px) { html.p-cal .cal { grid-template-columns: var(--p-cal); } }
+html.p-shelf body.home .shelf .shelf-track { height: clamp(96px, var(--p-shelf), 36vh); } html.p-panel #tnPanel { width: min(var(--p-panel), calc(100vw - 24px)); }
+.hl-resume { container-type: inline-size; } @container (max-width: 520px) { .hl-resume .resume-row { grid-template-columns: minmax(0, 1fr) !important; } }
+/* your lists pulled very narrow: only their pictures */
+.tn.nav-mini[data-skin]:not(.side) { & .tn-nav { padding-inline: 6px; } & .tn-nav > div:first-child button { justify-content: center; padding: 0; } & .tn-nav > div:first-child b, & .tn-nb .tn-tt, & h5 b, & .tn-nb p { display: none; } & .tn-nav h5 { justify-content: center; margin-inline: 0; } & .tn-nb button { justify-content: center; padding: 5px 0; } & .tn-nb .tn-th { display: grid; width: 42px; height: 42px; } }
+/* a tall window (half the screen): the two rows of the home page go under each other, so the page fills it instead of leaving the bottom empty */
+@media (max-aspect-ratio: 1/1) { body.home .home-low.home-low.home-low { grid-template-columns: minmax(0, 1fr); gap: 14px; } }
