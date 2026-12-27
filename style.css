@@ -2203,3 +2203,5 @@ dialog.keep-dlg { border-color: var(--accent, #6aa9ff); }
 .hr-open { display: block; margin: 12px 0 0; } .hr-gap { flex: 0 0 22px; }
 .hr-list .st-row { grid-template-columns: 34px 34px minmax(160px, 1.2fr) 2fr 100px 150px; content-visibility: auto; contain-intrinsic-size: auto 62px; } .hr-list .st-row[hidden] { display: none; }
 .hr-list .hr-cov { width: 34px; height: 44px; border-radius: 6px; overflow: hidden; position: relative; } .hr-list .hr-cov img { width: 100%; height: 100%; object-fit: cover; } .hr-list .hr-cov .initial, .hr-list .hr-cov::before, .hr-list .hr-cov::after { display: none; }
+/* the queue: what you added, then what's left of the list */
+.tn-low h4:has(button) { display: flex; align-items: center; justify-content: space-between; gap: 10px; } .tn-low h4 button { background: none; border: 0; color: inherit; font: inherit; font-weight: 700; opacity: .75; cursor: pointer; padding: 4px 8px; border-radius: 8px; } .tn-low h4 button:hover, .tn-low h4 button:focus-visible { opacity: 1; background: var(--card-hover, #ffffff1a); }

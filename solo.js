@@ -36,7 +36,7 @@ pv.onSoloCmd?.((k, v) => { if (k === 'look') { dress(v); window.Look?.songs(); }
 (async () => {
   const r = await pv.soloAsk?.().catch(() => null); if (!r?.data) return pv.log('nothing to open with');
   data = r.data; const o = data.resume || (r.state?.cur ? { play: r.state.st.on, pos: r.state.st.pos } : {}); delete data.resume; dress(data.look); for (const k of KEYS) sent[k] = JSON.stringify(data[k] ?? null); sent.panes = JSON.stringify(data.settings.panes ?? null);
-  if (o.q) { try { localStorage.setItem('sb-tunes', JSON.stringify({ q: o.q, i: o.i, pos: Math.floor(o.pos || 0) })); } catch {} }
+  if (o.q) { try { localStorage.setItem('sb-tunes', JSON.stringify({ q: o.q, i: o.i, pos: Math.floor(o.pos || 0), c: 2 })); } catch {} }
   for (const f of ['tunes.js', 'panes.js', 'songkeys.js', 'customize.js', 'i18n.js']) await new Promise((ok) => { const s = document.createElement('script'); s.src = f; s.onload = ok; s.onerror = () => { pv.log(f + ' did not load'); ok(); }; document.body.append(s); });
   window.Tunes.solo(o);
 })();

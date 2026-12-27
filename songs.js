@@ -9,6 +9,7 @@ const parse = (() => {
   const pageType = (e) => find(e, 'pageType')[0] || '';
   const kindOf = (e) => { const t = pageType(e); return /ARTIST|USER_CHANNEL/.test(t) ? 'artist' : /ALBUM/.test(t) ? 'album' : /PLAYLIST/.test(t) ? 'list' : ''; };
   const isVid = (r) => /_(OMV|UGC|OFFICIAL_SOURCE_MUSIC)$/.test(find(r, 'musicVideoType')[0] || ''); // a clip, not a song with a still picture
+  const isOmv = (r) => /_(OMV|OFFICIAL_SOURCE_MUSIC)$/.test(find(r, 'musicVideoType')[0] || ''); // the artist's own clip
   // one line of a list: a song, or an album / artist / playlist in the search results
   function row(r) {
     const cols = (r.flexColumns || []).map((c) => c.musicResponsiveListItemFlexColumnRenderer?.text), fixed = (r.fixedColumns || []).map((c) => runs(c.musicResponsiveListItemFixedColumnRenderer?.text));
@@ -20,7 +21,7 @@ const parse = (() => {
     const people = rest.filter((x) => kindOf(x.navigationEndpoint) === 'artist'), album = rest.find((x) => kindOf(x.navigationEndpoint) === 'album');
     const parts = rest.map((x) => x.text.trim()).filter((x) => x && !/^[•,&]$/.test(x));
     const a = people.length ? people.map((x) => x.text).join('، ') : parts.filter((x) => !/^(song|video|episode|أغنية|فيديو|حلقة)$/i.test(x) && !secs(x))[0] || '';
-    return { k: 'song', v, t, a, al: album?.text || '', aid: people[0]?.navigationEndpoint.browseEndpoint.browseId || '', d: secs(fixed[0]) || secs(parts.find((x) => secs(x))), th: pic(r), ...(isVid(r) ? { vid: 1 } : {}) };
+    return { k: 'song', v, t, a, al: album?.text || '', aid: people[0]?.navigationEndpoint.browseEndpoint.browseId || '', d: secs(fixed[0]) || secs(parts.find((x) => secs(x))), th: pic(r), ...(isVid(r) ? { vid: 1 } : {}), ...(isOmv(r) ? { omv: 1 } : {}) };
   }
   // one square card on a shelf
   function card(r) {
@@ -49,7 +50,7 @@ const parse = (() => {
     const tracks = list(songs?.contents).filter((x) => x.k === 'song').map((x) => ({ ...x, a: x.a && !PLAYS.test(x.a) ? x.a : who || runs(h.title), th: x.th || th }));
     return { t: runs(h.title), s: [who, runs(h.subtitle)].filter(Boolean).join(' • '), th, tracks, more: more(songs), shelves: sh.filter((s) => !s.items.some((i) => tracks.some((t) => t.v === i.v))) };
   }
-  const queue = (j) => find(j, 'playlistPanelVideoRenderer').map((r) => ({ k: 'song', v: r.videoId, t: runs(r.title), a: (r.longBylineText?.runs || []).map((x) => x.text).join('').split(' • ')[0], al: (r.longBylineText?.runs || []).find((x) => kindOf(x.navigationEndpoint) === 'album')?.text || '', d: secs(runs(r.lengthText)), th: pic(r), ...(isVid(r) ? { vid: 1 } : {}) })).filter((x) => x.v);
+  const queue = (j) => find(j, 'playlistPanelVideoRenderer').map((r) => ({ k: 'song', v: r.videoId, t: runs(r.title), a: (r.longBylineText?.runs || []).map((x) => x.text).join('').split(' • ')[0], aid: (r.longBylineText?.runs || []).map((x) => x.navigationEndpoint).find((x) => kindOf(x) === 'artist')?.browseEndpoint.browseId || '', al: (r.longBylineText?.runs || []).find((x) => kindOf(x.navigationEndpoint) === 'album')?.text || '', d: secs(runs(r.lengthText)), th: pic(r), ...(isVid(r) ? { vid: 1 } : {}) })).filter((x) => x.v);
   return { find, runs, shelves, open, queue, more, list, secs };
 })();
 
@@ -62,21 +63,36 @@ module.exports = function setupSongs({ ipcMain, net, log, app, base }) {
   const timed = async (url, o = {}, ms = 15000) => { const c = new AbortController(), t = setTimeout(() => c.abort(), ms); try { const r = await net.fetch(url, { ...o, signal: c.signal }); if (r.status >= 400) throw new Error('HTTP ' + r.status); return await r.text(); } finally { clearTimeout(t); } };
   const json = async (url, o, ms) => JSON.parse(await timed(url, o, ms));
   const day = () => new Date(Date.now() - 864e5).toISOString().slice(0, 10).replace(/-/g, '');
-  const ask = (what, body, q = '') => json(`${YT}/youtubei/v1/${what}?prettyPrint=false${q}`, { method: 'POST', credentials: 'omit', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ context: { client: { clientName: 'WEB_REMIX', clientVersion: `1.${day()}.01.00`, hl, gl } }, ...body }) });
-  const find = async (q, kind) => (parse.shelves(await ask('search', { query: q, params: WANT[kind] })).flatMap((s) => s.items));
-  const songsOf = (q) => keep('s|' + hl + q, 36e5, () => find(q, 'songs').then((l) => l.filter((x) => x.k === 'song')));
+  // Never more than a few questions at a time, a moment apart; when YouTube says "enough", the quiet lookups (which recording, which clip) rest for a while
+  let going = 0, lastAt = 0, restTill = 0; const line = [], step = () => { if (!line.length || going >= 3) return; const wait = lastAt + (base ? 0 : 130) - Date.now(); if (wait > 0) { clearTimeout(step.t); step.t = setTimeout(step, wait); return; } lastAt = Date.now(); going++; const [fn, ok, no] = line.shift(); fn().then(ok, no).finally(() => { going--; step(); }); step(); };
+  const calm = (fn) => new Promise((ok, no) => { line.push([fn, ok, no]); step(); });
+  const ask = (what, body, q = '', l = hl) => calm(() => ask1(what, body, q, l)).catch((e) => { if (/HTTP (403|429)/.test(e.message)) { if (Date.now() > restTill) log('songs: YouTube wants a pause', what); restTill = Date.now() + 120e3; } throw e; });
+  const ask1 = (what, body, q, l) => json(`${YT}/youtubei/v1/${what}?prettyPrint=false${q}`, { method: 'POST', credentials: 'omit', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ context: { client: { clientName: 'WEB_REMIX', clientVersion: `1.${day()}.01.00`, hl: l, gl } }, ...body }) });
+  const find = async (q, kind, l = hl) => (parse.shelves(await ask('search', { query: q, params: WANT[kind] }, '', l)).flatMap((s) => s.items));
+  const songsOf = (q, h = hl) => keep('s|' + h + q, 36e5, () => find(q, 'songs', h).then((l) => l.filter((x) => x.k === 'song')));
 
   // a song known only by its name (from a Spotify list): the one with the same name, singer and length
-  const flat = (x) => String(x || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f\u064b-\u0652]/g, '').replace(/\(.*?\)|\[.*?\]|\s-\s.*$|\bfeat\b.*$/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-  async function match(t) { // looked for among the songs first; when it isn't one of them, in all of YouTube and on SoundCloud (a list you bring in should come whole)
-    const one = String(t.a || '').split(/[,،&]/)[0].trim(), name = flat(t.t), who = flat(one), q = `${t.t} ${one}`.trim();
-    const score = (x, i) => { const n = flat(x.t); return (n === name ? 5 : name && n && (n.includes(name) || name.includes(n)) ? 3 : 0) + (who && flat(x.a).includes(who) ? 3 : 0) + (t.d && x.d ? (Math.abs(t.d - x.d) <= 3 ? 3 : Math.abs(t.d - x.d) > 25 ? -3 : 0) : 0) - i * .3; };
-    const top = (l) => l.slice(0, 8).map((x, i) => [score(x, i), x]).sort((a, b) => b[0] - a[0])[0], loose = (l) => l.map((x) => ({ ...x, a: x.a + ' ' + x.t })), real = (r, l) => r && [r[0], l.find((x) => x.v === r[1].v)];
-    const first = await songsOf(q); let best = top(first); if (t.sure) return best?.[0] >= 6 ? best[1] : null; if (best?.[0] >= 4) return best[1];
-    const take = (r) => { if (r && (!best || r[0] > best[0] + .5)) best = r; };
-    const bare = String(t.t || '').replace(/\(.*?\)|\[.*?\]|\s-\s.*$/g, '').trim(); if (bare && bare !== t.t) take(top(await songsOf(`${bare} ${one}`).catch(() => []))); if (best?.[0] >= 5) return best[1];
-    const [vids, own] = await Promise.all([DO.videos({ q }).catch(() => []), scFind(q, 40).catch(() => [])]); take(real(top(loose(vids)), vids)); if (!(best?.[0] >= 6)) take(real(top(loose(own)), own));
-    return best && best[0] > 0 ? best[1] : null;
+  const flat = (x) => String(x || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f\u064b-\u0655\u0640\u0670]/g, '').replace(/\(.*?\)|\[.*?\]|\s-\s.*$|\bfeat\b.*$/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  // Is it really that song? YouTube writes an Arabic song in Arabic letters or in English ones depending on who asks, so everything is asked for in
+  // both. Names are compared by their letters, then by their sound ("Wehbe", "Wahbe"). Remixes, covers, 8D and the like are other songs
+  const bones = (x) => flat(x).replace(/[aeiouwy'h]/g, '').replace(/(.)\1+/g, '$1').replace(/ /g, ''), latin = (x) => /[a-z]/.test(flat(x));
+  const near = (a, b) => { const x = flat(a), y = flat(b); return !x || !y ? 0 : x === y ? 3 : (x.length > 2 && ` ${y} `.includes(` ${x} `)) || (y.length > 2 && ` ${x} `.includes(` ${y} `)) ? 2 : latin(a) && latin(b) && bones(a).length > 2 && bones(a) === bones(b) ? 2 : 0; };
+  const ODD = [/re-?mix|rmx|ريمكس|رمكس|ريميكس/i, /mash-?up|megamix|medley|ميدلي/i, /\b[89]d\b|\b16d\b/i, /slowed|reverb|بطيء|مبطأ/i, /sped ?up|speed ?up|nightcore|مسرع/i, /\bcovers?\b|كوفر|كفر(?=\s|$)|tribute/i, /karaoke|كاريوكي|instrumental|بدون موسيقى|موسيقى فقط|عزف/i, /\blive\b|حفل|جلسة|لايف|concert/i, /reaction|ردة فعل|tutorial|تعليم/i, /bass ?boost/i, /\b(piano|guitar|violin|oud) (version|ver)/i, /\b(ai|a\.i\.) (cover|version)/i, /\b1 ?hour|ساعة كاملة|loop\b/i];
+  const odd = (title, want) => ODD.some((x) => x.test(title) && !x.test(want)), whoIn = (who, l) => who.some((w) => l.some((a) => near(w, a)));
+  // Asked in the language the title is written in; in the other one only when that gave nothing. (YouTube turns you away for a while when it's asked too much)
+  const wrap = (l) => (l || []).map((x, i) => ({ x, i, ts: [x.t], as: String(x.a).split(/[,،&]/) }));
+  const inTurn = async (q, title, pick, fn = songsOf) => { const l = latin(title) ? ['en', 'ar'] : ['ar', 'en']; let bad = null, seen = []; for (const h of l) { try { const got = wrap(await again(() => fn(q, h), 2)); for (const o of got) { const w = seen.find((y) => y.x.v === o.x.v); if (w) { o.ts.push(...w.ts); o.as.push(...w.as); } } seen = got; const best = pick(got); if (best) return best; } catch (e) { bad = e; } } if (bad && !seen.length) throw bad; return null; };
+  // is there anything in this title besides the song and the singer? ("Official Video", "Lyrics", "HD" say nothing; any other word means it's something else)
+  const words = (x) => String(x || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f\u064b-\u0655\u0640\u0670]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const PLAIN = new Set(words('official music video audio lyrics lyric videoclip clip hd hq 4k uhd 1080p 720p full song original mv m v the ft feat featuring and with by from album single exclusive new visualizer visualiser topic vevo remastered remaster explicit clean version كليب فيديو الكليب الفيديو كلمات اغنيه رسمي الرسمي حصري حصريا جوده عاليه من البوم اداء غناء النسخه الاصليه مع و'));
+  const extra = (title, names, who) => { const ok = new Set([...names, ...who].flatMap(words)), bn = new Set(who.flatMap(words).filter((w) => /[a-z]/.test(w)).map(bones).filter((w) => w.length > 1)); return words(title).filter((w) => !ok.has(w) && !PLAIN.has(w) && !/^(19|20)\d\d$/.test(w) && !(/[a-z]/.test(w) && bn.has(bones(w)))); };
+  async function match(t) { // looked for among the songs first; when it isn't one of them, in all of YouTube and on SoundCloud. No song is better than another song
+    const who = String(t.a || '').split(/[,،&]/).map((x) => x.trim()).filter(Boolean), q = `${t.t} ${who[0] || ''}`.trim(), bare = String(t.t || '').replace(/\(.*?\)|\[.*?\]|\s-\s.*$/g, '').trim();
+    const gap = (x) => (t.d && x.d ? Math.abs(t.d - x.d) : -1), pick = (l) => l.map((o) => { const n = Math.max(...o.ts.map((y) => near(t.t, y))), a = !who.length || whoIn(who, o.as), g = gap(o.x); if (!n || o.ts.some((y) => odd(y, t.t))) return null; if (!a && !(n === 3 && g >= 0 && g <= 2 && !t.sure)) return null; if (g > 45 || (n < 3 && g > 12)) return null; return [n + (a ? 4 : 0) + (g < 0 ? 0 : g <= 3 ? 3 : g > 20 ? -2 : 0) - o.i * .1, o.x]; }).filter(Boolean).sort((a, b) => b[0] - a[0])[0];
+    let best = await inTurn(q, t.t, pick); if (!best && bare && bare !== t.t) best = await inTurn(`${bare} ${who[0] || ''}`, bare, pick).catch(() => null); if (best || t.sure) return best?.[1] || null;
+    // (there the title is "Singer - Song (Official Audio)" and the name beside it is whoever put it up: the singer has to be in one of them)
+    const loose = (l) => l.map((x, i) => ({ x, i, ts: [x.t], as: [x.a, x.t] })).filter((o) => who.length && whoIn(who, o.as) && (gap(o.x) < 0 || gap(o.x) <= 12)), [vids, own] = await Promise.all([DO.videos({ q }).catch(() => []), scFind(q, 40).catch(() => [])]);
+    return (pick(loose(vids).slice(0, 10)) || pick(loose(own).slice(0, 10)))?.[1] || null;
   }
   // Spotify's page for other sites describes the first 100 songs only. The list itself (every song's number, in order) is open to the same
   // page, so the rest are asked for by their numbers, a few at a time
@@ -189,11 +205,21 @@ module.exports = function setupSongs({ ipcMain, net, log, app, base }) {
     return { page: u.href, src: h + p };
   }
   // the real music video of a song (songs themselves come with a still picture)
+  // The very same song: the artist's own clip first; otherwise any video with exactly this title and singer, nothing added, and the same length
+  const facts = (v, l) => keep('f|' + l + v, 24 * 36e5, () => again(() => ask('next', { videoId: v, isAudioOnly: true }, '', l), 2).then((j) => parse.queue(j)[0] || null));
   async function clipOf(t) {
-    const who = flat(String(t.a || '').split(/[,،&]/)[0]), name = flat(t.t), l = parse.find(await ask('search', { query: `${t.t} ${String(t.a || '').split(/[,،]/)[0]}`, params: 'EgWKAQIQAWoKEAkQChAFEAMQBA==' }), 'musicShelfRenderer').flatMap((s) => parse.list(s.contents)).filter((x) => x.k === 'song').slice(0, 10);
-    const all = (x) => String(x || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f\u064b-\u0652]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/[^\p{L}\p{N}]+/gu, ' ').trim(); // (the whole title: "Coldplay - Yellow (Official Video)")
-    const s = l.map((x, i) => { const n = all(x.t), a = all(x.a); return [(n === name ? 5 : name && n.includes(name) ? 4 : 0) + (who && (a.includes(who) || n.includes(who) || (a && who.includes(a))) ? 3 : 0) + (x.vid ? 1 : 0) - (/live|cover|reaction|karaoke|حفل|جلسة|كاريوكي/i.test(x.t) && !/live|حفل|جلسة/i.test(t.t) ? 3 : 0) - i * .2, x]; }).sort((x, y) => y[0] - x[0])[0];
-    return s && s[0] >= 6 ? { v: s[1].v, d: s[1].d } : { v: '' };
+    const names = [t.t], who = String(t.a || '').split(/[,،&]/).map((x) => x.trim()).filter(Boolean), ids = new Set(); let d = t.d || 0;
+    const learn = async (l) => { const f = t.v && !/^sc:/.test(t.v) ? await facts(t.v, l).catch(() => null) : null; if (!f) return; names.push(f.t); who.push(...String(f.a).split(/[,،&]/).map((x) => x.trim()).filter(Boolean)); if (f.aid) ids.add(f.aid); d = f.d || d; };
+    const pick = (l) => l.map((o) => {
+      const title = o.x.t, want = names.join(' '), n = Math.max(...names.map((a) => near(a, title))), more = extra(title, names, who), has = names.some((a) => { const w = words(a.replace(/\(.*?\)|\[.*?\]/g, '')), y = words(title); return w.length && w.every((z) => y.includes(z)); }), g = d && o.x.d ? Math.abs(d - o.x.d) : 99;
+      const one = ids.has(o.x.aid) || whoIn(who, o.as) || who.some((a) => near(a, title) >= 2 || words(a).every((z) => words(title).includes(z))); if (!(n || has) || !one || odd(title, want)) return null;
+      if (o.x.omv ? g > 75 && g !== 99 : more.length || g > 4) return null; // (someone else's upload: the same title, the same length, or not at all)
+      return [(o.x.omv ? 6 : 0) + (more.length ? 0 : 3) + (n === 3 ? 1 : 0) - Math.min(g, 60) / 20 - o.i * .1, o.x]; }).filter(Boolean).sort((a, b) => b[0] - a[0])[0];
+    const vids = (q, l) => ask('search', { query: q, params: 'EgWKAQIQAWoKEAkQChAFEAMQBA==' }, '', l).then((j) => parse.find(j, 'musicShelfRenderer').flatMap((s) => parse.list(s.contents)).filter((x) => x.k === 'song').slice(0, 15));
+    await learn('en'); let best = pick(wrap(await again(() => vids(`${names[1] || t.t} ${who[who.length - 1] || ''}`, 'en'), 2)));
+    if (!best) { await learn('ar'); best = pick(wrap(await again(() => vids(`${t.t} ${who[0] || ''}`, 'ar'), 2).catch(() => []))); }
+    if (!best) best = pick(wrap((await DO.videos({ q: `${t.t} ${who[0] || ''}` }).catch(() => [])).slice(0, 15))); // all of YouTube
+    return best ? { v: best[1].v, d: best[1].d } : { v: '' };
   }
   async function open(id) {
     const j = await ask('browse', { browseId: id }), r = parse.open(j); let token = r.more, n = 0;
@@ -207,9 +233,9 @@ module.exports = function setupSongs({ ipcMain, net, log, app, base }) {
   }
   async function lyrics(t) {
     const clean = String(t.t || '').replace(/\(.*?\)|\[.*?\]/g, '').trim() || t.t, who = String(t.a || '').split(/[,،&]/)[0].trim();
-    const near = (l) => (Array.isArray(l) ? l : []).filter((x) => !t.d || !x.duration || Math.abs(x.duration - t.d) <= 6);
+    const off = (x) => (t.d && x.duration ? Math.abs(x.duration - t.d) : 3), close = (l) => (Array.isArray(l) ? l : []).filter((x) => off(x) <= 6).sort((a, b) => off(a) - off(b)); // (the same song has several versions there: the one as long as yours comes first, or its lines run late)
     for (const q of [`track_name=${encodeURIComponent(clean)}&artist_name=${encodeURIComponent(who)}`, `q=${encodeURIComponent(clean + ' ' + who)}`]) {
-      const l = near(await json(`${LRC}/api/search?${q}`, { headers: { 'User-Agent': 'SilverBullet (github.com/xkai7k/silver-bullet)' } }, 9000).catch(() => []));
+      const l = close(await json(`${LRC}/api/search?${q}`, { headers: { 'User-Agent': 'SilverBullet (github.com/xkai7k/silver-bullet)' } }, 9000).catch(() => []));
       const hit = l.find((x) => x.syncedLyrics) || l.find((x) => x.plainLyrics);
       if (hit?.syncedLyrics) return { lines: hit.syncedLyrics.split('\n').map((x) => /^\[(\d+):(\d+(?:\.\d+)?)\]\s*(.*)$/.exec(x)).filter(Boolean).map((m) => ({ at: m[1] * 60 + Number(m[2]), x: m[3] })) };
       if (hit) return { text: hit.plainLyrics };
@@ -218,6 +244,10 @@ module.exports = function setupSongs({ ipcMain, net, log, app, base }) {
     const d = parse.find(await ask('browse', { browseId: id }), 'musicDescriptionShelfRenderer')[0]; const text = parse.runs(d?.description);
     return text ? { text } : null;
   }
+  // what was found once is written down (userData\\songs-found.json) and never asked again: a song for good, "no clip" for a week
+  const FILE = (() => { try { return require('path').join(app.getPath('userData'), 'songs-found.json'); } catch { return ''; } })(), fs_ = require('fs'); let kept = null, wT = 0;
+  const book = () => { if (!kept) { kept = {}; try { const j = JSON.parse(fs_.readFileSync(FILE, 'utf8')); if (j.n === 1) kept = j.k || {}; } catch {} } return kept; }, note = () => { if (!FILE || wT) return; wT = setTimeout(() => { wT = 0; const e = Object.entries(kept); if (e.length > 4000) kept = Object.fromEntries(e.slice(-3000)); fs_.promises.writeFile(FILE, JSON.stringify({ n: 1, k: kept })).catch(() => {}); }, 3000); };
+  const found = (k, fn) => { const b = book()[k]; if (b && (b.r?.v || Date.now() - b.at < 7 * 864e5)) return Promise.resolve(b.r); return keep(k, 6e5, async () => { if (Date.now() < restTill) throw new Error('resting'); const r = await fn(); if (r) { book()[k] = { r, at: Date.now() }; note(); } return r; }); };
   const DO = {
     async search({ q }) {
       const [songs, artists, albums, lists] = await Promise.all([songsOf(q), ...['artists', 'albums', 'lists'].map((k) => keep(k + '|' + hl + q, 36e5, () => find(q, k)).catch(() => []))]);
@@ -242,7 +272,7 @@ module.exports = function setupSongs({ ipcMain, net, log, app, base }) {
     home: () => keep('home|' + hl, 36e5, async () => { const l = (await Promise.all(['FEmusic_home', 'FEmusic_charts'].map((b) => ask('browse', { browseId: b }).then(parse.shelves).catch((e) => { log('songs:', b, String(e.message || e)); return []; })))).flat(); if (!l.length) throw new Error('empty'); const s = await Promise.race([scHome().catch(() => []), new Promise((r) => setTimeout(r, 6000, []))]); l.splice(3, 0, ...s); return l; }),
     open: ({ id }) => keep('o|' + hl + id, 36e5, () => (/^sc:/.test(id) ? scOpen(id) : open(String(id)))),
     radio: ({ v }) => keep('r|' + v, 36e5, async () => /^sc:/.test(v) ? ((await sc(`/tracks/${v.slice(3)}/related?limit=30`)).collection || []).map(scSong).filter(Boolean) : parse.queue(await ask('next', { videoId: v, playlistId: 'RDAMVM' + v, isAudioOnly: true }))),
-    match: ({ t }) => keep('m|' + (t.sure ? 1 : '') + t.t + '|' + t.a, 24 * 36e5, () => match(t)),
+    match: ({ t }) => found('m|' + (t.sure ? 1 : '') + t.t + '|' + t.a + '|' + (t.d || ''), () => match(t)),
     lyrics: ({ t }) => keep('l|' + t.v, 24 * 36e5, () => lyrics(t)),
     translate: ({ l, to }) => keep('tr|' + to + '|' + (l || []).join('\n').slice(0, 9000), 24 * 36e5, async () => { // the words of a song, line by line
       const out = [], L = (l || []).slice(0, 300).map((x) => String(x).replace(/\s+/g, ' ').trim().slice(0, 300)); for (let i = 0; i < L.length;) { const from = i; let q = ''; while (i < L.length && q.length + L[i].length < 1500) q += (i++ > from ? '\n' : '') + (L[i - 1] || '-'); const j = await json(`${process.env.SB_TR || 'https://translate.googleapis.com'}/translate_a/single?client=gtx&sl=auto&tl=${to === 'en' ? 'en' : 'ar'}&dt=t&q=${encodeURIComponent(q)}`, {}, 9000), t = (j?.[0] || []).map((x) => x?.[0] || '').join('').split('\n'); for (let k = 0; k < i - from; k++) out.push(L[from + k] ? (t[k] || '').trim() : ''); }
@@ -250,7 +280,7 @@ module.exports = function setupSongs({ ipcMain, net, log, app, base }) {
     progress: () => (prog.of ? { n: prog.n, of: prog.of } : null),
     spotify: ({ link }) => keep('sp|' + link, 6e5, () => spotify(String(link))),
     link: ({ url }) => keep('u|' + url, 6e5, () => link(String(url))),
-    clip: ({ t }) => keep('c|' + t.t + '|' + t.a, 24 * 36e5, () => clipOf(t)),
+    clip: ({ t }) => found('c|' + (t.v || '') + t.t + '|' + t.a, () => clipOf(t)),
     video: async ({ v }) => { const o = await json(`${base || 'https://www.youtube.com'}/oembed?format=json&url=${encodeURIComponent('https://www.youtube.com/watch?v=' + v)}`); return { k: 'song', v, t: o.title || '', a: String(o.author_name || '').replace(/ - Topic$/, ''), d: 0, th: `https://i.ytimg.com/vi/${v}/mqdefault.jpg` }; },
   };
   ipcMain.handle('songs:ask', async (_e, what, o = {}) => {

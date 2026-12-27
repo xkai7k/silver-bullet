@@ -120,7 +120,7 @@ const hook = function () {
   setInterval(tick, 500); document.addEventListener('timeupdate', (e) => { const v = e.target; if (ab ? v.currentTime >= ab[1] : v.duration && v.duration - v.currentTime < .8) tick(); }, true);
   const S = window.__sbMus = {
     hold(o) { cur = o; held = true; want = false; tick(); return true; },
-    load(o) { if (!cur || cur.id !== o.id) ab = null; held = false; cur = o; if (fade) mult = .15; rose = 0; at = Number(o.at) || 0; want = true; over = false; since = Date.now(); if (hooked) go(); for (const n of [90, 220, 380]) setTimeout(tick, n); if (ms) try { ms.metadata = new MediaMetadata({ title: o.t, artist: o.a, album: o.al || '', artwork: o.th ? [{ src: o.th }] : [] }); } catch {} return true; },
+    load(o) { if (!cur || cur.id !== o.id) ab = null; held = false; cur = o; if (fade) mult = .15; rose = 0; at = Number(o.at) || 0; want = true; over = false; since = Date.now(); if (hooked) go(); for (const n of [90, 220, 380]) setTimeout(tick, n); if (ms && !o.still) try { ms.metadata = new MediaMetadata({ title: o.t, artist: o.a, album: o.al || '', artwork: o.th ? [{ src: o.th }] : [] }); } catch {} return true; },
     get() { const p = mp(); if (!cur) return { ok: true, none: true }; const ad = p && isAd(p); return { ok: true, title: cur.t, artist: cur.a, album: cur.al || '', thumb: cur.th || '', pos: p && !ad ? p.getCurrentTime() || 0 : 0, dur: (p && !ad && p.getDuration()) || cur.d || 0, updated: Date.now(), playing: want && !over }; },
     key(k) {
       const p = mp();

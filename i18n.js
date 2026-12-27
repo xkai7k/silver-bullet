@@ -190,6 +190,7 @@
     "⚠ مو موجود":"⚠ Missing",
     "كل ساعات لعبي":"All my play hours", "→ رجوع لوقتي":"← Back to my time", "الأكثر لعب":"Most played", "آخر ما لعبت":"Last played", "آخر سنة":"Last year", "عرض الكل":"Show all", "ما لعبت شي بهالفترة.":"Nothing played in this stretch.",
     "الفترات من سجل البرنامج، فاللي لعبته قبل ما تستخدمه يطلع في \"كل الوقت\" بس.":"These stretches come from the app's own log, so what you played before using it shows only under \"All time\".",
+    "اللي ضفتها أنت":"Added by you", "باقي اللي كنت تسمعه":"The rest of what you were playing", "باقي قائمة":"The rest of", "شلت الباقي من الطابور":"Cleared the rest of the queue",
     "🕹️ ريترو":"🕹️ Retro", "⟳ جيب ألعابي من ريترو":"⟳ Get my games from Retro", "يقرأ اللي حمّلته من ريترو":"Reads what you downloaded from Retro",
     "📦 مضغوطة":"📦 Packed", "⏳ بالدور":"⏳ Waiting", "📦 تنضغط {n}%":"📦 Packing {n}%", "📦 تتجهز {n}%":"📦 Unpacking {n}%",
     "شغّال عليها الحين، انتظر لين يخلص":"Working on it now, wait until it finishes",
