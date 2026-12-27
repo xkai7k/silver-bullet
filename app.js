@@ -400,11 +400,11 @@ function deleteItems(list) {
   save();
 }
 // ---------- A Retro Project game you delete: packed and kept, or gone from the disk, or only off the list (keep.js) ----------
-const isRetroGame = (i) => !!pv.keepPack && !i.owned && !i.store && /^[a-z]:[\\/]Retro Project[\\/](?!Playnite[\\/])[^\\/]+[\\/]/i.test(i.rom || i.target || '');
+const isRetroGame = (i) => !!pv.keepWipe && !i.owned && !i.store && /^[a-z]:[\\/]Retro Project[\\/](?!Playnite[\\/])[^\\/]+[\\/]/i.test(i.rom || i.target || '');
 const fromRetro = (i) => i.source === 'Retro Project' || !!i.keep || /^[a-z]:[\\/]Retro Project[\\/](?!Playnite[\\/])/i.test(i.rom || i.target || i.romWas || ''); // the "ريترو" chip: installed, packed or in the library
 const isKept = (i) => !!(i.keep && i.owned && !i.target && !i.rom); // packed, waiting for you
 const keepJobs = new Map(); // id → { step, pct } while it packs or unpacks
-const keepText = (i) => { const j = keepJobs.get(i.id); return j ? (j.step === 'wait' ? '⏳ بالدور' : `${j.step === 'unpack' ? '📦 تتجهز' : '📦 تنضغط'} ${j.pct || 0}%`) : isKept(i) ? '📦 مضغوطة' : ''; };
+const keepText = (i) => { const j = keepJobs.get(i.id); return j ? (j.step === 'wait' ? '⏳ بالدور' : j.step === 'wipe' ? '🗑 تنحذف' : `📦 تتجهز ${j.pct || 0}%`) : isKept(i) ? '📦 مضغوطة' : ''; };
 const keepBadge = (i) => { const t = keepText(i); return t ? `<span class="keep-badge" data-keep="${i.id}">${t}</span>` : ''; };
 const keepAsk = (i) => ({ id: i.id, name: i.name, target: i.target || '', rom: i.rom || '', others: allItems().filter((x) => x !== i && /[\\/]Retro Project[\\/]/i.test(x.rom || x.target || '')).map((x) => x.rom || x.target) });
 pv.onKeep?.((m) => {
@@ -413,37 +413,49 @@ pv.onKeep?.((m) => {
 });
 const keepDraw = () => { save(); if (currentPageId === 'games') renderPage(); };
 // off the installed list, down to "مكتبتي", with its play time, rating and picture
-function toLibrary(i, keep) { i.target = ''; delete i.rom; delete i.romWas; delete i.icon; i.source ||= 'Retro Project'; i.owned = true; i.down = Date.now(); if (keep) i.keep = keep; else delete i.keep; }
-async function retroDelete(list, offList) {
+function toLibrary(i, keep) { i.retroAt = i.rom || i.target || i.retroAt || ''; i.target = ''; delete i.rom; delete i.romWas; delete i.icon; i.source ||= 'Retro Project'; i.owned = true; i.down = Date.now(); if (keep) i.keep = keep; else delete i.keep; }
+// Deleting means deleting: every file of it leaves the disk. Its tile stays (hours, rating, picture, the saves inside its folder),
+// and downloading it from Retro again brings the same tile back ready. "forever": the tile goes too
+async function retroDelete(list, forever) {
   list = list.filter((i) => !keepJobs.has(i.id)); if (!list.length) return toast('شغّال عليها الحين، انتظر لين يخلص');
   const one = list.length === 1, d = document.createElement('dialog'); d.className = 'risk-dlg keep-dlg'; d.dir = 'rtl';
-  d.innerHTML = `<h2>${one ? `وش تبي أسوي بـ "${esc(list[0].name)}"؟` : `وش تبي أسوي بـ ${cnt(list.length, 'لعبة')}؟`}</h2><p class="kd-size">أحسب المساحة…</p>
-    <button class="btn primary" data-do="pack"><b>📦 اضغطها وخلها عندي</b><small>تبقى في "مكتبتي"، وبضغطة أفك الضغط وأجهّزها لك بدون تحميل</small></button>
-    <button class="btn ghost" data-do="list"><b>شيلها من القائمة بس</b><small>ملفاتها تبقى في الجهاز وتاخذ نفس المساحة</small></button>
-    <button class="btn ghost danger" data-do="wipe"><b>🗑 امسحها من الجهاز</b><small>تروح ملفاتها نهائيًا، ولو تبيها تحمّلها من ريترو من جديد</small></button>
-    <button class="btn ghost" data-do="">إلغاء</button>`;
+  d.innerHTML = `<h2>${one ? `تحذف "${esc(list[0].name)}"؟` : `تحذف ${cnt(list.length, 'لعبة')}؟`}</h2><p class="kd-size">أحسب المساحة…</p>
+    <p>${forever ? 'تنمسح ملفاتها من الجهاز، ويروح كرتها وساعاتها من البرنامج.' : 'تنمسح ملفاتها كلها من الجهاز. يبقى كرتها وساعاتك وتقدّمك بس، ولما تحمّلها من ريترو مرة ثانية ترجع جاهزة لحالها (تحميلها يحتاج اشتراكك شغّال).'}</p>
+    <button class="btn ghost danger" data-do="wipe"><b>🗑 احذفها</b></button>
+    <button class="btn ghost" data-do=""><b>إلغاء</b></button>`;
   document.body.appendChild(d); d.showModal();
-  Promise.all(list.map((i) => pv.keepInfo(keepAsk(i)).catch(() => null))).then((r) => { const n = r.reduce((t, x) => t + (x?.size || 0), 0); const e = d.querySelector('.kd-size'); if (!r.some((x) => x?.ok)) return d.close('gone'); if (n) e.innerHTML = `تاخذ الحين <bdi dir="ltr">${torHuman(n)}</bdi>`; else e.remove(); });
+  Promise.all(list.map((i) => pv.keepInfo(keepAsk(i)).catch(() => null))).then((r) => { const n = r.reduce((t, x) => t + (x?.size || 0), 0), e = d.querySelector('.kd-size'); if (n) e.innerHTML = `يفضى لك <bdi dir="ltr">${torHuman(n) || '<1 MB'}</bdi>`; else e.textContent = r.some((x) => x?.ok) ? '' : 'ملفاتها مو موجودة في الجهاز أصلًا.'; });
   d.querySelectorAll('[data-do]').forEach((b) => { b.onclick = () => d.close(b.dataset.do); });
   const pick = await new Promise((res) => { d.onclose = () => { d.remove(); res(d.returnValue); }; });
   if (!pick) return;
   selection.clear(); drawSelection();
-  if (pick === 'gone') { // deleted from inside Retro: nothing left here to pack
-    if (!confirm(`ملفات ${one ? `"${list[0].name}"` : 'هالألعاب'} مو موجودة في الجهاز، يعني انمسحت من ريترو نفسه. أنزّلها لـ "مكتبتي"؟`)) return;
-    list.forEach((i) => toLibrary(i)); data.missing = (data.missing || []).filter((x) => !list.some((i) => i.id === x)); keepDraw(); return pushRemote();
-  }
-  if (pick === 'list') return offList();
-  if (pick === 'wipe' && !confirm(`تمسح ملفات ${one ? `"${list[0].name}"` : cnt(list.length, 'لعبة')} نهائيًا؟ ما ترجع إلا بتحميل جديد، ولو حفظها داخل مجلدها يروح معها.`)) return;
   await pv.savesBackup?.().catch(() => {});
-  if (pick === 'pack') { for (const i of list) keepJobs.set(i.id, { step: 'wait' }); renderPage(); toast('📦 بديت أضغط. كمّل شغلك، وأقول لك لما يخلص', 5000); }
+  for (const i of list) keepJobs.set(i.id, { step: 'wipe' }); renderPage();
   await Promise.all(list.map(async (i) => {
-    const r = await (pick === 'pack' ? pv.keepPack(keepAsk(i)) : pv.keepWipe(keepAsk(i))).catch((e) => ({ ok: false, msg: e.message }));
+    const r = await pv.keepWipe(keepAsk(i)).catch((e) => ({ ok: false, msg: e.message }));
     keepJobs.delete(i.id);
-    if (r?.ok) { toLibrary(i, r.keep); toast(r.keep ? `📦 ${i.name} صارت مضغوطة في "مكتبتي" (${torHuman(r.keep.full)} ← ${torHuman(r.keep.size)})` : `🗑 انمسحت ${i.name} من الجهاز`, 7000); }
-    else toast(`${i.name}: ${r?.msg || 'ما قدرت'}. ما انحذف منها شي`, 8000);
+    if (r?.ok || r?.gone) {
+      if (forever) { if (r.saves) pv.keepDrop(r.saves); deleteItems([i]); } else { toLibrary(i); if (r.saves) i.saves = r.saves; }
+      data.missing = (data.missing || []).filter((x) => x !== i.id);
+      toast(`🗑 انحذفت ${i.name}${r.size ? `، وفضى لك ${torHuman(r.size)}` : ''}`, 7000);
+    } else toast(`${i.name}: ${r?.msg || 'ما قدرت'}. ما انحذف منها شي`, 8000);
     keepDraw();
   }));
   pushRemote();
+}
+// deleted here (or inside Retro), and downloaded again: the same tile, with its hours, rating and saves
+const goneRetro = (i) => i.owned && !i.target && !i.rom && !isKept(i) && !!(i.retroAt || i.source === 'Retro Project');
+async function retroBack(i, target, rom) {
+  i.target = target; if (rom) i.rom = rom; i.owned = false; delete i.down; delete i.retroAt;
+  data.missing = (data.missing || []).filter((x) => x !== i.id); retroForgive(i); if (data.removed) delete data.removed[itemKey(i)];
+  if (i.saves) { const r = await pv.keepSaves({ file: i.saves, target }).catch(() => null); if (r?.ok) delete i.saves; }
+  save(); render(); toast(`✅ ${i.name} رجعت جاهزة، بساعاتها وتقدّمك`, 8000); pv.log(`retro: back again ${i.name}`);
+}
+// pressing it: Retro opens, and its name is ready to paste in the search there
+async function openRetro(i) {
+  const root = /^(.*?[\\/]Retro Project)[\\/]/i.exec(i.retroAt || '')?.[1] || 'C:\\Retro Project';
+  const err = await pv.launch(root + '\\Playnite\\Retro Project.exe'); if (err) return toast('ما لقيت برنامج ريترو في جهازك');
+  await pv.copyText?.(i.name); toast(`فتحت لك ريترو ونسخت اسم "${i.name}". الصقه في البحث وحمّلها، وترجع هنا جاهزة لحالها`, 9000);
 }
 // a packed game you press: unpacked where it was, ready to play
 async function keepBack(i) {
@@ -461,7 +473,7 @@ async function keepBack(i) {
   keepDraw(); pushRemote();
 }
 const keptNote = (list) => (list.some(isKept) ? '\n\nملفها المضغوط ينحذف معها، وما ترجع إلا بتحميل جديد.' : '');
-const keepDropAll = (list) => list.forEach((i) => { if (isKept(i)) pv.keepDrop(i.keep.file); });
+const keepDropAll = (list) => list.forEach((i) => { if (isKept(i)) pv.keepDrop(i.keep.file); if (i.saves) pv.keepDrop(i.saves); });
 // at start: every archive on the disk has its game in the library (the app was closed right as it finished, a merged tile…)
 async function keepCheck() {
   let n = 0;
@@ -934,7 +946,7 @@ function drawPage() {
       ...(item.lastUrl ? [{ label: 'البدء من أول', run: () => { if (item.spots && item.lastUrl) delete item.spots[pageKey(item.lastUrl)]; delete item.lastUrl; delete item.lastNote; delete item.lastTime; save(); launchItem(item); } }] : []),
       { label: selection.size > 1 && selection.has(item.id) ? `نقل المحدد (${selection.size}) لصفحة ثانية` : 'نقل لصفحة ثانية…', run: () => moveItemMenu(e, item) },
       '-',
-      { label: selection.size > 1 && selection.has(item.id) ? `حذف المحدد (${selection.size})` : p.type === 'games' && !item.owned && !item.store ? 'حذف (تنزل لـ "مكتبتي")' : 'حذف', danger: true, run: () => {
+      { label: selection.size > 1 && selection.has(item.id) ? `حذف المحدد (${selection.size})` : p.type === 'games' && isRetroGame(item) ? 'حذف من الجهاز' : p.type === 'games' && !item.owned && !item.store ? 'حذف (تنزل لـ "مكتبتي")' : 'حذف', danger: true, run: () => {
         let list = selection.size > 1 && selection.has(item.id) ? p.items.filter((i) => selection.has(i.id)) : [item];
         const retro = p.type === 'games' ? list.filter(isRetroGame) : []; // its files stay on the disk unless you say so: asked
         list = list.filter((i) => !retro.includes(i));
@@ -955,12 +967,13 @@ function drawPage() {
           i.down = Date.now(); // you took it down yourself: it stays in "مكتبتي" even though it's still installed
         } };
         if (list.length) drop(list);
-        if (retro.length) retroDelete(retro, () => { for (const i of retro) if (retroKey(i)) (data.removed ||= {})[retroKey(i)] = Date.now(); down(retro); save(); renderPage(); toast('نزلت لـ "مكتبتي"، وملفاتها باقية في الجهاز'); });
+        if (retro.length) retroDelete(retro);
       } },
       ...(item.keep && !isKept(item) ? [{ label: `حذف النسخة المضغوطة (${torHuman(item.keep.size)})`, run: () => { if (!confirm('اللعبة موجودة في جهازك. أحذف نسختها المضغوطة القديمة؟')) return; pv.keepDrop(item.keep.file); delete item.keep; save(); toast('انحذفت'); } }] : []),
       ...(p.type === 'games' && !item.owned && !item.store ? [{ label: selection.size > 1 && selection.has(item.id) ? `حذف نهائي (${selection.size})` : 'حذف نهائي (ما ترجع)', danger: true, run: () => {
-        const list = selection.size > 1 && selection.has(item.id) ? p.items.filter((i) => selection.has(i.id)) : [item];
-        if (!confirm(list.length > 1 ? `حذف ${cnt(list.length, 'لعبة')} نهائياً؟ ما ترجع لا بالمثبتة ولا بـ "مكتبتي".${list.some(isRetroGame) ? '\n\nملفات ألعاب ريترو تبقى في الجهاز. تبي تمسحها أو تضغطها؟ اختر "حذف" العادي.' : ''}${keptNote(list)}` : `حذف "${item.name}" نهائياً؟ ما ترجع لا بالمثبتة ولا بـ "مكتبتي".${isRetroGame(item) ? '\n\nملفاتها تبقى في الجهاز. تبي تمسحها أو تضغطها؟ اختر "حذف" العادي.' : ''}`)) return;
+        let list = selection.size > 1 && selection.has(item.id) ? p.items.filter((i) => selection.has(i.id)) : [item];
+        const retro = list.filter(isRetroGame); if (retro.length) { retroDelete(retro, true); list = list.filter((i) => !retro.includes(i)); if (!list.length) return; }
+        if (!confirm(list.length > 1 ? `حذف ${cnt(list.length, 'لعبة')} نهائياً؟ ما ترجع لا بالمثبتة ولا بـ "مكتبتي".${keptNote(list)}` : `حذف "${list[0].name}" نهائياً؟ ما ترجع لا بالمثبتة ولا بـ "مكتبتي".`)) return;
         for (const i of list) if (i.rom) { (data.removed ||= {})['rom:' + i.rom.toLowerCase()] = Date.now(); }
         keepDropAll(list); deleteItems(list); selection.clear(); renderPage(); pushRemote();
         pv.log('deleted for good: ' + list.map((i) => i.name).join(', '));
@@ -1047,7 +1060,7 @@ async function renderSpace(seg, p) {
   view.querySelectorAll('[data-sp]').forEach((row) => {
     const i = games.find((g) => g.id === row.dataset.sp);
     row.querySelector('[data-del]')?.addEventListener('click', async () => {
-      if (isRetroGame(i)) return retroDelete([i], () => { if (retroKey(i)) (data.removed ||= {})[retroKey(i)] = Date.now(); if (i.rom) (data.removed ||= {})['rom:' + i.rom.toLowerCase()] = Date.now(); toLibrary(i); save(); renderPage(); toast('نزلت لـ "مكتبتي"، وملفاتها باقية في الجهاز'); });
+      if (isRetroGame(i)) return retroDelete([i]);
       if (!confirm(`تحذف ملفات "${i.name}" من الجهاز؟\n\nتقدّمك ما ينحذف، والحفظ ينسخ في OneDrive. اللعبة تنزل لـ "مكتبتي" وتقدر تنزلها بعدين.`)) return;
       row.classList.add('busy');
       const r = await pv.storageDelete({ rom: i.rom || '', target: i.target || '', name: i.name });
@@ -1459,6 +1472,7 @@ async function runImport(kind, target = null, quiet = false) {
     if (sid) { const a = await pv.steamApp(sid).catch(() => null); if (a?.name) g.name = a.name; }
     const tk = (t) => String(t || '').toLowerCase().replace(/\.rpsa(\w+)$/, '.$1'); // Retro Project's hidden "x.rpsaexe" is the same game as "x.exe"
     const rk = kind === 'retro' ? retroKey(g) : '';
+    const again = rk && allItems().find((i) => goneRetro(i) && retroKey({ target: i.retroAt }) === rk); if (again) { await retroBack(again, g.target); added++; continue; }
     const existing = allItems().find((i) => (tk(i.target) === tk(g.target) && JSON.stringify(i.args || null) === JSON.stringify(g.args || null)) || (rk && retroKey(i) === rk));
     if (existing) {
       if (g.steamMinutes !== undefined) {
@@ -1609,6 +1623,7 @@ function addRomGame(r, quiet) {
   const all = allItems();
   const key = r.file.toLowerCase();
   if (all.some((i) => i.rom && i.rom.toLowerCase() === key)) { if (r.raw && !/^[\d\s._-]+$/.test(r.raw)) nameRomGame(r.file, cleanRomName(r.raw)); return false; }
+  const again = all.find((i) => goneRetro(i) && String(i.retroAt || '').toLowerCase() === key); if (again) { retroBack(again, r.file, r.file); return true; }
   const kept = all.find((i) => isKept(i) && String(i.keep.rom || '').toLowerCase() === key); // packed before, and downloaded again: the same tile
   if (kept) { if (keepJobs.has(kept.id)) return false; kept.rom = kept.target = r.file; kept.owned = false; delete kept.down; if (data.removed) delete data.removed['rom:' + key]; save(); render(); return false; }
   const same = all.find((i) => !i.rom && String(i.target || '').toLowerCase() === key); // added before by its path: it just learns it's a console game
@@ -2029,6 +2044,7 @@ async function launchItemNow(item) {
     const t = (data.torLib || []).find((x) => gameKey(x.title) && (gameKey(item.name).includes(gameKey(x.title)) || gameKey(x.title).includes(gameKey(item.name))));
     if (t && confirm(`${item.name} مو محمّلة. أنزّلها من التورنت المحفوظ؟`)) { const r = await pv.torAdd(t.file); if (r.ok) { t.state = 'downloading'; t.pct = 0; save(); toast('🔎 جاري البحث عن مصادر…'); } else toast('ما قدرت: ' + r.error); return; }
   }
+  if (goneRetro(item)) return openRetro(item);
   if (item.owned && !item.target) { toast(`${item.name} مو مثبتة، أفتح لك صفحتها في ستيم`); return pv.launch(`https://store.steampowered.com/search/?term=${encodeURIComponent(item.name)}`); }
   if (item.rom && item.noEmu) { // a backup copy for another device: show where the file is
     toast(`📦 ${item.name} (${item.platformLabel || 'جهاز ثاني'}) محفوظة احتياط، ما لها محاكي بهالجهاز. فتحت لك مكان الملف`);
@@ -3087,7 +3103,7 @@ function drawSelection() {
   if (!bar) { bar = document.createElement('div'); bar.id = 'selBar'; document.body.appendChild(bar); }
   bar.innerHTML = `<b>${selection.size} محدد</b><button class="btn ghost sm" data-s="move">نقل إلى…</button><button class="btn ghost sm" data-s="del">حذف</button><button class="btn ghost sm" data-s="clear">إلغاء</button><small>Shift للمدى • Ctrl للواحد</small>`;
   bar.querySelector('[data-s=move]').onclick = (e) => { const first = page()?.items.find((i) => selection.has(i.id)); if (first) moveItemMenu(e, first); };
-  bar.querySelector('[data-s=del]').onclick = () => { const list = page().items.filter((i) => selection.has(i.id)); const retro = page().type === 'games' ? list.filter(isRetroGame) : [], rest = list.filter((i) => !retro.includes(i)); if (rest.length && confirm(`حذف ${rest.length} عناصر؟${keptNote(rest)}`)) { keepDropAll(rest); deleteItems(rest); selection.clear(); renderPage(); drawSelection(); } if (retro.length) retroDelete(retro, () => { deleteItems(retro); renderPage(); toast('انشالت من القائمة، وملفاتها باقية في الجهاز'); }); };
+  bar.querySelector('[data-s=del]').onclick = () => { const list = page().items.filter((i) => selection.has(i.id)); const retro = page().type === 'games' ? list.filter(isRetroGame) : [], rest = list.filter((i) => !retro.includes(i)); if (rest.length && confirm(`حذف ${rest.length} عناصر؟${keptNote(rest)}`)) { keepDropAll(rest); deleteItems(rest); selection.clear(); renderPage(); drawSelection(); } if (retro.length) retroDelete(retro); };
   bar.querySelector('[data-s=clear]').onclick = () => { selection.clear(); drawSelection(); };
 }
 
@@ -3672,6 +3688,8 @@ async function checkPaths() {
     for (const k of ['image', 'hero', 'icon']) if (r.bad.includes(k)) { it[k] = ''; delete it.artTried; pics++; }
     if (r.bad.includes('target') || r.bad.includes('rom') || r.bad.includes('arg')) gone.push(it);
   }
+  // a Retro game deleted from inside Retro itself: nothing of it is left here, so it goes down to "مكتبتي" by itself
+  for (const it of gone.filter(isRetroGame)) { const r = await pv.keepInfo?.(keepAsk(it)).catch(() => ({ ok: true })); if (!r || r.ok || r.msg) continue; gone.splice(gone.indexOf(it), 1); toLibrary(it); pics++; pv.log(`retro: ${it.name} was deleted from Retro, down to the library`); }
   if (pics) { save(); render(); }
   for (const it of gone) pv.log(`path missing: ${it.name} → ${it.rom || it.target}`);
   pv.log(`paths checked: ${items.length} items, ${pics} pictures to fetch again, ${gone.length} games/apps not on disk`);

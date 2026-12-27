@@ -220,7 +220,7 @@ contextBridge.exposeInMainWorld('api', {
   sysScan: (fresh) => ipcRenderer.invoke('sys:scan', !!fresh),
   pathsCheck: (items) => ipcRenderer.invoke('paths:check', items),
   keepInfo: (it) => ipcRenderer.invoke('keep:info', it),
-  keepPack: (it) => ipcRenderer.invoke('keep:pack', it),
+  keepSaves: (it) => ipcRenderer.invoke('keep:saves', it),
   keepRestore: (it) => ipcRenderer.invoke('keep:restore', it),
   keepWipe: (it) => ipcRenderer.invoke('keep:wipe', it),
   keepDrop: (file) => ipcRenderer.invoke('keep:drop', file),

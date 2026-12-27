@@ -1,6 +1,6 @@
-// Deleting a Retro Project game: its files are packed into one .7z and the game stays in "مكتبتي"; one press unpacks it
-// exactly where it was, ready to play. Nothing is deleted before the archive is finished, tested and the game is unchanged.
-// Retro keeps two names for some files ("x.exe" and "x.rpsaexe", one file on the disk): packed once, both names come back.
+// Deleting a Retro Project game: all its files leave the disk in one step, and only the saves inside its folder are put aside
+// (a small .7z), to go back when you download it again. Also unpacks games an earlier version had packed whole.
+// Retro keeps two names for some files ("x.exe" and "x.rpsaexe", one file on the disk): counted once.
 const path = require('path'), fs = require('fs'), os = require('os');
 const { spawn } = require('child_process');
 const fsp = fs.promises;
@@ -96,39 +96,6 @@ module.exports = ({ ipcMain, app, log, EMU_ROOT, sevenZip, send }) => {
     try { const fp = footprint(it); if (!fp || !fs.existsSync(fp.base)) return { ok: false }; const s = await survey(fp); return { ok: true, size: s.size }; } catch (e) { return { ok: false, msg: e.message }; }
   });
 
-  ipcMain.handle('keep:pack', (_e, it) => turn(async () => {
-    let part = '', list = '';
-    try {
-      const fp = footprint(it); if (!fp) return { ok: false, msg: 'ما لقيت ملفات اللعبة' };
-      send('keep:progress', { id: it.id, step: 'pack', pct: 0 });
-      const s = await survey(fp); if (!s.files.length) return { ok: false, msg: 'ما لقيت ملفات اللعبة' };
-      // room for the archive: the game's own disk first, else the one with the most room
-      const need = s.size * 1.01 + 2e9, own = driveOf(fp.base); let dir = home(own);
-      if (await free(own) < need) {
-        const o = []; for (const d of drives()) if (d !== own) o.push([await free(d), d]); o.sort((a, b) => b[0] - a[0]);
-        if (!o.length || o[0][0] < need) return { ok: false, noRoom: true, need, msg: `المساحة ما تكفي للضغط: يحتاج ${Math.ceil(need / 1073741824)} GB فاضية مؤقتًا` };
-        dir = home(o[0][1]);
-      }
-      await fsp.mkdir(dir, { recursive: true });
-      const nm = String(it.name || 'game').replace(/[<>:"/\\|?*\x00-\x1f]/g, '').replace(/[. ]+$/, '').slice(0, 80) || 'game';
-      const file = path.join(dir, `${nm} [${String(it.id).replace(/[^\w-]/g, '')}].7z`); part = file + '.part'; list = file + '.txt';
-      await rm(part); await fsp.writeFile(list, s.files.join('\n'), 'utf8');
-      const cores = Math.max(1, Math.floor(os.cpus().length / 2));
-      let r = await seven(['a', '-t7z', '-mx=3', '-spd', '-mmt=' + cores, '-scsUTF-8', part, '@' + list], fp.base, (pct) => send('keep:progress', { id: it.id, step: 'pack', pct: Math.round(pct * .9) }));
-      if (r.code !== 0) throw new Error(stopping ? 'البرنامج تسكّر قبل ما يخلص' : 'الضغط ما كمل: ' + (r.err || r.code));
-      r = await seven(['t', '-t7z', part], dir, (pct) => send('keep:progress', { id: it.id, step: 'pack', pct: 90 + Math.round(pct * .09) }));
-      if (r.code !== 0) throw new Error('الملف المضغوط طلع خربان، فما حذفت شي');
-      if ((await survey(fp)).sign !== s.sign) throw new Error('ملفات اللعبة تغيّرت وأنا أضغطها. جرّب مرة ثانية وهي مسكّرة');
-      const size = (await fsp.stat(part)).size;
-      const note = { id: it.id, name: it.name, file, kind: fp.kind, base: fp.base, links: s.links, empty: s.empty, names: fp.kind === 'files' ? s.files : [], count: s.files.length, full: s.size, size, target: it.target || '', rom: it.rom || '', at: Date.now() };
-      await rm(file); await fsp.rename(part, file); await fsp.writeFile(noteOf(file), JSON.stringify(note));
-      try { await takeAway(fp); } catch (e) { await rm(file); await rm(noteOf(file)); throw e; }
-      log('keep: packed', it.name, s.size, '->', size, file);
-      return { ok: true, keep: { file, size, full: s.size, target: note.target, rom: note.rom } };
-    } catch (e) { log('keep: pack failed', it.name, e.message); return { ok: false, msg: say(e) }; }
-    finally { if (part) await rm(part).catch(() => {}); if (list) await rm(list).catch(() => {}); send('keep:progress', { id: it.id, step: 'end' }); }
-  }));
-
   ipcMain.handle('keep:restore', (_e, { id, file }) => turn(async () => {
     let tmp = '';
     try {
@@ -153,12 +120,36 @@ module.exports = ({ ipcMain, app, log, EMU_ROOT, sevenZip, send }) => {
     finally { if (tmp) { await rm(tmp).catch(() => {}); await fsp.rmdir(path.dirname(tmp)).catch(() => {}); } send('keep:progress', { id, step: 'end' }); }
   }));
 
-  // gone from the disk for good (you were asked)
+  // gone from the disk (you were asked). A PC game that saves inside its own folder: those small files are put aside first
+  const SAVE_DIR = /(^|[\\/])(saves?|saved|save[ _-]?(games?|data|files?)|saved[ _-]?games?|user[ _-]?data|profiles?)[\\/]/i, SAVE_FILE = /\.(sav|save|savegame|sl2|ess|rpgsave|rmmzsave|rvdata2?|dsv|srm)$/i;
   ipcMain.handle('keep:wipe', (_e, it) => turn(async () => {
+    let part = '', list = '';
     try {
-      const fp = footprint(it); if (!fp || !fs.existsSync(fp.base)) return { ok: false, msg: 'ما لقيت ملفات اللعبة' };
-      await takeAway(fp); log('keep: deleted from the disk', it.name, fp.base); return { ok: true };
+      const fp = footprint(it); if (!fp || !fs.existsSync(fp.base)) return { ok: false, gone: true };
+      const s = await survey(fp); let saves = '';
+      if (fp.kind === 'dir' && /[\\/]PC Game$/i.test(path.dirname(fp.base))) {
+        const mine = []; let sum = 0;
+        for (const f of s.files) if (SAVE_FILE.test(f) || SAVE_DIR.test(f)) { const n = (await fsp.stat(path.join(fp.base, f))).size; if (n < 100e6) { mine.push(f); sum += n; } }
+        if (mine.length && sum < 500e6) {
+          const dir = path.join(EMU_ROOT, 'Kept'); await fsp.mkdir(dir, { recursive: true });
+          const nm = String(it.name || 'game').replace(/[<>:"/\\|?*\x00-\x1f]/g, '').replace(/[. ]+$/, '').slice(0, 80) || 'game';
+          const file = path.join(dir, `${nm} [${String(it.id).replace(/[^\w-]/g, '')}] saves.7z`); part = file + '.part'; list = file + '.txt';
+          await rm(part); await fsp.writeFile(list, mine.join('\n'), 'utf8');
+          const r = await seven(['a', '-t7z', '-spd', '-scsUTF-8', part, '@' + list], fp.base);
+          if (r.code !== 0 || (await seven(['t', '-t7z', part], dir)).code !== 0) return { ok: false, msg: 'ما قدرت أحفظ تقدّمك، يمكن اللعبة مفتوحة. سكّرها وجرّب مرة ثانية' };
+          await rm(file); await fsp.rename(part, file); saves = file;
+        } else if (mine.length) log('keep: too many save-like files, left', it.name, mine.length, sum);
+      }
+      await takeAway(fp); log('keep: deleted from the disk', it.name, fp.base, s.size, saves || 'no saves inside'); return { ok: true, size: s.size, saves };
     } catch (e) { log('keep: delete failed', it.name, e.message); return { ok: false, msg: say(e) }; }
+    finally { if (part) await rm(part).catch(() => {}); if (list) await rm(list).catch(() => {}); }
+  }));
+  // downloaded again: its saves go back in its folder
+  ipcMain.handle('keep:saves', (_e, { file, target }) => turn(async () => {
+    const fp = footprint({ target }); if (!insideHome(file) || !fs.existsSync(file) || fp?.kind !== 'dir' || !fs.existsSync(fp.base)) return { ok: false };
+    const r = await seven(['x', '-t7z', '-aoa', file, '-o' + fp.base], fp.base); log('keep: saves back', file, r.code, r.err);
+    if (r.code === 0) await rm(file).catch(() => {});
+    return { ok: r.code === 0 };
   }));
   ipcMain.handle('keep:drop', async (_e, file) => { if (!insideHome(file)) return false; await rm(file).catch(() => {}); await rm(noteOf(file)).catch(() => {}); log('keep: archive deleted', file); return !fs.existsSync(file); });
   // the archives on the disks, for the library to check itself against at start
