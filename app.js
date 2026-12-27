@@ -508,7 +508,6 @@ function resumeCard({ attrs, name, img, ep, t, d }) {
 const rtl = () => document.dir === 'rtl' || document.documentElement.dir === 'rtl';
 const NOT_TITLE = /^\s*(just a moment|attention required|please wait|one moment|checking your browser|لحظة)/i; // the site's guard page, not the episode's name
 function renderHome() {
-  window.SB?.bgRest?.('music', false);
   const items = allItems();
   // "آخر ما فتحت" / "كمّل من وين وقفت": you can take a card off the row (it comes back the next time you open it)
   // and drag cards into your own order; nothing is deleted from the PC
@@ -745,7 +744,6 @@ function tileHtml(i, p = page()) {
 
 function renderPage() { if (!$('#webWrap').hidden) { renderWaits = true; return; } keepPlace(() => drawPage()); }
 function drawPage() {
-  window.SB?.bgRest?.('music', currentPageId === 'music');
   const p = page();
   if (p.type === 'gallery') { window.Shots ? Shots.renderGallery(view) : (view.innerHTML = ''); return; }
   if (p.type === 'mods') { renderMods(p); return; }
@@ -3742,7 +3740,7 @@ const dcOn = (k) => (data?.settings?.[k] ?? !!data?.settings?.discordId);
 async function dcAsk() {
   const S = data?.settings; if (!S || S.dcAsked2 || S.dcSong != null || S.dcGame != null || S.discordId || dcAsk.on || window.SB_PAUSED?.() || document.hidden || document.querySelector('dialog[open]') || !$('#webWrap').hidden || !(await pv.discordHere?.())) return; dcAsk.on = true;
   const d = document.createElement('dialog'); d.className = 'tn-ask'; d.innerHTML = `<h2>يطلع في ديسكورد؟</h2><p class="hint">أصحابك في ديسكورد يشوفون الأغنية اللي تسمعها واللعبة اللي تلعبها، ومنها ألعاب المحاكيات. تقدر تطفيها متى ما تبي من الإعدادات ← متقدم.</p><div class="actions"><button type="button" class="btn ghost" data-n>لا</button><button type="button" class="btn primary" data-y>إيه، شغّلها</button></div>`;
-  document.body.append(d); d.addEventListener('close', () => { dcAsk.on = false; d.remove(); }); const end = (v) => { S.dcAsked2 = 1; S.dcSong = S.dcGame = v; save(); d.close(); if (v) { window.dcSong(true); if (dcItem) dcGame(dcItem); toast('تمام، صار يطلع في ديسكورد'); } }; d.querySelector('[data-y]').onclick = () => end(true); d.querySelector('[data-n]').onclick = () => end(false); d.showModal();
+  document.body.append(d); d.addEventListener('close', () => { dcAsk.on = false; d.remove(); }); const end = (v) => { S.dcAsked2 = 1; S.dcSong = S.dcGame = v; save(); d.close(); if (v) { window.dcSong(true); if (dcItem) dcGame(dcItem); toast('تمام. لو ما طلع لأصحابك، شغّل Share my activity في ديسكورد: الإعدادات ← Activity Privacy', 15000); } }; d.querySelector('[data-y]').onclick = () => end(true); d.querySelector('[data-n]').onclick = () => end(false); d.showModal();
 }
 if (inElectron) { setTimeout(dcAsk, 25000); setInterval(dcAsk, 90000); }
 let dcItem = null;
@@ -3832,7 +3830,7 @@ $('#backBtn').onclick = () => { if (!$('#detail')?.hidden) return window.closeDe
 // Keyboard and controller navigation live in nav.js
 
 // the window: minimised → everything decorative stops; while its size changes → no blur and no animation, so it follows at once
-pv.onAway?.((on) => document.body.classList.toggle('win-away', on));
+pv.onAway?.((on) => document.body.classList.toggle('win-away', on)); window.addEventListener('focus', () => document.body.classList.remove('win-away')); // (in front again, however it got there)
 { let t = 0; window.addEventListener('resize', () => { document.body.classList.add('resizing'); clearTimeout(t); t = setTimeout(() => { document.body.classList.remove('resizing'); if (!currentPageId && $('#shelfTrack')) setHomeFocus(homeFocus, true); }, 220); }); }
 let toastTimer;
 const toastEl = $('#toast');

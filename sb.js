@@ -309,12 +309,10 @@
     if (v.error || (v.readyState === 0 && v.networkState === 3)) { own.dataset.src = ''; SB.applyLook(); return; }
     if (v.paused) v.play().catch(() => {});
   };
-  // a video behind everything is drawn again with the whole window on every frame: it holds still while you scroll, on the songs
-  // page, and while you're in another program, so what you're doing gets the full speed
-  { let why = {}, t = 0, bt = 0; const rest = (k, on) => { if (!!why[k] === on) return; why[k] = on; document.body.classList.toggle('bg-rest', Object.values(why).some(Boolean)); };
-    window.addEventListener('scroll', () => { rest('scroll', true); clearTimeout(t); t = setTimeout(() => rest('scroll', false), 500); }, { capture: true, passive: true });
-    window.addEventListener('blur', () => { clearTimeout(bt); bt = setTimeout(() => rest('blur', true), 8000); }); window.addEventListener('focus', () => { clearTimeout(bt); rest('blur', false); });
-    SB.bgRest = rest; }
+  // a video behind everything is drawn again with the whole window on every frame: it holds still for the moment you turn the
+  // wheel. It keeps moving on the songs page and while you're on the other screen or in another program (he asked for that: don't rest it there)
+  { let why = {}, t = 0; const rest = (k, on) => { if (!!why[k] === on) return; why[k] = on; document.body.classList.toggle('bg-rest', Object.values(why).some(Boolean)); };
+    window.addEventListener('wheel', () => { rest('scroll', true); clearTimeout(t); t = setTimeout(() => rest('scroll', false), 500); }, { capture: true, passive: true }); }
   ['focus', 'pageshow'].forEach((ev) => window.addEventListener(ev, () => setTimeout(ownCheck, 400)));
   document.addEventListener('visibilitychange', () => setTimeout(ownCheck, 400));
   new MutationObserver(ownCheck).observe(document.body, { attributes: true, attributeFilter: ['class'] });
