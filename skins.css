@@ -270,3 +270,9 @@ dialog.tn-blend { width: min(540px, 94vw); } .tn-blend .actions .btn { white-spa
 }
 .pop-songs.vid .tn:is([data-skin="sp"], [data-skin="td"], [data-skin="yt"])[data-skin] { & .tn-pp { color: #0b0d12 !important; background: #fff; } & :is(.btn.primary, .seg button.on, .chip.on) { color: #0b0d12 !important; } }
 .pop-songs.vid .tn[data-skin="sp"][data-skin]:not(.side, .big) { background: #0b0d1280; } .pop-songs.vid .tn[data-skin="yt"][data-skin] .tn-tabs button.on { color: #fff !important; } .pop-songs.vid .tn[data-skin="cd"][data-skin]:not(.side) { background: #0b0d1294; & .tn-now { background: #0b0d1280; } }
+
+/* ---------- names aren't cut at the bottom (letters like ي and ش go below the line), the volume keeps its length, nothing touches the edge of its own window ---------- */
+.tn :is(.tn-tt, .tn-card, .tn-tx) b { line-height: 1.5; } .tn :is(.tn-tt, .tn-card, .tn-tx) small { line-height: 1.45; }
+@media (max-width: 1180px) { .tn[data-skin]:not(.side, .big) .tn-ex { gap: 0; & .tn-ib { width: 27px; height: 32px; flex: none; } & .tn-ib .ti { width: 16px; height: 16px; } & .tn-vol { gap: 5px; min-width: 66px; } & .tn-vol input { min-width: 34px; } } .tn-q input::placeholder { font-size: 14px; } }
+.pop-songs .tn .tn-ex [data-act="popout"] { display: none; } /* (it's out already) */
+.pop-songs .tn:is([data-skin="cd"], [data-skin=""])[data-skin]:not(.side, .big) { padding: 10px 14px 12px; }
