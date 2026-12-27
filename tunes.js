@@ -105,7 +105,7 @@
     if (D().more !== false && !rep() && Q.length - qi <= 2) fill();
   }
   // a song has a still picture on YouTube; its clip is another video. It's looked up once, when you ask to see it
-  async function findClip(c) { if (hasClip(c)) return true; if (c.clip === '') return false; const k = await ask('clip', { t: { t: c.t, a: c.a, d: c.d } }); c.clip = k?.v || ''; keepQ(); return !!c.clip; }
+  async function findClip(c) { if (hasClip(c)) return true; if (c.clip === '') return false; const k = await ask('clip', { t: { t: c.t, a: c.a, d: c.d } }); if (!k) return false; /* no net: asked again next time */ c.clip = k.v || ''; keepQ(); return !!c.clip; }
   function failed(why) {
     const c = cur(); bad++;
     if (bad >= 4) { bad = 0; st.on = st.wait = false; js("key('pause')"); paint(); return toast('كم أغنية ورا بعض ما اشتغلت. تأكد من النت وجرّب مرة ثانية', 5000); }
@@ -727,7 +727,12 @@
   // ---------- The clip ----------
   // out in their own window, the songs have the clip moving behind them, like a background. The sound goes on until the new page is ready
   const popped = () => root.closest('.pop-songs');
-  function bgPic() { const h = popped(); if (!h) return; const u = art(cur(), 60); if (h._u !== u) { h._u = u; h.style.setProperty('--pic', u ? `url("${u.replace(/["\\]/g, '')}")` : 'none'); } h.classList.toggle('has', !!(bg && wv && bg.contains(wv) && hasClip(cur()) && !pip)); }
+  function bgPic() { const h = popped(); if (!h) return; const u = art(cur(), 60); if (h._u !== u) { h._u = u; h.style.setProperty('--pic', u ? `url("${u.replace(/["\\]/g, '')}")` : 'none'); } { const n = h.querySelector('.pop-now'), c = cur(), k = (c?.t || '') + u; if (n && n._k !== k) { n._k = k; n.innerHTML = `${img(art(c, 544))}<b dir="auto">${esc(c?.t || '')}</b><small dir="auto">${esc(c?.a || '')}</small>`; } } h.classList.toggle('has', !!(bg && wv && bg.contains(wv) && hasClip(cur()) && !pip)); }
+  // nobody touched that window for a minute: the page goes and only the clip is left (nothing of the page is drawn meanwhile). Any touch brings it back
+  let calm = false, touched = 0, lastXY = '';
+  function setCalm(v) { const h = popped(); if (v === calm || (v && !h)) return; calm = v; h?.classList.toggle('calm', v); clearTimeout(setCalm.t); if (v) setCalm.t = setTimeout(() => calm && h.classList.add('gone'), 700); else { h?.classList.remove('gone'); if (h) { paint(true); paintTime(); } } pv.popCalm?.('songs', v); }
+  const touch = (e) => { if (e?.type === 'pointermove') { const k = e.screenX + ',' + e.screenY; if (k === lastXY) return; lastXY = k; } touched = Date.now(); if (calm) { const h = popped(); if (h) { h.classList.add('wake'); setTimeout(() => h.classList.remove('wake'), 400); } setCalm(false); } }; // (the press that wakes it presses nothing) // (the pointer standing still says "moved" too when things change under it)
+  setInterval(window.keepAwake(() => { const h = popped(); if (calm || !h || !bg || !st.on || Date.now() - touched < (window.SB_CALM || 60e3)) return; const d = h.ownerDocument; if (d.querySelector('dialog[open]') || (!ctx.hidden && ctx.ownerDocument === d) || (d.activeElement === box && box.value)) return; setCalm(true); }), 2000);
   async function bgClip(v, quiet) {
     const h = popped(); if (!h) return; if (!quiet) { D().popClip = v ? 1 : 0; save(); } h.classList.toggle('vid', v); h.querySelector('[data-vid]').classList.toggle('on', v); if (v === !!bg) return;
     if (v) { bg = h.querySelector('.pop-vid'); clip = true; paint(); if (cur() && !(await findClip(cur())) && !quiet && bg) toast(`ما لقيت كليب لـ "${cur().t}"، الخلفية صورة الأغنية`); if (bg) await swap(); }
@@ -762,9 +767,9 @@
   }
   // the whole page out in a window of its own: same songs, same queue, and the app stays free
   function popSongs() {
-    if (window.POP.has('songs')) { window.POP.done('songs'); return null; } closePanel(true); if (clip) setClip(false); const h = document.createElement('div'); h.className = 'pop-songs'; h.innerHTML = '<div class="pop-vid"></div><div class="pop-bar"><b>الأغاني</b><button class="btn ghost sm" data-in>↩ رجّعها للبرنامج</button><button class="btn ghost sm" data-vid title="كليب الأغنية يتحرك ورا الصفحة">الكليب بالخلفية</button></div><button class="btn ghost pop-only">✕ رجوع</button>'; document.body.append(h);
-    const w = window.POP.open('songs', h, { title: 'Silver Bullet', key: (e) => { if (e.key === ' ' && !e.target.closest?.('input, button, .tn-row, dialog')) { e.preventDefault(); toggle(); } }, closed: () => {
-      const at = pos(), was = st.on, inIt = !!bg && !!wv && bg.contains(wv); if (inIt || (nxt && bg?.contains(nxt))) { if (inIt) stopEngine(); else dropNext(); } bg = null; clip = fs = false; if (inIt) { st.pos = resumeAt = at; if (was) start(at); } document.querySelectorAll('.tn-ask[open], .tn-fx[open]').forEach((d) => d.close()); h.remove(); root.remove(); if (currentPageId === 'music') renderPage(); paint(); } });
+    if (window.POP.has('songs')) { window.POP.done('songs'); return null; } closePanel(true); if (clip) setClip(false); const h = document.createElement('div'); h.className = 'pop-songs'; h.innerHTML = '<div class="pop-vid"></div><div class="pop-bar"><b>الأغاني</b><button class="btn ghost sm" data-in>↩ رجّعها للبرنامج</button><button class="btn ghost sm" data-vid title="كليب الأغنية يتحرك ورا الصفحة">الكليب بالخلفية</button></div><button class="btn ghost pop-only">✕ رجوع</button><div class="pop-now"></div><div class="pop-glass"></div>'; document.body.append(h); calm = false; touched = Date.now(); for (const e of ['pointermove', 'pointerdown', 'wheel', 'keydown', 'touchstart']) h.addEventListener(e, touch, { capture: true, passive: true });
+    const w = window.POP.open('songs', h, { title: 'Silver Bullet', key: (e) => { touch(e); if (e.key === ' ' && !e.target.closest?.('input, button, .tn-row, dialog')) { e.preventDefault(); toggle(); } }, closed: () => {
+      const at = pos(), was = st.on, inIt = !!bg && !!wv && bg.contains(wv); if (inIt || (nxt && bg?.contains(nxt))) { if (inIt) stopEngine(); else dropNext(); } bg = null; clip = fs = calm = false; clearTimeout(setCalm.t); h.classList.remove('calm', 'gone'); if (inIt) { st.pos = resumeAt = at; if (was) start(at); } document.querySelectorAll('.tn-ask[open], .tn-fx[open]').forEach((d) => d.close()); h.remove(); root.remove(); if (currentPageId === 'music') renderPage(); paint(); } });
     if (!w) { h.remove(); return null; } h.querySelector('[data-in]').onclick = () => window.POP.done('songs'); h.querySelector('[data-vid]').onclick = () => bgClip(!bg); h.querySelector('.pop-only').onclick = () => setFs(false); mount(h); bgPic(); if (D().popClip !== 0) bgClip(true, true); if (currentPageId === 'music') renderPage(); return 'songs';
   }
   const popMenu = (e) => showCtx(e, [{ label: window.POP.has('songs') ? 'رجّعها للبرنامج' : 'نافذة لحالها', run: popSongs }, { label: mini || pip ? 'سكّر النافذة الصغيرة' : clip && hasClip(cur()) ? 'الكليب فوق كل شي' : 'نافذة صغيرة فوق كل شي', run: popOut }]);

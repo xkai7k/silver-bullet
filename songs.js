@@ -193,7 +193,7 @@ module.exports = function setupSongs({ ipcMain, net, log, app, base }) {
     const who = flat(String(t.a || '').split(/[,،&]/)[0]), name = flat(t.t), l = parse.find(await ask('search', { query: `${t.t} ${String(t.a || '').split(/[,،]/)[0]}`, params: 'EgWKAQIQAWoKEAkQChAFEAMQBA==' }), 'musicShelfRenderer').flatMap((s) => parse.list(s.contents)).filter((x) => x.k === 'song').slice(0, 10);
     const all = (x) => String(x || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f\u064b-\u0652]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/[^\p{L}\p{N}]+/gu, ' ').trim(); // (the whole title: "Coldplay - Yellow (Official Video)")
     const s = l.map((x, i) => { const n = all(x.t), a = all(x.a); return [(n === name ? 5 : name && n.includes(name) ? 4 : 0) + (who && (a.includes(who) || n.includes(who) || (a && who.includes(a))) ? 3 : 0) + (x.vid ? 1 : 0) - (/live|cover|reaction|karaoke|حفل|جلسة|كاريوكي/i.test(x.t) && !/live|حفل|جلسة/i.test(t.t) ? 3 : 0) - i * .2, x]; }).sort((x, y) => y[0] - x[0])[0];
-    return s && s[0] >= 6 ? { v: s[1].v, d: s[1].d } : null;
+    return s && s[0] >= 6 ? { v: s[1].v, d: s[1].d } : { v: '' };
   }
   async function open(id) {
     const j = await ask('browse', { browseId: id }), r = parse.open(j); let token = r.more, n = 0;

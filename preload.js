@@ -60,6 +60,7 @@ contextBridge.exposeInMainWorld('api', {
   spReal: (what, x) => ipcRenderer.invoke('sp:real', what, x),
   scIn: () => ipcRenderer.invoke('sc:in'),
   songsSite: (id) => ipcRenderer.send('songs:site', id),
+  popCalm: (n, on) => ipcRenderer.send('pop:calm', n, on),
   popFocus: (n) => ipcRenderer.send('pop:focus', n),
   popFull: (n, on) => ipcRenderer.send('pop:full', n, on),
   popFollow: (n, on) => ipcRenderer.send('pop:follow', n, on),

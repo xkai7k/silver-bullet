@@ -110,6 +110,7 @@ ipcMain.handle('gpu:due', () => (vulkan && !draw.fast) || Date.now() - (draw.loo
 
 const popWins = new Map(), POP_FILE = () => path.join(app.getPath('userData'), 'pop.json');
 ipcMain.on('pop:focus', (_e, n) => { const w = n ? popWins.get(n) : mainWin; if (!w) return; if (w.isMinimized()) w.restore(); w.show(); w.focus(); });
+ipcMain.on('pop:calm', (_e, n, on) => { try { popWins.get(n)?.setTitleBarOverlay?.(on ? { color: '#00000000', symbolColor: '#00000000', height: 46 } : { color: '#12151c', symbolColor: '#e9edf5', height: 46 }); } catch {} }); // (its three buttons step aside with the rest)
 ipcMain.on('pop:full', (_e, n, on) => popWins.get(n)?.setFullScreen(!!on));
 // pulled out of the app with the mouse: it stays under it until the button is let go. Let go at the edge: that half of the screen, or all of it from the top
 const popHold = { win: null, t: 0, stop() { clearInterval(popHold.t); popHold.win = null; } };
