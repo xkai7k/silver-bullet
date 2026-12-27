@@ -1972,16 +1972,30 @@ async function launchItemNow(item) {
 
 let videoPoll = null, introPoll = null, wvKeep = null, wvFill = null;
 // ---------- ✨ The picture: how sharp, and the site's highest quality by itself (quality.js) ----------
-// Off while a game runs (the video on the second screen), so nothing is taken from the game
-let vqGame = false; const vqLook = () => (vqGame ? 0 : data.settings.vq ?? 1);
+// How strong it gets goes by the PC: main.js tries it out once (look:try), and only what this PC manages is offered. 'auto' takes
+// the best of it. Off while a game runs (the video on the second screen), so nothing is taken from the game
+let vqGame = false, vqPc = null, vqBusy = false; const VQ = { 0: 'بدون تحسين', 4: 'ألوان أوضح', 1: 'تحسين خفيف', 2: 'تحسين قوي', 3: 'تحسين فائق' }, VQ_IC = { 0: '🚫', 4: '🎨', 1: '✨', 2: '💎', 3: '🚀' }, VQ_PART = { 4: 1, 1: 2, 2: 2, 3: 3 };
+const vqRead = async () => { vqPc = await pv.lookInfo?.().catch(() => null) || vqPc; }; vqRead();
+const vqFits = (n) => { const m = vqPc ? vqPc.max[VQ_PART[n]] : 1e9; return !n || m >= vqPc?.px * .98 || !vqPc ? 2 : m > 3e5 ? 1 : 0; }; // 2 over the whole screen, 1 only in a window, 0 not at all
+const vqAuto = () => (vqPc?.tried && vqFits(2) === 2 ? 2 : vqFits(1) ? 1 : vqFits(4) ? 4 : 0), vqLevel = () => { const n = data.settings.vq ?? 'auto'; return n === 'auto' || !vqFits(n) ? vqAuto() : n; }, vqLook = () => (vqGame || vqBusy ? 0 : vqLevel());
+const vqTry = async () => { vqBusy = true; if (openItem) await wvLook(); const r = await pv.lookTry?.().catch(() => null); vqBusy = false; await vqRead(); if (openItem) wvLook(); return !!r; };
 const wvTab = () => { try { return $('#wvHost webview').getWebContentsId(); } catch { return 0; } }; // (0: nothing open)
-const wvLook = () => { const id = wvTab(); $('#wvLook').classList.toggle('on', (data.settings.vq ?? 1) > 0); return id ? pv.videoLook(id, vqLook(), data.settings.vbest !== false).catch(() => null) : null; };
-function vqMenu(e, now, apply, site) {
-  const cur = data.settings.vq ?? 1, best = data.settings.vbest !== false, set = (k, v) => () => { data.settings[k] = v; save(); apply(); }, on = (x, t) => (x ? '✓ ' : '') + t;
+const wvLook = () => { const id = wvTab(); $('#wvLook').classList.toggle('on', vqLevel() > 0); return id ? pv.videoLook(id, vqLook(), data.settings.vbest !== false).catch(() => null) : null; };
+async function vqMenu(e, now, apply, site) {
+  await vqRead(); if (vqPc && !vqPc.tried && !vqPc.safe && !vqGame) { toast('أقيس قوة جهازك عشان أعرض لك اللي يناسبه، ثواني…', 8000); await vqTry(); toast('خلص القياس ✓', 1500); }
+  const cur = data.settings.vq ?? 'auto', best = data.settings.vbest !== false, set = (k, v) => () => { data.settings[k] = v; save(); apply(); };
+  const fit = [4, 1, 2, 3].filter(vqFits), full = fit.filter((n) => vqFits(n) === 2).pop() || 0;
   showCtx(e, [
-    ...['بدون تحسين', 'تحسين خفيف', 'تحسين قوي'].map((t, i) => ({ label: on(cur === i, t), run: set('vq', i) })),
-    ...(site ? ['-', { label: on(best, 'أعلى جودة لحالها'), run: set('vbest', !best) }] : []), ...(now ? ['-', { label: `الجودة الحين ${now}p`, run: () => {} }] : [])]);
+    { ic: cur === 'auto' ? '✅' : '🖥️', label: `تلقائي حسب جهازك: ${VQ[vqAuto()]}`, run: set('vq', 'auto') }, '-',
+    ...[0, ...fit].map((n) => ({ ic: cur === n ? '✅' : VQ_IC[n], label: VQ[n] + (vqFits(n) === 1 ? ' (بالنافذة بس)' : ''), run: set('vq', n) })),
+    ...(site ? ['-', { ic: best ? '✅' : '⬆️', label: 'أعلى جودة لحالها', run: set('vbest', !best) }] : []), ...(now ? ['-', { ic: '📺', label: `الجودة الحين ${now}p`, run: () => {} }] : []),
+    ...(vqPc?.tried ? ['-', { ic: '💪', label: full ? `بملء الشاشة: ${VQ[full]}` : fit.length ? 'التحسين عندك بالنافذة بس' : 'جهازك ما يتحمّل تحسين الصورة', run: () => {} }, { ic: '📏', label: 'قِس قوة جهازي من جديد', run: async () => { toast('أقيس قوة جهازك، ثواني…', 8000); const ok = await vqTry(); apply(); toast(ok ? `خلص القياس، والمناسب لجهازك: ${VQ[vqAuto()]}` : 'ما قدرت أقيس الحين، جرّب بعد شوي'); } }] : [])]);
 }
+setTimeout(async function go() { // by itself the first time, when nothing else is going on (after the drawing speed below is known)
+  await vqRead(); if (!inElectron || !vqPc || vqPc.tried || vqPc.safe) return;
+  if (document.hidden || !document.hasFocus() || window.SB_PAUSED?.() || !$('#webWrap').hidden || musWv || vqGame || document.body.classList.contains('playing-video') || (await pv.gpuDue?.().catch(() => false))) return void setTimeout(go, 60000);
+  if (!(await vqTry())) setTimeout(go, 600000);
+}, 40000);
 pv.onRest?.((m) => { vqGame = m === 'game'; if (openItem) wvLook(); }); pv.restGet?.().then((m) => { vqGame = !!m; }).catch(() => {});
 // ---------- Where you stopped, page by page ----------
 // Every page you watch something on keeps its own minute (item.spots), so one site can hold many shows and films, and going
@@ -4045,6 +4059,7 @@ window.addEventListener('unhandledrejection', (e) => { if (/ERR_ABORTED|\(-3\)/.
     data.streamingAdded = true; save();
   }
   // protected sites that were opened inside the app, where they can't play (unless you chose that yourself)
+  if (!data.vqV1) { data.vqV1 = true; if (data.settings.vq) delete data.settings.vq; } // (from now on it goes by the PC)
   if (!data.drmV1) { for (const i of allItems()) if (i.external === undefined && /^https?:\/\/([\w-]+\.)*(netflix\.com|disneyplus\.com|shahid\.mbc\.net|primevideo\.com|osnplus\.com|tv\.apple\.com|crunchyroll\.com|tod\.tv|stctv\.com|starzplay\.com|hbomax\.com|max\.com|hulu\.com|paramountplus\.com|peacocktv\.com|watchit\.com)([/:]|$)/i.test(i.target || '')) i.external = true; data.drmV1 = true; save(); }
   if (!data.calendarAdded) {
     if (!data.pages.some((p) => p.type === 'calendar') && !(data.removedPages || []).includes('calendar')) {

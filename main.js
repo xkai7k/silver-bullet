@@ -4173,14 +4173,44 @@ const lastTap = new Map(); // web tab id → when you last clicked or typed in i
 const OWN_PLAYER = /(^|\.)(netflix\.com|disneyplus\.com|primevideo\.com)$/i; // left as they are
 const lookOf = new Map(); let qualityCode = null; // web tab id → [look 0-2, highest quality 0/1]
 const qualityJs = () => { if (qualityCode === null) { try { qualityCode = fs.readFileSync(path.join(__dirname, 'quality.js'), 'utf8'); } catch { qualityCode = ''; } } return qualityCode; };
+// How much of it this PC manages: it's tried for real (__sbQtest in quality.js) in a window as big as the screen that can't be
+// seen or clicked, for a few seconds, once. Kept in look.json for each screen and way of drawing.
+// max = how many pixels each part may cover: [, colours, sharper, depth]. live = what turned out too heavy while watching
+const LOOK_FILE = path.join(app.getPath('userData'), 'look.json'); let lookAll = readJson(LOOK_FILE) || {}, lookRun = null;
+const lookSoft = () => { try { return !/^enabled/.test(app.getGPUFeatureStatus().gpu_compositing || ''); } catch { return true; } }; // the processor puts this app's picture together, not the graphics card (that's how it is with Vulkan)
+const lookScreen = () => { try { return screen.getDisplayMatching(mainWin.getBounds()); } catch { return screen.getPrimaryDisplay(); } };
+const lookSize = () => { const d = lookScreen(); return [Math.round(d.size.width * d.scaleFactor), Math.round(d.size.height * d.scaleFactor)]; };
+const lookKey = () => [lookSoft() ? 'cpu' : 'gpu', ...lookSize(), require('os').cpus()[0]?.model || ''].join('|');
+const lookTried = (p = lookAll[lookKey()]) => !!p?.max && Date.now() - p.at < (p.base < 24 ? 1 : 90) * 864e5;
+const lookBudget = () => {
+  if (gpuSafe) return [0, 0, 0, 0]; const p = lookAll[lookKey()], max = lookTried(p) ? p.max : lookSoft() ? [0, 1e9, 2.4e6, 0] : [0, 1e9, 1e9, 1e9]; // (not tried yet: a careful guess)
+  return p?.live && Date.now() - p.liveAt < 7 * 864e5 ? max.map((x, i) => Math.min(x, p.live[i])) : max;
+};
+const lookHeavy = (px, part) => {
+  if (!(px > 1e5) || ![1, 2, 3].includes(part)) return; const live = lookBudget(), k = lookKey(); live[part] = Math.min(live[part], Math.floor(px * .9)); lookAll[k] = { ...lookAll[k], live, liveAt: Date.now() };
+  writeJson(LOOK_FILE, lookAll); log('web: the picture was too heavy for this PC at', px, ['', 'colours', 'sharper', 'depth'][part]);
+};
+const lookTry = () => lookRun ||= (async () => {
+  let w = null; const gone = () => { try { w?.destroy(); } catch {} };
+  try {
+    if (gpuSafe || restState.game) return null; const { bounds } = lookScreen(), key = lookKey(); mainWin.once('closed', gone);
+    w = new BrowserWindow({ ...bounds, show: false, frame: false, focusable: false, skipTaskbar: true, hasShadow: false, resizable: false, enableLargerThanScreen: true, title: 'Silver Bullet', webPreferences: { backgroundThrottling: false, sandbox: true, partition: 'look' } });
+    w.setIgnoreMouseEvents(true); w.setOpacity(.01); await w.loadURL('data:text/html,<!doctype html><meta charset=utf8><body style="margin:0;overflow:hidden;background:%23000">'); w.setAlwaysOnTop(true); w.showInactive(); w.setBounds(bounds);
+    await w.webContents.executeJavaScript(qualityJs() + ';0'); const r = await Promise.race([w.webContents.executeJavaScript('window.__sbQtest()', true), new Promise((z) => setTimeout(z, 20000))]);
+    if (!r || restState.game || key !== lookKey()) return null; lookAll[key] = { at: Date.now(), max: r.max, base: r.base }; writeJson(LOOK_FILE, lookAll);
+    log('web: what this PC manages for the picture:', key, JSON.stringify(r.max), 'pictures a second (part/size/count):', r.fps.map((x) => x.join('/')).join(' ')); return lookInfo();
+  } catch (e) { log('web: the picture test failed', e.message); return null; } finally { gone(); mainWin?.off?.('closed', gone); lookRun = null; }
+})();
+const lookInfo = () => { const [w, h] = lookSize(); return { tried: lookTried(), max: lookBudget(), px: w * h, safe: !!gpuSafe }; }; // for the ✨ menu
+ipcMain.handle('look:info', () => lookInfo()); ipcMain.handle('look:try', () => lookTry()); ipcMain.on('look:heavy', (_e, px, part) => lookHeavy(Number(px), Number(part)));
 const improve = async (f, l) => {
   if (inCheck(f) || !/^https?:/.test(f.url) || OWN_PLAYER.test(hostName(f.url))) return null;
-  const call = `window.__sbQ ? window.__sbQ(${l[0]}, ${l[1]}) : 0`, js = (c) => Promise.race([f.executeJavaScript(c).catch(() => null), nap(1500)]);
+  const call = `window.__sbQ ? window.__sbQ(${l[0]}, ${l[1]}, undefined, ${JSON.stringify(lookBudget())}) : 0`, js = (c) => Promise.race([f.executeJavaScript(c).catch(() => null), nap(1500)]);
   return (await js(call)) || ((l[0] || l[1]) && qualityJs() ? js(qualityJs() + ';' + call) : null);
 };
 ipcMain.handle('video:look', async (_e, wcId, look, best) => {
   const wc = webContents.fromId(wcId); if (!wc || wc.isDestroyed()) return null;
-  const l = [gpuSafe ? 0 : Math.max(0, Math.min(2, Number(look) || 0)), best ? 1 : 0]; lookOf.set(wcId, l); // (no graphics card: sharpening would be done by the processor)
+  const l = [gpuSafe ? 0 : Math.max(0, Math.min(4, Number(look) || 0)), best ? 1 : 0]; lookOf.set(wcId, l); // (no graphics card: sharpening would be done by the processor)
   let fr = []; try { fr = wc.mainFrame.framesInSubtree; } catch {}
   return (await Promise.all(fr.map((f) => improve(f, l)))).filter(Boolean).sort((a, b) => b.h - a.h)[0] || {};
 });
@@ -4205,7 +4235,7 @@ app.on('web-contents-created', (_e, contents) => {
   contents.on('did-frame-navigate', (_e2, _u, _c, _s, _main, pid, rid) => { try { prep(require('electron').webFrameMain.fromId(pid, rid)); } catch {} });
   contents.on('dom-ready', () => { try { for (const f of contents.mainFrame.framesInSubtree) prep(f); } catch {} });
   contents.on('did-navigate', () => fillOn.delete(tabId));
-  contents.on('console-message', (_e2, _l, m) => { if (m === '__sbdrm') return tell('drm'); if (m === '__sbq:slow') return log('web: the sharper picture was too much for this PC, off'); const k = /^__sbfs:(on|off)$/.exec(m); if (k && Date.now() - lastInput < 4000) tell(k[1]); }); // (only right after you pressed something)
+  contents.on('console-message', (_e2, _l, m) => { if (m === '__sbdrm') return tell('drm'); const hv = /^__sbq:heavy:(\d+):([123])$/.exec(m); if (hv) return lookHeavy(Number(hv[1]), Number(hv[2])); const k = /^__sbfs:(on|off)$/.exec(m); if (k && Date.now() - lastInput < 4000) tell(k[1]); }); // (only right after you pressed something)
   contents.on('before-input-event', (e, k) => {
     if (k.type !== 'keyDown') return;
     if (k.key === 'F11') { e.preventDefault(); tell('toggle'); } else if (k.key === 'Escape' && fillOn.has(tabId)) { e.preventDefault(); tell('off'); }

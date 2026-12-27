@@ -117,7 +117,8 @@
   const video = pl.querySelector('video');
   video.controls = true;
   let cur = null, curShow = null, saveT = 0;
-  const look = () => window.__sbQ?.(pl.hidden ? 0 : vqLook(), 0, video); // ✨ (quality.js)
+  const look = () => window.__sbQ?.(pl.hidden ? 0 : vqLook(), 0, video, vqPc?.max); // ✨ (quality.js)
+  window.__sbqTell = async (px, part) => { pv.lookHeavy?.(px, part); await vqRead(); look(); };
   function play(sh, ep) {
     curShow = sh; cur = ep;
     introKey = 'dir:' + String(sh.dir || '').toLowerCase(); introBox.hidden = true;
