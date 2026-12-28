@@ -685,7 +685,7 @@
   // ---------- A link to a list, for your friends ----------
   // The songs are in the link itself (their numbers on YouTube / SoundCloud, and their names when it stays short), so nothing is uploaded and
   // nobody needs an account. It opens as a page that plays them; put in Silver Bullet it becomes a list there
-  const SHARE = 'https://raw.githack.com/xkai7k/silver-bullet/main/docs/list.html';
+  const SHARE = 'https://htmlpreview.github.io/?https://github.com/xkai7k/silver-bullet/blob/main/docs/list.html'; // (githack puts a page of its own, with an ad, before it)
   const zip = async (s) => { const b = new Uint8Array(await new Response(new Blob([s]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer()); let o = ''; for (let i = 0; i < b.length; i += 8192) o += String.fromCharCode(...b.subarray(i, i + 8192)); return btoa(o).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
   async function shareLink(name, tracks) {
     const code = (x) => (/^[\w-]{11}$/.test(x.v || '') ? x.v : /^sc:\d+$/.test(x.v || '') ? `.${x.v.slice(3)}.` : ''), l = tracks.filter(code); if (!l.length) return null;

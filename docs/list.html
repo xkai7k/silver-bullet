@@ -62,7 +62,7 @@ function setOrder(first) { order = L.map((_, i) => i); if (mix) { for (let i = o
 let NAME = '';
 async function start() {
   const r = await read(), main = $('main'); L = r.songs; NAME = r.name; if (!L.length) { $('#msg').textContent = W('الرابط ناقص. اطلب من صديقك يرسله مرة ثانية', 'This link is incomplete. Ask your friend to send it again'); return; } document.title = NAME + ' · Silver Bullet'; setOrder(-1); main.textContent = '';
-  const side = el('div', 'side'), h = el('div'), t = el('h1', '', NAME); t.dir = 'auto'; h.append(t, el('p', 'sub', EN ? `${L.length} songs` : L.length === 1 ? 'أغنية وحدة' : L.length === 2 ? 'أغنيتين' : `${L.length} ${L.length < 11 ? 'أغاني' : 'أغنية'}`));
+  const side = el('div', 'side'), h = el('div'), t = el('h1'); t.append(el('bdi', '', NAME)); h.append(t, el('p', 'sub', EN ? `${L.length} songs` : L.length === 1 ? 'أغنية وحدة' : L.length === 2 ? 'أغنيتين' : `${L.length} ${L.length < 11 ? 'أغاني' : 'أغنية'}`));
   const stage = el('div', 'stage'), lead = L.find((x) => !x.sc); if (lead) { const i = el('img'); i.alt = ''; i.onerror = () => i.remove(); i.src = pic(lead, true); stage.append(i); $('#back').src = pic(lead); } const go = el('button'); go.setAttribute('aria-label', W('تشغيل', 'Play')); go.innerHTML = `<span>${SVG.play}</span>`; go.onclick = () => play(order[0]); stage.append(go);
   const now = el('div', 'now'), nb = el('b'), ns = el('small'); nb.dir = ns.dir = 'auto'; now.append(nb, ns);
   const row = el('div', 'row'), B = (label, ic, c, f) => { const b = el('button', 'btn ' + c); b.innerHTML = SVG[ic] || ''; b.append(label); b.onclick = f; row.append(b); return b; };

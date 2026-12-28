@@ -206,7 +206,7 @@ module.exports = function setupSongs({ ipcMain, net, log, app, base }) {
   async function link(url) {
     let u = new URL(url); if (/(^|\.)(spotify\.link|spoti\.fi|link\.deezer\.com|deezer\.page\.link|on\.soundcloud\.com|snd\.sc|link\.tidal\.com|tidal\.link|apple\.co|open\.anghami\.com|amzn\.to|album\.link|song\.link|youtu\.be)$/.test(u.hostname) && !/youtu/.test(u.hostname)) { const r = await net.fetch(url); u = new URL(r.url); }
     const h = u.hostname.replace(/^www\./, ''), p = u.pathname; let m;
-    if (/\/docs\/list\.html$/.test(p) && /silver-bullet/i.test(p) && /[#&]l=/.test(u.hash)) return shared(u);
+    if (/silver-bullet\/.*docs\/list\.html$/i.test(p + u.search) && /[#&]l=/.test(u.hash)) return shared(u);
     if (/(^|\.)(youtube\.com|youtu\.be)$/.test(h)) { const l = u.searchParams.get('list'), v = u.searchParams.get('v') || (/^\/(?:shorts\/|embed\/)?([\w-]{11})$/.exec(p) || [])[1]; if (l && !/^(RD|LL|WL|LM)/.test(l)) return { ...(await open(/^(OLAK|PL|UU|FL|VL)/.test(l) ? 'VL' + l.replace(/^VL/, '') : l)), src: l }; if (v) { const x = await DO.video({ v }); return { t: x.t, one: true, tracks: [x] }; } return { page: u.href }; }
     if (h === 'open.spotify.com' && (m = /(playlist|album|track|artist)\/(\w+)/.exec(p))) { const r = await spotify(`spotify:${m[1]}:${m[2]}`); if (r.error) return { ...r, page: `https://open.spotify.com/${m[1]}/${m[2]}` }; return { ...r, src: m[2], one: m[1] === 'track', ...(r.full === false ? { page: `https://open.spotify.com/${m[1]}/${m[2]}` } : {}) }; }
     if (/(^|\.)deezer\.com$/.test(h) && (m = /\/(playlist|album)\/(\d+)/.exec(p))) return { ...(await deezer(m[1], m[2])), src: 'dz' + m[2] };
