@@ -623,6 +623,35 @@ function setupRoms(ctx) {
       return r;
     } catch (e) { log('mod match failed', e.message); return { sure: false, best: [] }; }
   });
+  // Something dropped on the app next to the games it already has: { kind, id, exe }
+  //   mod  = files for a game that's here (a translation without the word in its name), it goes into that game
+  //   same = that very game, already here · copy = a whole second copy of it (a translated one): the tile that's here opens it
+  //   game = a new game's folder, with the file that starts it · '' = none of these, or it can't tell
+  const inDir = (f, d) => { const r = path.relative(d, f); return !!r && !r.startsWith('..') && !path.isAbsolute(r); };
+  async function dropTwin(p, games) {
+    const st = fs.statSync(p), dir = st.isDirectory(), base = path.basename(p), pack = !dir && ARCHIVE.test(base), exe = dir ? kit.gameExe(p) : /\.exe$/i.test(base) ? p : '';
+    if (!dir && !pack && !exe) return { kind: '' };
+    const names = exe === p ? [] : await modNames(p);
+    if (names.some((n) => ROM_EXT.test(n) && !/\.md$/i.test(n)) || (!exe && names.some((n) => /\.(mkv|mp4|avi|webm|m4v)$/i.test(n)) && !names.some((n) => /\.(dll|exe|pak)$/i.test(n)))) return { kind: '' }; // a console game, or episodes
+    const pc = (games || []).filter((g) => !g.rom), dirs = new Map(), dirOf = async (g) => { if (!dirs.has(g.id)) dirs.set(g.id, await pcGameDir(g).then((r) => r.dir).catch(() => null)); return dirs.get(g.id); };
+    const file = (g) => (/\.exe$/i.test(g.target || '') ? g.target : '');
+    const here = pc.find((g) => file(g) && (file(g).toLowerCase() === p.toLowerCase() || (dir && inDir(file(g), p)))); if (here) return { kind: 'same', id: here.id };
+    let twin = exe && !kit.PLAIN_EXE.test(path.basename(exe)) ? pc.find((g) => file(g) && path.basename(file(g)).toLowerCase() === path.basename(exe).toLowerCase()) : null;
+    if (!twin && exe !== p) { const m = await kit.match({ base, names }, pc, { dir: dirOf }); if (m.sure) twin = pc.find((g) => g.id === m.best[0].id); }
+    if (exe === p) return twin ? { kind: 'copy', id: twin.id, exe } : { kind: '' };
+    const size = dir ? kit.folderSize(p) : st.size;
+    if (!twin) return !exe ? { kind: '' } : kit.MOD_NAME.test(base) && size < 1.5e9 ? { kind: 'mod' } : { kind: 'game', exe, small: size < 2e8 };
+    const d = await dirOf(twin), whole = d && fs.existsSync(d) ? size >= kit.folderSize(d) * 0.6 : size > 1.5e9;
+    if (pack) return whole && names.some((n) => /\.exe$/i.test(n)) ? { kind: 'packed', id: twin.id } : { kind: 'mod', id: twin.id };
+    return exe && whole ? { kind: 'copy', id: twin.id, exe } : { kind: 'mod', id: twin.id };
+  }
+  ipcMain.handle('drop:twin', async (_e, p, games) => { try { const r = await dropTwin(p, games); log('drop: next to your games', path.basename(p), JSON.stringify(r)); return r; } catch (e) { log('drop twin failed', e.message); return { kind: '' }; } });
+  // tiles that point at a folder or a packed file: which game each one really is
+  ipcMain.handle('games:tidy', async (_e, odd, games) => {
+    const out = [];
+    for (const o of odd || []) try { if (!fs.existsSync(o.target)) continue; const st = fs.statSync(o.target); if (!st.isDirectory() && !ARCHIVE.test(o.target)) continue; out.push({ id: o.id, arabic: kit.MOD_NAME.test(path.basename(o.target)), r: await dropTwin(o.target, games) }); } catch (e) { log('tidy', o.name, e.message); }
+    return out;
+  });
   // an anti-cheat next to the game (a mod there can get an online account banned)
   ipcMain.handle('mods:guard', async (_e, info) => {
     if (info.rom) return '';
@@ -639,6 +668,7 @@ function setupRoms(ctx) {
       const st = fs.statSync(p); const name = path.basename(p);
       if (/\.(pnach|ips|bps|ups|xdelta|asi|pak|utoc|ucas)$/i.test(name)) return { mod: true, why: 'file' };
       if (/\.(nsp|xci|iso|cso|chd|rvz|wbfs|wua|rpx|cia|3ds|nds|gba|gbc|gb|sfc|smc|nes|n64|z64|v64|gcm|pbp|cue|bin|torrent|lnk|url)$/i.test(name)) return { mod: false };
+      if (kit.MOD_NAME.test(name) && (st.isDirectory() || ARCHIVE.test(name) || /\.exe$/i.test(name)) && !(await modNames(p)).some((n) => ROM_EXT.test(n) && !/\.md$/i.test(n))) return { mod: true, why: 'name' }; // "Arabization", "ArabicPatch", "معرّب": the list above only knew "arabic" on its own, so these came in as a second game
       if (/\.exe$/i.test(name)) return { mod: MOD_WORDS.test(name.replace(/\.exe$/i, '')) && !/setup|install/i.test(name) ? true : MOD_WORDS.test(name), why: 'installer' };
       if (!st.isDirectory() && !ARCHIVE.test(name)) return { mod: false };
       const names = await modNames(p);
@@ -1514,8 +1544,11 @@ function setupRoms(ctx) {
     } catch {}
     return false;
   });
-  ipcMain.handle('rom:import', (_e, file) => {
+  ipcMain.handle('rom:import', async (_e, file) => {
     // archives and compressed Switch games need unpacking / converting first: that runs in the background and the game shows up when it's ready
+    if (ARCHIVE.test(file)) { // nothing of a console in it: it isn't being prepared (the app said it was, and nothing ever came)
+      const names = await listArchive(file).catch(() => []); if (names.length && !bk.archiveLooks(names, path.basename(file)) && (names.some((n) => /\.(exe|dll|msi)$/i.test(n)) || !names.some((n) => (ROM_EXT.test(n) && !/\.md$/i.test(n)) || /\.(bin|img)$/i.test(n)))) return null;
+    }
     if (ARCHIVE.test(file) || /\.(nsz|xcz)$/i.test(file)) { importFile(file, false); return { pending: true, name: path.basename(file) }; }
     return report(file);
   });

@@ -2060,6 +2060,7 @@ async function launchItemNow(item) {
   // a game (games / emulators page): the app stops completely while you play
   const pt = findItem(item.id)?.page?.type || findItem(item.id)?.page?.id;
   const isGame = ['games', 'emu'].includes(pt);
+  if (pt === 'games' && isPackOrFolder(item) && await tidyGames()) { const f = findItem(item.id)?.item; if (!f) return; item = f; } // it would only open a folder
   if (isGame) await askTorSpeed();
   const err = await pv.launch(item.target, item.id, item.args, isGame);
   toast(err ? `ما قدرت أفتح: ${err}` : `جاري فتح ${item.name}…`);
@@ -2896,6 +2897,9 @@ window.addEventListener('drop', async (e) => {
   // mods / translations / texture packs dropped anywhere: they go to a game, not into the apps page
   const dropped = dropPaths.filter(Boolean);
   const sniffs = await Promise.all(dropped.map((p) => pv.modsSniff?.(p).catch(() => null)));
+  // next to the games you have: a translation of one of them, a second copy of one, or a new game's folder
+  const twins = await Promise.all(dropPaths.map((p) => (p && dropPaths.length <= 6 && !VIDEO_FILE.test(p) ? pv.dropTwin?.(p, twinGames()).catch(() => null) : null)));
+  dropPaths.filter(Boolean).forEach((p, i) => { const w = twins[dropPaths.indexOf(p)]; if (!w?.kind) return; if (w.kind === 'mod') sniffs[i] = { mod: true }; else if (w.kind !== 'game' || !w.small) sniffs[i] = { mod: false }; });
   if (dropped.length && sniffs.some((x) => x?.mod)) {
     // everything dropped together from one mod folder (an installer + its licenses folder…) is one mod
     const modFiles = sniffs.every((x) => x?.mod) || dropped.length <= 4 ? dropped : dropped.filter((_, i) => sniffs[i]?.mod);
@@ -2961,6 +2965,11 @@ window.addEventListener('drop', async (e) => {
       const info = await pv.fileInfo(p);
       if (!info.exists) { why = 'الملف مو موجود'; pv.log('drop: missing ' + p); continue; }
       if (!(await safeFile(p))) { toast('ما أضفته 👍'); dupN++; continue; }
+      const tw = twins[fi], mine = tw?.id && findItem(tw.id)?.item;
+      if (mine && tw.kind === 'same') { toast(`${niceName(mine.name)} موجودة من قبل`); dupN++; continue; }
+      if (mine && tw.kind === 'packed') { toast(`${niceName(mine.name)}: هذي نسخة كاملة مضغوطة. فكّها وأفلت المجلد، وبطاقتك نفسها تفتحها`, 8000); dupN++; continue; }
+      if (mine && tw.kind === 'copy') { useCopy(mine, tw.exe); busyN++; continue; } // one game, one tile
+      const whole = tw?.kind === 'game' ? tw.exe : '';
       // keys / BIOS / firmware: straight to the BIOS folder, where every emulator finds them (never into the games)
       if (!/\.(exe|lnk|url|torrent)$/i.test(p) && await pv.biosIs?.(p).catch(() => false)) {
         const r = await pv.biosAdd([p]).catch(() => null);
@@ -2995,8 +3004,11 @@ window.addEventListener('drop', async (e) => {
         if (r === 'dup') { dupN++; continue; }
         n++; lastTarget = r; continue;
       }
+      if (/\.(zip|7z|rar)$/i.test(p)) { // a packed file never becomes a tile: pressing it only opened its files
+        toast(`${info.name} ملف مضغوط. لو هو تعريب أو مود أركّبه على لعبته، ولو هو لعبة فكّه وأفلت مجلده`, 10000, { label: 'ركّبه على لعبة', run: () => modsDrop([p], true) }); busyN++; continue; }
+      if (whole) { p = whole; sn.game = true; } // a game's folder: the tile starts the game, it doesn't open the folder
       const dup = data.pages.find((pg) => (pg.items || []).some((i) => String(i.target).toLowerCase() === p.toLowerCase()));
-      target = dropTarget(p, sn);
+      target = dropTarget(p, sn); if (info.dir && !whole && target?.type === 'games') target = page('apps') || target; // no file starts it: it isn't a game
       pv.log(`drop: ${p} (${sn.kind || '?'}${sn.game ? ', game' : ''}) -> ${target?.id}${dup ? ' (already in ' + dup.id + ')' : ''}`);
       if (dup) { toast(`${info.name} موجود من قبل في ${dup.name}`); dupN++; continue; }
       if (!target) { why = 'ما لقيت صفحة أحطه فيها'; continue; }
@@ -3956,6 +3968,7 @@ window.addEventListener('unhandledrejection', (e) => { if (/ERR_ABORTED|\(-3\)/.
   pv.log(`ui ready: ${data.pages.length} pages, ${allItems().length} items, theme ${data.theme}`);
   if (inElectron) setTimeout(() => deviceScan(false), 5000);
   if (inElectron) setTimeout(checkPaths, 25000);
+  if (inElectron) setTimeout(tidyGames, 9000);
   // mods an older version left loose in a Switch port's folder: into its mods folder, once
   if (inElectron && !data.settings.modsRepairedV1) setTimeout(async () => {
     const games = allItems().filter((i) => (data.modsLog || []).some((l) => l.game === i.name) || /\.lnk$/i.test(i.target || ''));
@@ -4926,6 +4939,31 @@ $('#wvPin').onclick = () => {
 };
 // series pinned before this: fix their look once (poster + name)
 setTimeout(() => { for (const it of (page('watch')?.items || [])) if (it.added && !it.image && !it.showArt && /^https?:/.test(it.target || '') && new URL(it.target).pathname.length > 3) dressShow(it, it.name); }, 9000);
+
+// ---------- One game, one tile ----------
+// A translation dropped with a name the app didn't know came in as a second "game" that only opened a folder
+const twinGames = () => allItems().filter((i) => !i.owned && !i.store && !i.emuId && !isWeb(i.target || '') && isGameItem(i) && !isPackOrFolder(i)).map((i) => ({ id: i.id, name: i.name, rom: i.rom || '', console: i.console || i.platform || '', target: i.target || '' }));
+const isPackOrFolder = (i) => !i.rom && !i.emuId && isDrivePath(i.target) && !/\.(exe|lnk|url|bat|cmd|rpsa\w+)$/i.test(i.target);
+function useCopy(item, exe) { // a whole second copy (a translated one): the same tile opens it from now on
+  const was = { target: item.target, args: item.args }; item.target = exe; delete item.args; data.missing = (data.missing || []).filter((x) => x !== item.id); save(); render();
+  pv.log(`one tile: ${item.name} opens ${exe} (was ${was.target})`);
+  toast(`✓ ${niceName(item.name)}: بطاقتك نفسها صارت تفتح النسخة اللي أفلتّها`, 10000, { label: 'تراجع', run: () => { Object.assign(item, was); if (!was.args) delete item.args; save(); render(); } });
+}
+async function tidyGames() { // the ones that came in like that before: joined with the real game, or pointed at the file that starts it
+  const odd = data.pages.filter((p) => p.type === 'games' || p.id === 'apps').flatMap((p) => p.items || []).filter(isPackOrFolder); if (!odd.length || !pv.gamesTidy) return 0;
+  const res = await pv.gamesTidy(odd.map((i) => ({ id: i.id, name: i.name, target: i.target })), twinGames()).catch(() => []); let n = 0;
+  for (const { id, arabic, r } of res || []) {
+    const f = findItem(id), it = f?.item; if (!it || !r?.kind) continue; const real = r.id && r.id !== id && findItem(r.id)?.item, inGames = f.page.type === 'games';
+    if (!inGames && !(real && arabic)) continue; // a folder you keep on the apps page is yours
+    if (real) {
+      if (r.kind === 'copy' && arabic) { real.target = r.exe; delete real.args; } // the translated copy is the one you want to play
+      real.playtime = (real.playtime || 0) + (it.playtime || 0); if (!real.ratings && it.ratings) { real.ratings = it.ratings; real.ratingNote = it.ratingNote; } if (!real.image && it.image) real.image = it.image;
+      (data.tidied ||= []).push({ t: Date.now(), into: real.id, item: it }); data.tidied = data.tidied.slice(-20); f.page.items.splice(f.page.items.indexOf(it), 1); n++; pv.log(`one tile: "${it.name}" (${it.target}) joined "${real.name}" → ${real.target}`);
+    } else if (r.exe) { pv.log(`one tile: "${it.name}" starts ${r.exe} now, it used to open ${it.target}`); it.target = r.exe; n++; }
+  }
+  if (n) { save(); render(); toast(`🎮 رتّبت ${cnt(n, 'لعبة')} كانت تفتح ملفات بدل ما تشتغل`, 7000); }
+  return n;
+}
 
 // ---------- Mods & translations page: drop the file, pick the game, done ----------
 function renderMods(p) {

@@ -132,12 +132,12 @@ function trayDraw() {
   const S = trayS, k = JSON.stringify([S.on, S.any, S.t, S.a, S.en]); if (k === trayKey) return; trayKey = k; const w = (ar, en) => (S.en ? en : ar), cmd = (c) => () => songsWc()?.send('mini:cmd', c), name = [S.t, S.a].filter(Boolean).join(' — ');
   tray.setToolTip(('Silver Bullet' + (S.any && name ? '\n' + name : '')).slice(0, 120));
   tray.setContextMenu(require('electron').Menu.buildFromTemplate([
-    ...(S.any ? [{ label: name.replace(/&/g, '&&').slice(0, 60), enabled: false }, { label: S.on ? w('وقّف', 'Pause') : w('شغّل', 'Play'), click: cmd('pp') }, { label: w('التالية', 'Next'), click: cmd('next') }, { label: w('السابقة', 'Previous'), click: cmd('prev') }, { label: w('نافذة الأغنية', 'Song window'), click: () => songFlash() }, { type: 'separator' }] : []),
+    ...(S.any ? [{ label: name.replace(/&/g, '&&').slice(0, 60), enabled: false }, { label: S.on ? w('وقّف', 'Pause') : w('شغّل', 'Play'), click: cmd('pp') }, { label: w('التالية', 'Next'), click: cmd('next') }, { label: w('السابقة', 'Previous'), click: cmd('prev') }, { label: w('نافذة الأغنية', 'Song window'), click: () => { if (!hiddenNow() && !covered) return songFlash(); peekOff = false; miniOpen('auto'); if (miniTab) miniUnfold(); miniFeed(); } }, { type: 'separator' }] : []),
     { label: w('افتح البرنامج', 'Open Silver Bullet'), click: showApp }, { label: w('اقفله نهائي', 'Quit'), click: () => sayBye() },
   ]));
 }
 app.on('will-quit', () => { try { tray?.destroy(); } catch {} tray = null; }); process.on('exit', () => { try { tray?.destroy(); } catch {} });
-ipcMain.on('tray:state', (_e, s) => { trayS = { ...trayS, ...s }; trayDraw(); });
+ipcMain.on('tray:state', (_e, s) => { const on = trayS.on; trayS = { ...trayS, ...s }; trayDraw(); if (trayS.peek === false && miniKind === 'auto') miniHide(); else if (!on && trayS.on) songPeek(); });
 function hideApp() { // the window goes, the app stays by the clock
   if (!mainWin || mainWin.isDestroyed()) return; if (mainWin.isFullScreen()) mainWin.setFullScreen(false); mainWin.webContents.send('app:hid'); mainWin.hide();
   let told = false; try { told = JSON.parse(fs.readFileSync(TRAY_FILE, 'utf8')).told; } catch {} if (told || !tray) return;
@@ -148,7 +148,7 @@ function sayBye() { // goodbye first, then it really quits (nobody sees it when 
   w.webContents.send('app:bye'); setTimeout(() => { try { w.destroy(); } catch {} app.quit(); }, 2600);
 }
 ipcMain.on('close:answer', (_e, how) => { clearTimeout(closeAsk); closeAsk = how === 'asked' ? 1 : 0; if (how === 'tray') hideApp(); else if (how === 'quit') sayBye(); });
-// the window went away while a song plays: the song shows for five seconds at the bottom right (never over a game that's starting)
+// the window went away while a song plays: the song waits at the bottom right until you're back (never over a game)
 // everything in the songs' own window gets smaller with it (like the app itself does), so nothing lands on top of something else
 function songsScale(pw) {
   let zt = 0; const scale = () => { clearTimeout(zt); if (pw.isDestroyed() || pw.isMinimized()) return; const [w, h] = pw.getContentSize(), z = Math.max(0.68, Math.min(1.5, Math.round(Math.min(w / 1000, h / 740) * 40) / 40)), s = z > 1 ? Math.max(1, Math.round(Math.min(w / 1500, h / 900) * 40) / 40) : z; if (Math.abs(pw.webContents.getZoomFactor() - s) > 0.01) pw.webContents.setZoomFactor(s); };
@@ -186,7 +186,7 @@ ipcMain.on('solo:done', (e, b) => { if (e.sender !== solo?.webContents) return; 
 // keys for the songs that work from anywhere (you choose them; off until you switch them on)
 let songKeys = []; ipcMain.handle('songs:keys', (_e, l) => { for (const k of songKeys) try { globalShortcut.unregister(k); } catch {} songKeys = []; const bad = []; for (const [id, k] of l || []) { try { if (k && globalShortcut.register(k, () => { try { songsWc()?.send('songs:act', id); } catch {} if (/^(list|next|prev|like)/.test(id) && !(mainWin?.isFocused() || solo?.isFocused())) setTimeout(songFlash, 350); })) songKeys.push(k); else if (k) bad.push(id); } catch { bad.push(id); } } return bad; });
 
-let peekT = 0; function songPeek() { clearTimeout(peekT); peekT = setTimeout(() => { if (hiddenNow() && trayS.on && trayS.peek !== false && !restState.game && !gamesRunning && !popWins.has('songs') && !miniWin?.isVisible()) songFlash(); }, 500); }
+let peekT = 0; function songPeek() { clearTimeout(peekT); peekT = setTimeout(() => { if ((hiddenNow() || covered) && trayS.on && trayS.peek !== false && !peekOff && !restState.game && !gamesRunning && !popWins.has('songs') && !miniUp()) { miniOpen('auto'); miniFeed(); } }, 500); }
 
 function createWindow() {
   const win = mainWin = new BrowserWindow({
@@ -288,6 +288,7 @@ function createWindow() {
   // minimised: the background video and every animation stop (the app keeps running at full speed otherwise, for a video on a second screen)
   const away = (on) => { try { if (!win.isDestroyed()) win.webContents.send('win:away', on); } catch {} };
   win.on('minimize', () => { away(true); songPeek(); }); win.on('hide', () => { away(true); songPeek(); });
+  win.on('blur', () => leftApp(win)); for (const ev of ['focus', 'restore', 'show']) win.on(ev, miniBack);
   for (const ev of ['restore', 'show', 'maximize', 'unmaximize']) win.on(ev, () => { away(false); fitSoon(); });
   win.on('resize', fitSoon); win.on('enter-full-screen', fitSoon); win.on('leave-full-screen', fitSoon);
   win.webContents.on('did-finish-load', fit);
@@ -394,7 +395,7 @@ function endPlaySession() {
 }
 function trackSpawn(e, exe, args, itemId, isGame = true) {
   const started = Date.now();
-  if (isGame) gamesRunning++;
+  if (isGame) { gamesRunning++; if (miniKind === 'auto') miniHide(); }
   // Programs start with a clean environment (nothing of Electron's leaks into browsers or games)
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(ELECTRON_|PREVIEW_|CHROME_)/i.test(k)));
   log('run', path.basename(exe), JSON.stringify(args).slice(0, 300));
@@ -2794,7 +2795,7 @@ const watchingHere = () => { try { return webContents.getAllWebContents().some((
 function watchGame(exe) { try { sbw?.stdin.write('watch ' + (exe || '') + '\n'); } catch {} }
 function setRest(next, why) {
   if (restState.game === next) return;
-  restState.game = next; restState.reason = why;
+  restState.game = next; restState.reason = why; if (next && miniKind === 'auto') miniHide(); else if (!next) songPeek();
   if (next) { restState.since = Date.now(); restState.front = ''; } else { restState.exe = ''; restState.pendingUntil = 0; watchGame(''); }
   log(next ? `pause: on (${why})` : `pause: off (${why})`);
   appPriority(next && !restState.web);
@@ -3320,35 +3321,96 @@ ipcMain.handle('video:pip', async (_e, wcId, on) => (await eachFrame(wcId, (f) =
   const p = document.pictureInPictureElement; ${on === undefined ? "const id = (x) => performance.timeOrigin + '|' + x.currentSrc; return p ? { on: true, paused: p.paused, id: id(p) } : v ? { on: false, paused: v.paused, id: id(v) } : null;" : on ? "if (!v) return null; if (p === v) return 'on'; v.removeAttribute('disablepictureinpicture'); try { v.disablePictureInPicture = false; } catch {} try { await v.requestPictureInPicture(); return 'on'; } catch (e) { return 'err ' + e.name + ' ' + e.message; }" : "if (p) await document.exitPictureInPicture().catch(() => {}); return p ? 'off' : null;"} })()`, true), false, 4000)) || null);
 
 // ---------- The songs in a small window of their own (always on top, moved and sized as you like) ----------
-// It stays (the button on the player), or comes at the bottom right for five seconds with a key you choose: over a game or another
-// program, without taking the keyboard from it. The mouse on it keeps it there
-let miniWin = null, miniFlash = false, miniT = 0; const MINI_FILE = () => path.join(app.getPath('userData'), 'mini.json');
-const miniGo = (ms) => { clearTimeout(miniT); miniT = setTimeout(() => { if (miniFlash) try { miniWin?.hide(); songsWc()?.send('mini:cmd', 'hidden'); } catch {} }, ms); };
-const miniCorner = () => { const a = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea; return { width: 390, height: 172, x: a.x + a.width - 390 - 14, y: a.y + a.height - 172 - 14 }; };
-function miniOpen(flash) {
-  if (miniWin && !miniWin.isDestroyed()) {
-    if (flash && !miniFlash && miniWin.isVisible()) { miniWin.moveTop(); return true; } // it's already out to stay
-    miniFlash = flash; try { miniWin.setFocusable(!flash); if (flash) miniWin.setBounds(miniCorner()); else { clearTimeout(miniT); const b = miniSaved(); if (b) miniWin.setBounds(b); } miniWin.setAlwaysOnTop(true, flash ? 'screen-saver' : 'floating'); } catch {}
-    miniWin.showInactive(); miniWin.moveTop(); if (flash) miniGo(5000); return true;
-  }
-  miniFlash = flash; const b = (!flash && miniSaved()) || null, a = screen.getPrimaryDisplay().workArea;
-  miniWin = new BrowserWindow({ ...(flash ? miniCorner() : b || { width: 380, height: 148, x: a.x + a.width - 400, y: a.y + a.height - 170 }), minWidth: 300, minHeight: 112, frame: false, show: false, resizable: true, maximizable: false, fullscreenable: false, skipTaskbar: true, focusable: !flash, backgroundColor: '#12151c', title: 'Silver Bullet', icon: path.join(__dirname, 'assets', 'icon.png'),
-    webPreferences: { preload: path.join(__dirname, 'minipre.js'), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
-  miniWin.setAlwaysOnTop(true, flash ? 'screen-saver' : 'floating'); let t = 0; const keep = () => { if (miniFlash) return; clearTimeout(t); t = setTimeout(() => { try { if (!miniFlash) fs.writeFileSync(MINI_FILE(), JSON.stringify(miniWin.getBounds())); } catch {} }, 500); }; miniWin.on('move', keep); miniWin.on('resize', keep);
-  miniWin.once('ready-to-show', () => { miniWin?.showInactive(); if (miniFlash) miniGo(5000); }); miniWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  miniWin.on('closed', () => { miniWin = null; clearTimeout(miniT); try { songsWc()?.send('mini:cmd', 'closed'); } catch {} }); miniWin.loadFile(path.join(__dirname, 'mini.html')); return true;
+// Three ways it comes: 'stay' (the button on the player), 'flash' (your key: five seconds, the mouse on it keeps it) and 'auto' (you left the
+// app while a song plays: it waits at the bottom right until you're back). It never takes the keyboard in the last two. Dragged anywhere, and
+// folded to a small tab at the screen's edge with the arrow on its left (or by throwing it at the edge)
+let miniWin = null, miniKind = '', miniT = 0, miniTab = null, miniDrag = null, miniMove = null, miniFull = null, peekOff = false, covered = false;
+const MINI = { w: 384, h: 186, tw: 48, th: 104, gap: 14 }, MINI_FILE = () => path.join(app.getPath('userData'), 'mini.json'), AUTO_FILE = () => path.join(app.getPath('userData'), 'mini-auto.json');
+const miniUp = () => !!miniWin && !miniWin.isDestroyed() && miniWin.isVisible();
+const readBox = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } }, clampIn = (v, lo, hi) => Math.round(Math.max(lo, Math.min(Math.max(lo, hi), v)));
+const miniInside = (b) => { const a = screen.getDisplayMatching(b).workArea; return { ...b, x: clampIn(b.x, a.x, a.x + a.width - b.width), y: clampIn(b.y, a.y, a.y + a.height - b.height) }; }; // (a screen that's gone: onto the nearest one)
+const miniCorner = () => { const a = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea; return { width: MINI.w, height: MINI.h, x: a.x + a.width - MINI.w - MINI.gap, y: a.y + a.height - MINI.h - MINI.gap }; };
+const miniAuto = () => { const b = readBox(AUTO_FILE()); return Number.isFinite(b?.x) && Number.isFinite(b?.y) ? miniInside({ width: MINI.w, height: MINI.h, x: b.x, y: b.y }) : miniCorner(); };
+function miniSaved() { const b = readBox(MINI_FILE()); return b?.width >= 300 && b.height >= 112 && screen.getAllDisplays().some((d) => b.x > d.bounds.x - 50 && b.x < d.bounds.x + d.bounds.width - 60 && b.y >= d.bounds.y - 10 && b.y < d.bounds.y + d.bounds.height - 40) ? b : null; }
+const miniTell = (moving) => { try { miniWin?.webContents.send('mini:look', { moving: moving === true, tab: miniTab?.side || '', w: miniFull?.width || MINI.w, h: miniFull?.height || MINI.h, side: miniSide() }); } catch {} };
+const miniPut = (b) => { try { miniWin.setBounds({ x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) }); } catch {} };
+function miniSide(b = miniFull) { if (!b) return 'right'; const a = screen.getDisplayMatching(b).workArea; return b.x + b.width / 2 < a.x + a.width / 2 ? 'left' : 'right'; } // the edge it's nearer to
+function miniKeep() { // where you left it, for next time
+  if (miniKind === 'flash' || !miniFull) return; const auto = miniKind === 'auto'; try { fs.writeFileSync(auto ? AUTO_FILE() : MINI_FILE(), JSON.stringify(auto ? { x: miniFull.x, y: miniFull.y, tab: !!miniTab } : miniFull)); } catch {}
 }
-function miniSaved() { try { const b = JSON.parse(fs.readFileSync(MINI_FILE(), 'utf8')); return screen.getAllDisplays().some((d) => b.x > d.bounds.x - 50 && b.x < d.bounds.x + d.bounds.width - 60 && b.y >= d.bounds.y - 10 && b.y < d.bounds.y + d.bounds.height - 40) ? b : null; } catch { return null; } }
-const songFlash = () => { miniOpen(true); songsWc()?.send('mini:cmd', 'flash'); };
-ipcMain.handle('mini:open', (_e, flash) => miniOpen(!!flash));
+const miniHide = () => { clearTimeout(miniT); miniStop(); clearInterval(miniMove); miniMove = null; if (miniUp()) { try { miniWin.hide(); } catch {} } miniKind = miniKind === 'stay' ? 'stay' : ''; try { songsWc()?.send('mini:cmd', 'hidden'); } catch {} };
+const miniGo = (ms) => { clearTimeout(miniT); miniT = setTimeout(() => { if (miniKind === 'flash') miniHide(); }, ms); };
+// fold / unfold: the window's far side stays at the screen's edge and it narrows into it, so nothing slides onto a second screen
+function miniSlide(from, to, side, done) {
+  clearInterval(miniMove); const t0 = Date.now(), ms = 150; const edge = side === 'right' ? 1 : 0, r = (b) => b.x + b.width * edge;
+  miniMove = setInterval(() => {
+    if (!miniWin || miniWin.isDestroyed()) { clearInterval(miniMove); miniMove = null; return; } const k = Math.min(1, (Date.now() - t0) / ms), e = 1 - (1 - k) ** 3, at = (p, q) => p + (q - p) * e, w = at(from.width, to.width);
+    if (k >= 1) { clearInterval(miniMove); miniMove = null; miniPut(to); done?.(); return; } miniPut({ x: at(r(from), r(to)) - w * edge, y: at(from.y, to.y), width: w, height: at(from.height, to.height) });
+  }, 12);
+}
+const miniTabBox = (side, y) => { const a = screen.getDisplayMatching(miniFull).workArea; return { x: side === 'right' ? a.x + a.width - MINI.tw : a.x, y: clampIn(y, a.y, a.y + a.height - MINI.th), width: MINI.tw, height: MINI.th }; };
+function miniFold(side = miniSide(), now) {
+  if (!miniWin || miniWin.isDestroyed() || miniTab || !miniFull) return; const from = miniWin.getBounds(); miniTab = { side }; try { miniWin.setMinimumSize(24, 48); } catch {}
+  const to = miniTabBox(side, miniFull.y + (miniFull.height - MINI.th) / 2); miniTell(!now); miniKeep(); if (now) return miniPut(to); miniSlide(from, to, side, () => { miniTell(); const b = miniWin.getBounds(); if (Math.abs(b.width - to.width) > 2 || Math.abs(b.height - to.height) > 2) { log('songs tab: asked', JSON.stringify(to), 'got', JSON.stringify(b)); if (side === 'right') try { miniWin.setPosition(Math.round(to.x + to.width - b.width), b.y); } catch {} } }); // (Windows has a narrowest width of its own: 48. None of it goes onto the next screen)
+}
+function miniUnfold(now) {
+  if (!miniWin || miniWin.isDestroyed() || !miniTab) return; const side = miniTab.side, a = screen.getDisplayMatching(miniWin.getBounds()).workArea, t = miniWin.getBounds(); miniTab = null;
+  const to = miniFull = miniInside({ ...miniFull, x: side === 'right' ? a.x + a.width - miniFull.width - MINI.gap : a.x + MINI.gap, y: t.y + (t.height - miniFull.height) / 2 }); const end = () => { try { miniWin.setMinimumSize(300, 112); } catch {} miniTell(); miniKeep(); };
+  miniTell(true); if (now) { miniPut(to); return end(); } miniSlide(t, to, side, end);
+}
+// dragging is done here, by following the mouse: the window can't be focused (so a click on it never leaves what you're doing), and it can catch the edges
+const miniStop = () => { if (miniDrag) clearInterval(miniDrag.t); miniDrag = null; };
+function miniGrab() {
+  if (!miniUp() || miniMove) return; miniStop(); const b = miniWin.getBounds(), c = screen.getCursorScreenPoint(), t0 = Date.now(); miniDrag = { b, x: c.x - b.x, y: c.y - b.y };
+  miniDrag.t = setInterval(() => {
+    if (!miniUp() || Date.now() - t0 > 60000) return miniStop(); const p = screen.getCursorScreenPoint(); if (p.x === miniDrag.lx && p.y === miniDrag.ly) return; miniDrag.lx = p.x; miniDrag.ly = p.y;
+    if (miniTab) return miniPut({ ...b, y: miniTabBox(miniTab.side, p.y - miniDrag.y).y }); // the tab only goes up and down its edge
+    const a = screen.getDisplayNearestPoint(p).workArea; let x = p.x - miniDrag.x, y = p.y - miniDrag.y; const near = (v, e) => Math.abs(v - e) < 18;
+    if (near(x, a.x + MINI.gap)) x = a.x + MINI.gap; else if (near(x + b.width, a.x + a.width - MINI.gap)) x = a.x + a.width - b.width - MINI.gap; if (near(y, a.y + MINI.gap)) y = a.y + MINI.gap; else if (near(y + b.height, a.y + a.height - MINI.gap)) y = a.y + a.height - b.height - MINI.gap;
+    miniPut({ ...b, x, y });
+  }, 10);
+}
+function miniDrop() {
+  if (!miniDrag) return; const moved = miniDrag.lx !== undefined, w = miniDrag.b.width, h = miniDrag.b.height; miniStop(); if (!moved || !miniUp()) return; const b = { ...miniWin.getBounds(), width: w, height: h };
+  if (miniTab) { miniFull = { ...miniFull, y: Math.round(b.y + (b.height - miniFull.height) / 2) }; return miniKeep(); }
+  const p = screen.getCursorScreenPoint(), a = screen.getDisplayNearestPoint(p).workArea, over = b.x + w - (a.x + a.width) > w * .4 || p.x >= a.x + a.width - 3 ? 'right' : a.x - b.x > w * .4 || p.x <= a.x + 2 ? 'left' : '';
+  miniFull = miniInside({ ...b, x: clampIn(b.x, a.x, a.x + a.width - w) }); if (over) return miniFold(over); // thrown at the edge: it folds there
+  miniPut(miniFull); miniTell(); miniKeep();
+}
+function miniOpen(kind) {
+  const had = !!miniWin && !miniWin.isDestroyed();
+  if (had && miniUp() && miniKind === 'stay' && kind !== 'stay') { if (miniTab && kind === 'flash') miniUnfold(); miniWin.moveTop(); return true; } // it's already out to stay
+  if (had && miniUp() && miniKind === 'auto' && kind === 'flash') { miniUnfold(); return true; }
+  clearTimeout(miniT); miniStop(); clearInterval(miniMove); miniMove = null; miniKind = kind; miniTab = null; const top = kind === 'stay' ? 'floating' : 'screen-saver', C = miniCorner();
+  miniFull = kind === 'auto' ? miniAuto() : kind === 'flash' ? C : miniSaved() || C; const folded = kind === 'auto' && !!readBox(AUTO_FILE())?.tab;
+  const show = () => { if (!miniWin || miniWin.isDestroyed() || !miniKind) return; miniTell(); if (folded) miniFold(undefined, true); miniWin.showInactive(); miniWin.moveTop(); if (kind === 'flash') miniGo(5000); };
+  if (had) { try { miniWin.setMinimumSize(300, 112); miniWin.setFocusable(kind === 'stay'); miniPut(miniFull); miniWin.setAlwaysOnTop(true, top); } catch {} show(); return true; }
+  miniWin = new BrowserWindow({ ...miniFull, minWidth: 300, minHeight: 112, frame: false, show: false, resizable: true, maximizable: false, fullscreenable: false, skipTaskbar: true, focusable: kind === 'stay', backgroundColor: '#12151c', title: 'Silver Bullet', icon: path.join(__dirname, 'assets', 'icon.png'),
+    webPreferences: { preload: path.join(__dirname, 'minipre.js'), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
+  miniWin.setAlwaysOnTop(true, top); let t = 0; const sized = () => { if (miniTab || miniMove || miniDrag || miniKind !== 'stay') return; clearTimeout(t); t = setTimeout(() => { if (miniTab || miniMove || miniDrag || miniKind !== 'stay' || !miniUp()) return; miniFull = miniWin.getBounds(); miniTell(); miniKeep(); }, 400); }; miniWin.on('move', sized); miniWin.on('resize', sized);
+  miniWin.once('ready-to-show', show); miniWin.webContents.on('did-finish-load', miniTell); miniWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  miniWin.on('closed', () => { miniStop(); clearInterval(miniMove); miniMove = null; miniWin = null; miniKind = ''; miniTab = null; clearTimeout(miniT); try { songsWc()?.send('mini:cmd', 'closed'); } catch {} }); miniWin.loadFile(path.join(__dirname, 'mini.html')); return true;
+}
+const miniFeed = () => { try { songsWc()?.send('mini:cmd', 'flash'); } catch {} };
+const songFlash = () => { miniOpen('flash'); miniFeed(); };
+const miniBack = () => { covered = peekOff = false; if (miniKind === 'auto') miniHide(); }; // you're in the app again
+// you pressed another program on the screen the app fills: it's behind now, the same as leaving it (another screen doesn't count, the app still shows)
+function leftApp(win) { setTimeout(() => { try {
+  if (win.isDestroyed() || win.isFocused() || BrowserWindow.getFocusedWindow() || hiddenNow() || !(win.isMaximized() || win.isFullScreen())) return;
+  if (screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).id !== screen.getDisplayMatching(win.getBounds()).id) return; covered = true; songPeek();
+} catch {} }, 700); }
+ipcMain.handle('mini:open', (_e, flash) => miniOpen(flash ? 'flash' : 'stay'));
 // the key itself, wherever you are. '' = none. Answers whether Windows gave it (another program may hold it)
 let songKey = ''; ipcMain.handle('song:hotkey', (_e, k) => {
   try { if (songKey) globalShortcut.unregister(songKey); } catch {} songKey = ''; if (!k) return true;
-  try { if (globalShortcut.register(k, () => { if (miniFlash && miniWin?.isVisible()) { clearTimeout(miniT); miniWin.hide(); songsWc()?.send('mini:cmd', 'hidden'); return; } songFlash(); })) { songKey = k; return true; } } catch (e) { log('song key', e.message); } return false;
+  try { if (globalShortcut.register(k, () => { if (miniUp() && miniKind !== 'stay' && !miniTab) { if (miniKind === 'auto') peekOff = true; return miniHide(); } songFlash(); })) { songKey = k; return true; } } catch (e) { log('song key', e.message); } return false;
 });
 ipcMain.handle('mini:close', () => { try { miniWin?.close(); } catch {} return true; });
 ipcMain.on('mini:state', (_e, s) => { try { miniWin?.webContents.send('mini:state', s); } catch {} });
-ipcMain.on('mini:cmd', (e, c, v) => { if (!miniWin || e.sender !== miniWin.webContents) return; if (c === 'over') { if (miniFlash) v ? clearTimeout(miniT) : miniGo(5000); return; } if (c === 'close' && miniFlash) { clearTimeout(miniT); miniWin.hide(); songsWc()?.send('mini:cmd', 'hidden'); return; } if (c === 'back') { try { if (mainWin.isMinimized()) mainWin.restore(); mainWin.show(); mainWin.focus(); } catch {} } songsWc()?.send('mini:cmd', c, v); });
+ipcMain.on('mini:cmd', (e, c, v) => { if (!miniWin || e.sender !== miniWin.webContents) return; if (c === 'over') { if (miniKind === 'flash') v ? clearTimeout(miniT) : miniGo(5000); return; }
+  if (c === 'grab') return miniGrab(); if (c === 'drop') return miniDrop(); if (c === 'fold') return miniFold(); if (c === 'unfold') return miniUnfold();
+  if (c === 'corner') { if (miniTab) return; const from = miniFull; miniFull = { ...miniFull, ...(({ x, y, width, height }) => ({ x: x + width - from.width, y: y + height - from.height }))(miniCorner()) }; miniPut(miniFull); miniTell(); return miniKeep(); }
+  if (c === 'close' && miniKind !== 'stay') { if (miniKind === 'auto') peekOff = true; return miniHide(); } if (c === 'back') { try { showApp(); } catch {} } songsWc()?.send('mini:cmd', c, v); });
 ipcMain.handle('video:seek', (_e, wcId, t) => eachFrame(wcId, (f) => f.executeJavaScript(`(() => {
   ${PICK_ANY}
   if (!v) return null;

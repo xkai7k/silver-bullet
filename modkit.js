@@ -229,4 +229,23 @@ async function unzip(file, dir) {
   } finally { await fh.close(); }
   return list.length;
 }
-module.exports = { zipList, unzip, match, tracker, uninstall, patch, patchSource, crc32, errAr, words, nameScore };
+// ---------- a folder: is it a whole game, and which file starts it ----------
+// (a tile that points at a folder only opens it in Windows. The picks follow ps/retro.ps1)
+const HELPER = /unins|crash|redist|setup|install|dxsetup|dotnet|directx|helper|reporter|easyanticheat|eac_|battleye|be_?service|prereq|cefsharp|ffmpeg|7z|quicksfv|update|patch|config|settings|benchmark|server|arabi[csz]|تعريب|معر[ّ]?ب/i;
+const PLAIN_EXE = /^(game|play|start|run|app|application|main|client|launcher|electron|nw|unity|windows)\.exe$/i; // names many games share: they say nothing about which game it is
+const MOD_NAME = /arabi[csz]|\barab\b|ta3r[ie]|taar[ie]*b|تعريب|معر[ّ]?ب/i;
+function gameExe(dir) {
+  const exes = []; let seen = 0;
+  (function w(d, n) {
+    let ents = []; try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
+    for (const x of ents) {
+      if (++seen > 30000) return; const f = path.join(d, x.name);
+      if (x.isDirectory()) { if (n < 5 && !/^(_?commonredist|redist|support|directx|thirdparty|__macosx)$/i.test(x.name)) w(f, n + 1); }
+      else if (/\.exe$/i.test(x.name) && !HELPER.test(x.name)) { let size = 0; try { size = fs.statSync(f).size; } catch {} exes.push({ f, n, size, data: ents.some((y) => y.isDirectory() && y.name.toLowerCase() === x.name.slice(0, -4).toLowerCase() + '_data') }); }
+    }
+  })(dir, 0);
+  const by = exes.sort((a, b) => a.n - b.n || b.size - a.size);
+  return (by.find((x) => x.data) || by.filter((x) => /shipping/i.test(x.f)).sort((a, b) => b.size - a.size)[0] || by[0])?.f || '';
+}
+function folderSize(dir) { let n = 0, left = 40000; (function w(d) { let ents = []; try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch { return; } for (const x of ents) { if (--left < 0) return; const f = path.join(d, x.name); if (x.isDirectory()) w(f); else try { n += fs.statSync(f).size; } catch {} } })(dir); return n; }
+module.exports = { gameExe, folderSize, MOD_NAME, PLAIN_EXE, zipList, unzip, match, tracker, uninstall, patch, patchSource, crc32, errAr, words, nameScore };
