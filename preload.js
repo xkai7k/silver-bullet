@@ -29,6 +29,7 @@ contextBridge.exposeInMainWorld('api', {
   modsGuard: (info) => ipcRenderer.invoke('mods:guard', info),
   modsRemove: (id) => ipcRenderer.invoke('mods:remove', id),
   modsRepair: (items) => ipcRenderer.invoke('mods:repair', items),
+  gamesLook: (games) => ipcRenderer.invoke('games:look', games),
   dropTwin: (p, games) => ipcRenderer.invoke('drop:twin', p, games),
   gamesTidy: (odd, games) => ipcRenderer.invoke('games:tidy', odd, games),
   modsSniff: (p) => ipcRenderer.invoke('mods:sniff', p),

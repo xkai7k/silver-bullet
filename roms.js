@@ -652,6 +652,12 @@ function setupRoms(ctx) {
     for (const o of odd || []) try { if (!fs.existsSync(o.target)) continue; const st = fs.statSync(o.target); if (!st.isDirectory() && !ARCHIVE.test(o.target)) continue; out.push({ id: o.id, arabic: kit.MOD_NAME.test(path.basename(o.target)), r: await dropTwin(o.target, games) }); } catch (e) { log('tidy', o.name, e.message); }
     return out;
   });
+  // where each game is, and whether something Arabic sits next to it (two tiles of one game: the translated one is the one to open)
+  ipcMain.handle('games:look', async (_e, games) => {
+    const out = [];
+    for (const g of games || []) { let dir = '', ar = false; try { dir = g.rom ? path.dirname(g.rom) : (await pcGameDir(g)).dir || ''; if (dir && !g.rom) { let left = 1500; (function w(d, n) { let ents = []; try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch { return; } for (const x of ents) { if (ar || --left < 0) return; if (kit.MOD_NAME.test(x.name)) ar = true; else if (x.isDirectory() && n > 0) w(path.join(d, x.name), n - 1); } })(dir, 2); } } catch {} out.push({ id: g.id, dir, ar }); }
+    return out;
+  });
   // an anti-cheat next to the game (a mod there can get an online account banned)
   ipcMain.handle('mods:guard', async (_e, info) => {
     if (info.rom) return '';

@@ -3322,7 +3322,8 @@ ipcMain.handle('video:pip', async (_e, wcId, on) => (await eachFrame(wcId, (f) =
 
 // ---------- The songs in a small window of their own (always on top, moved and sized as you like) ----------
 // Three ways it comes: 'stay' (the button on the player), 'flash' (your key: five seconds, the mouse on it keeps it) and 'auto' (you left the
-// app while a song plays: it waits at the bottom right until you're back). It never takes the keyboard in the last two. Dragged anywhere, and
+// app while a song plays: it waits at the bottom right until you're back). It comes without taking the keyboard (showInactive), but it has to be
+// a window that CAN be focused: Windows throws away every press on one that can't, so none of its buttons did anything with a real mouse. Dragged anywhere, and
 // folded to a small tab at the screen's edge with the arrow on its left (or by throwing it at the edge)
 let miniWin = null, miniKind = '', miniT = 0, miniTab = null, miniDrag = null, miniMove = null, miniFull = null, peekOff = false, covered = false;
 const MINI = { w: 384, h: 186, tw: 48, th: 104, gap: 14 }, MINI_FILE = () => path.join(app.getPath('userData'), 'mini.json'), AUTO_FILE = () => path.join(app.getPath('userData'), 'mini-auto.json');
@@ -3358,7 +3359,7 @@ function miniUnfold(now) {
   const to = miniFull = miniInside({ ...miniFull, x: side === 'right' ? a.x + a.width - miniFull.width - MINI.gap : a.x + MINI.gap, y: t.y + (t.height - miniFull.height) / 2 }); const end = () => { try { miniWin.setMinimumSize(300, 112); } catch {} miniTell(); miniKeep(); };
   miniTell(true); if (now) { miniPut(to); return end(); } miniSlide(t, to, side, end);
 }
-// dragging is done here, by following the mouse: the window can't be focused (so a click on it never leaves what you're doing), and it can catch the edges
+// dragging is done here, by following the mouse: so it can catch the edges, and the same way on every screen
 const miniStop = () => { if (miniDrag) clearInterval(miniDrag.t); miniDrag = null; };
 function miniGrab() {
   if (!miniUp() || miniMove) return; miniStop(); const b = miniWin.getBounds(), c = screen.getCursorScreenPoint(), t0 = Date.now(); miniDrag = { b, x: c.x - b.x, y: c.y - b.y };
@@ -3384,8 +3385,8 @@ function miniOpen(kind) {
   clearTimeout(miniT); miniStop(); clearInterval(miniMove); miniMove = null; miniKind = kind; miniTab = null; const top = kind === 'stay' ? 'floating' : 'screen-saver', C = miniCorner();
   miniFull = kind === 'auto' ? miniAuto() : kind === 'flash' ? C : miniSaved() || C; const folded = kind === 'auto' && !!readBox(AUTO_FILE())?.tab;
   const show = () => { if (!miniWin || miniWin.isDestroyed() || !miniKind) return; miniTell(); if (folded) miniFold(undefined, true); miniWin.showInactive(); miniWin.moveTop(); if (kind === 'flash') miniGo(5000); };
-  if (had) { try { miniWin.setMinimumSize(300, 112); miniWin.setFocusable(kind === 'stay'); miniPut(miniFull); miniWin.setAlwaysOnTop(true, top); } catch {} show(); return true; }
-  miniWin = new BrowserWindow({ ...miniFull, minWidth: 300, minHeight: 112, frame: false, show: false, resizable: true, maximizable: false, fullscreenable: false, skipTaskbar: true, focusable: kind === 'stay', backgroundColor: '#12151c', title: 'Silver Bullet', icon: path.join(__dirname, 'assets', 'icon.png'),
+  if (had) { try { miniWin.setMinimumSize(300, 112); miniPut(miniFull); miniWin.setAlwaysOnTop(true, top); } catch {} show(); return true; }
+  miniWin = new BrowserWindow({ ...miniFull, minWidth: 300, minHeight: 112, frame: false, show: false, resizable: true, maximizable: false, fullscreenable: false, skipTaskbar: true, backgroundColor: '#12151c', title: 'Silver Bullet', icon: path.join(__dirname, 'assets', 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'minipre.js'), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
   miniWin.setAlwaysOnTop(true, top); let t = 0; const sized = () => { if (miniTab || miniMove || miniDrag || miniKind !== 'stay') return; clearTimeout(t); t = setTimeout(() => { if (miniTab || miniMove || miniDrag || miniKind !== 'stay' || !miniUp()) return; miniFull = miniWin.getBounds(); miniTell(); miniKeep(); }, 400); }; miniWin.on('move', sized); miniWin.on('resize', sized);
   miniWin.once('ready-to-show', show); miniWin.webContents.on('did-finish-load', miniTell); miniWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));

@@ -105,11 +105,12 @@ module.exports = function setupSongs({ ipcMain, net, log, app, base }) {
     const un = (x) => { try { return decodeURIComponent(x.replace(/\+/g, ' ')); } catch { return x; } }, known = new Map(have.map((x) => [x.uri, x])), out = new Array(uris.length).fill(null); prog.of = uris.length; prog.n = 0; let lost = 0;
     await pool(uris, 8, async (u, i) => {
       const [, kind, x] = u.split(':');
-      if (known.has(u)) out[i] = known.get(u);
+      if (known.has(u) && known.get(u).cv) out[i] = known.get(u);
       else if (kind === 'local') { const [, , a, al, t, d] = u.split(':'); if (t) out[i] = { k: 'song', v: '', t: un(t), a: un(a || ''), d: Number(d) || 0, th: '', cv: '' }; } // (a file of theirs: its name is in the address)
       else if (kind === 'track') {
         const m = await again(() => json(`${SC_}/metadata/4/track/${hex(x)}?market=from_token`, o)).catch(() => null);
         if (m?.name) { const im = (m.album?.cover_group?.image || []).find((y) => y.size === 'DEFAULT')?.file_id; out[i] = { k: 'song', uri: u, v: '', t: m.name, a: (m.artist || []).map((y) => y.name).join(', '), d: Math.round((m.duration || 0) / 1000), th: '', cv: im ? 'https://i.scdn.co/image/' + im : '' }; }
+        else if (known.has(u)) out[i] = known.get(u);
         else { const e = await spEntity('track', x).catch(() => null); if (e?.e) out[i] = { ...spSong(e.e, ''), uri: u }; else lost++; }
       }
       prog.n++;
@@ -123,7 +124,7 @@ module.exports = function setupSongs({ ipcMain, net, log, app, base }) {
     const E = await again(() => spEntity(m[1], m[2])), e = E?.e;
     if (!e) return { error: 'private' };
     const th = e.coverArt?.sources?.[0]?.url || e.visualIdentity?.image?.slice(-1)[0]?.url || '';
-    let tracks = m[1] === 'track' ? [spSong(e, th)] : (e.trackList || []).filter((x) => !x.entityType || x.entityType === 'track').map((x) => spSong(x, th)), full = tracks.length < 100;
+    let tracks = m[1] === 'track' ? [spSong(e, th)] : (e.trackList || []).filter((x) => !x.entityType || x.entityType === 'track').map((x) => spSong(x, m[1] === 'playlist' ? '' : th)), full = tracks.length < 100;
     if (m[1] === 'playlist' && E.token) { try { const r = await spotifyAll(m[2], E.token, tracks); if (r.tracks.length >= tracks.length) { tracks = r.tracks; full = !r.lost && tracks.length >= r.of; } log('songs: spotify list', tracks.length, 'of', r.of); } catch (x) { prog.of = 0; log('songs: spotify, only the first songs', tracks.length, String(x.message || x).slice(0, 80)); } }
     return { t: e.name || e.title || '', s: 'Spotify', th, tracks: tracks.filter((x) => x.t).map(({ uri, ...x }) => ({ ...x, ...(/^spotify:track:\w{22}$/.test(uri || '') ? { o: uri } : {}) })), full };
   }
@@ -283,6 +284,15 @@ module.exports = function setupSongs({ ipcMain, net, log, app, base }) {
     clip: ({ t }) => found('c|' + (t.v || '') + t.t + '|' + t.a, () => clipOf(t)),
     video: async ({ v }) => { const o = await json(`${base || 'https://www.youtube.com'}/oembed?format=json&url=${encodeURIComponent('https://www.youtube.com/watch?v=' + v)}`); return { k: 'song', v, t: o.title || '', a: String(o.author_name || '').replace(/ - Topic$/, ''), d: 0, th: `https://i.ytimg.com/vi/${v}/mqdefault.jpg` }; },
   };
+  // a song's picture, from whoever has it: the addresses are tried in turn on the page (one that doesn't open on this connection is passed over)
+  DO.cover = ({ t: x }) => keep('pic|' + x.t + '|' + x.a, 6 * 36e5, async () => {
+    const who_ = String(x.a || '').split(/[,،&]/)[0].trim(), q = encodeURIComponent(`${x.t} ${who_}`.trim()), ok = (t, a) => near(t, x.t) && (!who_ || near(a, who_)), quiet = (p) => p.catch(() => []), dz = base ? base + '/dz' : 'https://api.deezer.com', it = base ? base + '/it' : 'https://itunes.apple.com';
+    const all = await Promise.all([
+      /^spotify:track:\w+$/.test(x.o || '') ? quiet(json(`${SP}/oembed?url=${encodeURIComponent(x.o)}`, {}, 8000).then((j) => [j.thumbnail_url])) : [],
+      quiet(json(`${dz}/search?limit=8&q=${q}`, {}, 8000).then((j) => (j.data || []).filter((y) => ok(y.title, y.artist?.name)).slice(0, 1).map((y) => y.album?.cover_medium))),
+      quiet(json(`${it}/search?media=music&entity=song&limit=8&term=${q}`, {}, 8000).then((j) => (j.results || []).filter((y) => ok(y.trackName, y.artistName)).slice(0, 1).map((y) => String(y.artworkUrl100 || '').replace('100x100', '300x300'))))]);
+    return [...new Set(all.flat().filter((u) => /^https?:/.test(u || '')))];
+  });
   ipcMain.handle('songs:ask', async (_e, what, o = {}) => {
     if (!Object.hasOwn(DO, what)) return { error: 'what' };
     hl = o.lang === 'en' ? 'en' : 'ar';

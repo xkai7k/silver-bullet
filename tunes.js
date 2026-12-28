@@ -94,12 +94,21 @@
     if (x.u) scUrl.set(x.v, x.u); const v = playV(x); if (v === wv?._v || nxt?._v === v) return; dropNext(); nxt = view(v, true);
   }
   const stopEngine = () => { spStop(); dropNext(); dropBak(); if (wv) { wv.remove(); if (musWv === wv) musWv = null; wv = null; ready = false; musTell(); } };
-  function send() { const c = cur(); if (!ready || !c?.v) return; const at = resumeAt; resumeAt = 0; js(`load(${JSON.stringify({ v: playV(c), id: c.v, t: c.t, a: c.a, al: c.al || '', d: c.d || 0, th: art(c, 500), at })})`); }
+  // where a song has to go on from. The page that plays opens the song from its beginning by itself, sometimes after it was told the second,
+  // so the second is kept until the song has gone on from there for a few seconds
+  let holdAt = 0, holdN = 0, holdT = 0, holdOk = 0; const holdOn = (t) => { holdAt = t > 1.5 ? t : 0; holdN = holdOk = 0; };
+  function held(m) { // what it says while it isn't there yet: put right, and never saved over the real place
+    if (!holdAt || m.ad) return m; if (m.pos >= holdAt - 3) { if (m.on && !m.wait) { holdOk ||= Date.now(); holdAt = Date.now() - holdOk > 8000 ? 0 : m.pos; } return m; }
+    if (m.on && !m.wait && m.pos > .1 && Date.now() - holdT > 900) { if (++holdN > 5) { holdAt = 0; return m; } holdT = Date.now(); js(`seek(${holdAt})`); }
+    return { ...m, pos: holdAt };
+  }
+  function send() { const c = cur(); if (!ready || !c?.v) return; const at = resumeAt || holdAt; resumeAt = 0; js(`load(${JSON.stringify({ v: playV(c), id: c.v, t: c.t, a: c.a, al: c.al || '', d: c.d || 0, th: art(c, 500), at })})`); }
   let heardOf = null; const count = () => { const c = heardOf;  if (heardAt) { heard += (Date.now() - heardAt) / 1000; heardAt = 0; } if (c?.v && heard >= 20) ytStat({ v: c.v, t: c.t, a: c.a, th: c.th, sec: heard }); heard = 0; };
 
   async function start(at = 0) { // plays Q[qi]
     const c = cur(), me = ++seq; if (!c || away) return; reclip();
     if (abOf !== c) { ab = null; abOf = c; } count(); heardOf = c; window.Music?.pauseForApp?.(); clearTimeout(idleT);
+    if (at && c.d && at > c.d - 5) at = 0; holdOn(at); // (stopped at its very end: from the beginning)
     st = { on: true, wait: true, pos: at, dur: c.d || 0, at: Date.now(), ad: false, skip: false }; resumeAt = at; lyr = null; paint(true);
     if (bg) scene(); if (c.v) ask('lyrics', { t: { v: c.v, t: c.t, a: c.a, d: c.d } }); // (the words are ready before they're needed)
     if (spOf(c)) { D().recent = [slim(c), ...(D().recent || []).filter((x) => !same(x, c))].slice(0, 60); save(); keepQ(); tellApp(); if (!c.v) ask('match', { t: { t: c.t, a: c.a, d: c.d } }).then((m) => { if (m && !c.v) { Object.assign(c, { v: m.v, th: m.th || c.th }); if (cur() === c) { paint(true); if (nowTab === 'lyr') loadLyrics(); } } }); if (nowTab === 'lyr') loadLyrics(); if (D().more !== false && !rep() && Q.length - qi <= 2) fill(); return spStart(c, at, me); } spStop();
@@ -127,7 +136,7 @@
     if (m.e === 'nosound') { pv.log('songs: sound tools off, ' + m.why); return; }
     if (!c || m.v !== playV(c)) return;
     if (m.e === 'st') {
-      const was = st.on; Object.assign(st, { on: m.on, wait: m.wait, pos: m.pos, dur: m.dur || st.dur || c.d || 0, at: Date.now(), ad: m.ad, skip: m.skip });
+      m = held(m); const was = st.on; Object.assign(st, { on: m.on, wait: m.wait, pos: m.pos, dur: m.dur || st.dur || c.d || 0, at: Date.now(), ad: m.ad, skip: m.skip });
       if (m.on && !m.wait && !m.ad && m.pos > 1) bad = 0;
       if (m.dur > 1 && !m.ad && m.v === c.v && Math.abs((c.d || 0) - m.dur) > 1) c.d = Math.round(m.dur);
       if (m.on && !m.wait && !m.ad) heardAt ||= Date.now(); else if (heardAt) { heard += (Date.now() - heardAt) / 1000; heardAt = 0; }
@@ -136,7 +145,7 @@
       return paint();
     }
     if (m.e === 'stuck') { // it went quiet in the middle: a fresh page, at the same second
-      if (stuck.v !== m.v) stuck = { v: m.v, n: 0 }; if (++stuck.n > 3) { stuck.n = 0; return failed('ما اشتغلت'); } pv.log(`songs: ${m.v} stood still at ${Math.round(m.pos)}, opened again`); resumeAt = m.pos; fresh(m.v); return;
+      if (stuck.v !== m.v) stuck = { v: m.v, n: 0 }; if (++stuck.n > 3) { stuck.n = 0; return failed('ما اشتغلت'); } pv.log(`songs: ${m.v} stood still at ${Math.round(m.pos)}, opened again`); resumeAt = holdAt || m.pos; holdOn(resumeAt); fresh(m.v); return;
     }
     if (m.e === 'end') return ended();
     if ((m.e === 'bad' || m.e === 'noplayer') && scReal(m.v)) { scOff = Date.now() + 30 * 60e3; const at = st.pos; stopEngine(); toast(m.code === -2 ? 'ساوند كلاود يبيك تسجّل دخولك من جديد عشان تنحسب. أشغّلها من هنا' : 'موقع ساوند كلاود ما رد، أشغّلها من هنا', 5000); return start(at); }
@@ -188,7 +197,7 @@
     start();
   }
   function prev() { skipAt = Date.now(); if (pos() > 4 || qi <= 0) return seek(0); qi--; start(); }
-  function seek(t) { t = Math.max(0, t); st.pos = t; st.at = Date.now(); if (sp || (wv && ready)) js(`seek(${t})`); else resumeAt = t; paint(); }
+  function seek(t) { t = Math.max(0, t); if (holdAt || !ready) holdOn(t); st.pos = t; st.at = Date.now(); if (sp || (wv && ready)) js(`seek(${t})`); else resumeAt = t; paint(); }
   function toggle(want) {
     if (!cur()) return openPanel();
     const go = want ?? !st.on;
@@ -230,7 +239,8 @@
     D().inList = from_; const first = list[i] || list[0]; list = okNow(list, first); let q = list.map(slim), at = Math.max(0, list.indexOf(first));
     if (!o.asis && (o.shuffle || (D().shuffle && list.length > 1))) { const f = q[at]; q = o.shuffle && !o.keep ? mix(q) : [f, ...mix(q.filter((x) => x !== f))]; at = 0; }
     const added = Q.slice(qi + 1).filter((x) => x.me); q.splice(at + 1, 0, ...added); // (what you put in the queue yourself stays, and comes first)
-    arm = mode = null; making = ''; Q = q; qi = at; bad = 0; start(); drawQueue();
+    const c0 = cur(), back = c0 && !st.on && !o.shuffle && same(c0, q[at]) ? st.pos : 0; // (the song you paused, pressed again: it goes on)
+    arm = mode = null; making = ''; Q = q; qi = at; bad = 0; start(back); drawQueue();
   }
   const mineEnd = () => { let i = qi + 1; while (Q[i]?.me) i++; return i; }; // after the songs you added, before the rest of the list
   const playOne = (x) => { play([x]); };
@@ -333,7 +343,7 @@
     try {
       for (let L; (L = lists().find((x) => x.todo));) {
         const todo = L.tracks.filter((x) => !x.v && !x.no); let fails = 0, n = 0;
-        await Promise.all([0, 1, 2].map(async () => { while (todo.length && fails < 4) { const x = todo.shift(), r = await pv.songs('match', { t: { t: x.t, a: x.a, d: x.d }, lang: data.settings.lang || 'ar' }).catch(() => null); if (!r?.ok) { fails++; todo.push(x); await new Promise((z) => setTimeout(z, 3000)); continue; } fails = 0; if (r.r) Object.assign(x, { v: r.r.v, th: r.r.th, m: 2, ...(x.d ? {} : { d: r.r.d }) }); else x.no = 1; patch(x); if (++n % 25 === 0) save(); await new Promise((z) => setTimeout(z, 200)); } }));
+        await Promise.all([0, 1, 2].map(async () => { while (todo.length && fails < 4) { const x = todo.shift(), r = await pv.songs('match', { t: { t: x.t, a: x.a, d: x.d }, lang: data.settings.lang || 'ar' }).catch(() => null); if (!r?.ok) { fails++; todo.push(x); await new Promise((z) => setTimeout(z, 3000)); continue; } fails = 0; if (r.r) Object.assign(x, { v: r.r.v, th: r.r.th || x.th || x.cv || '', m: 2, ...(x.d ? {} : { d: r.r.d }) }); else x.no = 1; patch(x); if (++n % 25 === 0) save(); await new Promise((z) => setTimeout(z, 200)); } }));
         if (fails >= 4) { save(); setTimeout(lookUp, 10 * 60e3); return; } // no internet: carried on later
         if (!L.bare) L.cover ||= L.tracks.find((x) => x.th)?.th || ''; delete L.todo; save(); pushRemote(); if (view_.k === 'lib') { view_.top = body.scrollTop; draw(); } else drawNav();
       }
@@ -510,9 +520,28 @@
       <div class="tn-ctl" dir="ltr"><button class="tn-ib" data-act="shuffle" title="عشوائي">${IC.shuffle}</button><button class="tn-ib" data-act="prev" title="السابقة">${IC.prev}</button><button class="tn-pp" data-act="pp" title="تشغيل / إيقاف">${IC.play}</button><button class="tn-ib" data-act="next" title="التالية">${IC.next}</button><button class="tn-ib" data-act="repeat" title="تكرار">${IC.repeat}<sup>1</sup></button></div>
       <div class="tn-ex" dir="ltr"><span class="tn-vol">${IC.vol}<input type="range" min="0" max="100" aria-label="الصوت"></span><button class="tn-ib" data-act="fx" title="جودة الصوت">${IC.fx}</button><button class="tn-ib" data-act="tools" title="السرعة، كرّر مقطع، مؤقت">${IC.tune}</button><button class="tn-ib" data-act="big" title="كبّر الأغنية وكلماتها">${IC.full}</button><button class="tn-ib" data-act="popout" title="افصلها في نافذة صغيرة">${IC.out}</button><button class="tn-ib" data-act="full" title="الكليب بملء الشاشة" hidden>${IC.full}</button></div>
       <div class="seg tn-tabs"><button data-act="tabq">الطابور</button><button data-act="tabl">الكلمات</button></div><div class="tn-low"></div></aside>`;
+  root.addEventListener('error', (e) => {
+    const i = e.target; if (i.tagName !== 'IMG' || !i.closest('.tn-th')) return; const src = i.getAttribute('src'), r = i.closest('.tn-row'), h = i.parentElement; if (navigator.onLine) dead.set(src.replace(/=[ws]\d+.*$/, ''), Date.now()); i.remove();
+    if (r) { const x = songAt(r); if (!x || !setPic(r, x)) h.insertAdjacentHTML('afterbegin', `<em>${IC.note}</em>`); return; }
+    const L = lists().find((y) => y.cover === src), u = L && L.tracks.map((y) => art(y)).find(Boolean); if (u) { h.insertAdjacentHTML('afterbegin', img(u)); L.cover = u; save(); } else if (!h.querySelector('i')) h.insertAdjacentHTML('afterbegin', `<i>${IC.note}</i>`); // (a list's own cover: its first song's picture instead)
+  }, true);
   const $$ = (s) => root.querySelector(s), body = $$('.tn-body'), low = $$('.tn-low'), box = $$('.tn-q input'), sug = $$('.tn-sug');
   let view_ = { k: 'home' }, trail = [], clip = false, fs = false, nowTab = 'q', lyr = null, reg = {}, regN = 0, drawn = 0;
-  const art = (x, px = 226) => { const u = x?.th || x?.cv || ''; return u.replace(/=w\d+-h\d+/, `=w${px}-h${px}`).replace(/=s\d+$/, `=s${px}`); };
+  // A picture that doesn't open (an address that died, or one this connection can't reach) is passed over for the next one. A song that has
+  // none, like those from a Spotify list that weren't played yet, gets its own while its line is on the screen, and keeps it
+  const dead = new Map(), isDead = (u) => Date.now() - (dead.get(u.replace(/=[ws]\d+.*$/, '')) || 0) < 120e3, ytPic = (x) => (/^[\w-]{11}$/.test(x?.v || '') ? `https://i.ytimg.com/vi/${x.v}/mqdefault.jpg` : '');
+  const setPic = (r, x) => { const h = r.querySelector('.tn-th'), u = art(x, 120); if (!h || !u) return false; h.querySelectorAll('img, em').forEach((e) => e.remove()); h.insertAdjacentHTML('afterbegin', img(u)); return true; };
+  const opens = (u) => new Promise((ok) => { const i = new Image(), t = setTimeout(() => ok(false), 7000); i.referrerPolicy = 'no-referrer'; i.onload = () => { clearTimeout(t); ok(i.naturalWidth > 1); }; i.onerror = () => { clearTimeout(t); ok(false); }; i.src = u; });
+  const picAt = new WeakMap(); let picN = 0, picS = 0;
+  async function findPic(x) {
+    picAt.set(x, Date.now()); picN++; try { const l = await ask('cover', { t: { t: x.t, a: x.a, o: x.o || '' } }); for (const u of l || []) if (await opens(u)) { x.th = u; clearTimeout(picS); picS = setTimeout(save, 3000); break; } } finally { picN--; }
+    if (art(x)) for (const r of root.querySelectorAll('.tn-row:not(:has(.tn-th img))')) if (songAt(r) === x) setPic(r, x);
+  }
+  setInterval(() => {
+    if (!root.isConnected || document.hidden || !navigator.onLine) return;
+    for (const r of root.querySelectorAll('.tn-row:not(:has(.tn-th img))')) { const b = r.getBoundingClientRect(); if (!b.height || b.bottom < -200 || b.top > innerHeight + 300) continue; const x = songAt(r); if (!x || setPic(r, x)) continue; if (picN >= 4) return; if (x.t && Date.now() - (picAt.get(x) || 0) > 10 * 60e3) findPic(x); }
+  }, 1200);
+  const art = (x, px = 226) => { const u = [x?.th, x?.cv, ytPic(x)].find((y) => y && !isDead(y)) || ''; return u.replace(/=w\d+-h\d+/, `=w${px}-h${px}`).replace(/=s\d+$/, `=s${px}`); };
   const img = (u) => (u ? `<img src="${esc(u)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : '');
   const put = (l) => { reg[++regN] = l; delete reg[regN - 400]; return regN; }; // the songs on screen, by list. A number is never used again: a line that's still on screen while the next page loads can't turn into another song
   const songAt = (el) => { const r = el.closest('[data-l]'); return r ? r.dataset.l === 'q' ? Q[Number(r.dataset.i)] : reg[Number(r.dataset.l)]?.[Number(r.dataset.i)] : null; };
@@ -637,7 +666,7 @@
   }
   function lyricNow(p) { if (!lyr) return; let i = -1; while (i + 1 < lyr.l.length && lyr.l[i + 1].at <= p + .5) i++; if (i === lyr.i) return; lyr.i = i; low.querySelectorAll('.tn-lyr .on').forEach((x) => x.classList.remove('on')); const el = low.querySelector(`[data-n="${i}"]`); if (el) { el.classList.add('on'); if (!low.matches(':hover')) low.scrollTo({ top: el.offsetTop - low.clientHeight / 2 + el.offsetHeight / 2, behavior: 'smooth' }); } }
   setInterval(() => { if (root.isConnected && st.on && !root.ownerDocument.hidden) paintTime(); }, 300);
-  setInterval(() => { if (st.on) keepQ(); }, 15000); window.addEventListener('pagehide', () => { if (cur()) keepQ(); });
+  setInterval(() => { if (st.on) keepQ(); }, 5000); window.addEventListener('pagehide', () => { if (cur()) keepQ(); });
 
   // ---------- Pressing things ----------
   const songMenu = (e, x, l) => {

@@ -2205,3 +2205,5 @@ dialog.keep-dlg { border-color: var(--accent, #6aa9ff); }
 .hr-list .hr-cov { width: 34px; height: 44px; border-radius: 6px; overflow: hidden; position: relative; } .hr-list .hr-cov img { width: 100%; height: 100%; object-fit: cover; } .hr-list .hr-cov .initial, .hr-list .hr-cov::before, .hr-list .hr-cov::after { display: none; }
 /* the queue: what you added, then what's left of the list */
 .tn-low h4:has(button) { display: flex; align-items: center; justify-content: space-between; gap: 10px; } .tn-low h4 button { background: none; border: 0; color: inherit; font: inherit; font-weight: 700; opacity: .75; cursor: pointer; padding: 4px 8px; border-radius: 8px; } .tn-low h4 button:hover, .tn-low h4 button:focus-visible { opacity: 1; background: var(--card-hover, #ffffff1a); }
+/* where a copy of a game is: long folders end in … */
+.mp-g .mp-at { flex: 0 1 60%; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; opacity: .75; font-size: 13px; } .mp-g:has(.mp-at) b { flex: 1 1 40%; min-width: 0; }
