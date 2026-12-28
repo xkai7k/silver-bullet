@@ -63,6 +63,7 @@ app.commandLine.appendSwitch('disable-gpu-process-crash-limit');
 const GPU_FILE = path.join(app.getPath('userData'), 'gpu-safe.json'), RUN_FILE = path.join(app.getPath('userData'), 'last-run.json');
 const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
 const writeJson = (f, d) => { try { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(d)); } catch {} };
+try { require('./songsrc').scheme(); } catch (e) { console.error(e); }
 try { require('electron').crashReporter.start({ uploadToServer: false }); } catch {} // crash files stay on this PC, nothing is sent
 const isSecondCopy = !app.requestSingleInstanceLock(); // the icon opened again while the app runs: its notes are not ours to touch
 let gpuSafe = false, runNote = null;
@@ -4603,7 +4604,7 @@ ipcMain.handle('web:openExternal', (_e, url) => { try { if (/^https?:\/\//i.test
 // Only one Preview window: opening it again just brings the existing one to the front.
 const gotLock = !isSecondCopy;
 if (!gotLock) app.quit();
-const MAIN_FILES = ['main.js', 'preload.js', 'roms.js', 'modkit.js', 'bioskit.js', 'boot.js', 'remote.js', 'torrent.js', 'deals.js', 'webfix.js', 'quality.js', 'songs.js', 'discord.js', 'keep.js'];
+const MAIN_FILES = ['main.js', 'preload.js', 'roms.js', 'modkit.js', 'bioskit.js', 'boot.js', 'remote.js', 'torrent.js', 'deals.js', 'webfix.js', 'quality.js', 'songs.js', 'songsrc.js', 'discord.js', 'keep.js'];
 const codeStamp = () => MAIN_FILES.map((f) => { try { return fs.statSync(path.join(SRC_DIR, f)).size + ':' + Math.round(fs.statSync(path.join(SRC_DIR, f)).mtimeMs / 1000); } catch { return 0; } }).join();
 function copyPageFiles() { // html / css / js / ps from the project folder into the running app
   if (path.resolve(SRC_DIR) === path.resolve(__dirname)) return;

@@ -2087,7 +2087,7 @@ dialog.tn-fx { width: min(520px, 94vw); } .tn-fx .tn-chips { margin: 6px 0 14px;
 .tn-head { position: relative; } .tn-head:has(.tn-hm) > div { padding-inline-end: 46px; } .tn-hm { position: absolute; top: 0; inset-inline-end: 0; background: var(--card); } .tn-head .tn-acts .btn.primary { min-width: 120px; }
 .tn-first { align-items: center; gap: 14px; margin: 2px 0 16px; } .tn-first small { color: var(--muted); font-size: 14.5px; }
 .tn-more h3 { margin: 14px 0 6px; font-size: 16px; } .tn-ab { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; } .tn-ab small { flex-basis: 100%; opacity: .7; font-size: 13.5px; } .tn-ab .btn:disabled { opacity: .45; cursor: default; }
-.tn-own { margin: 18px 0 8px; } .tn-ask .tn-chips .chip { font-size: 14px; }
+.tn-own, .tn-ask p.hint.tn-own { margin: 18px 0 8px; } .tn-ask .tn-chips .chip { font-size: 14px; }
 /* a page being read, where nobody sees it (a real size, so the site draws its rows) */
 .tn-peek { position: fixed; left: -20000px; top: 0; width: 1280px; height: 900px; pointer-events: none; } .tn-peek webview { width: 100%; height: 100%; display: flex; }
 #tnSp.phone webview { flex: 1; width: min(430px, 100%); align-self: center; }

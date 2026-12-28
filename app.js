@@ -4522,7 +4522,7 @@ async function pushRemote() {
   // the battery of the controllers and headsets (shown fixed at the top of the phone page) and your Spotify playlists (playable on the phone itself)
   const bat = window.Pad?.chips?.() || [];
   const spl = (data.spLists || []).map((x) => ({ name: x.name, icon: x.icon || '🎵', uri: String(x.uri || ''), url: String(x.uri || '').replace(/^spotify:collection:tracks$/, 'https://open.spotify.com/collection/tracks').replace(/^spotify:(playlist|album|artist|track|show|episode):(\w+).*$/, 'https://open.spotify.com/$1/$2') })).filter((x) => /^https:/.test(x.url));
-  pv.remoteState({ acc: getComputedStyle(document.body).getPropertyValue('--accent').trim(), games, lib, watch, shows, shots, torrents, bat, spl, spWeb: !!data.settings.spWeb, musicApp: musicNow()?.id || 'spotify', ytl: (data.ytLists || []).map((l) => (l.tracks.some((x) => /^sc:/.test(x.v)) ? { ...l, tracks: l.tracks.map((x) => (/^sc:/.test(x.v) ? { ...x, v: '' } : x)) } : l)), ytStats: ytLite(), /* (the phone plays from YouTube only) */ name: data.user?.name || '', lang: data.settings.lang || 'ar' });
+  pv.remoteState({ acc: getComputedStyle(document.body).getPropertyValue('--accent').trim(), games, lib, watch, shows, shots, torrents, bat, spl, spWeb: !!data.settings.spWeb, musicApp: musicNow()?.id || 'spotify', ytl: (data.ytLists || []).map((l) => (l.tracks.some((x) => /^\w\w:/.test(x.v)) ? { ...l, tracks: l.tracks.map((x) => (/^\w\w:/.test(x.v) ? { ...x, v: '' } : x)) } : l)), ytStats: ytLite(), /* (the phone plays from YouTube only) */ name: data.user?.name || '', lang: data.settings.lang || 'ar' });
 }
 setInterval(() => pushRemote(), 15000); setTimeout(pushRemote, 4000); setTimeout(() => { if (data?.settings?.ytKey) pv.remoteYtKey?.(data.settings.ytKey); }, 2500);
 // keep each stored track tiny
@@ -4532,7 +4532,7 @@ function ytLite() {
   if (!st) return { week, total: 0, songs: [], artists: [] };
   let total = 0; for (const k in st.days) total += st.days[k][0];
   const top = (o) => Object.entries(o || {}).sort((a, b) => b[1].sec - a[1].sec).slice(0, 8);
-  return { week, total: Math.round(total / 60), songs: top(Object.fromEntries(Object.entries(st.songs || {}).filter(([v]) => !/^sc:/.test(v)))).map(([v, x]) => ({ v, t: x.t, a: x.a, n: x.n, m: Math.round(x.sec / 60) })), artists: top(st.artists).map(([a, x]) => ({ a, n: x.n, m: Math.round(x.sec / 60) })) };
+  return { week, total: Math.round(total / 60), songs: top(Object.fromEntries(Object.entries(st.songs || {}).filter(([v]) => !/^\w\w:/.test(v)))).map(([v, x]) => ({ v, t: x.t, a: x.a, n: x.n, m: Math.round(x.sec / 60) })), artists: top(st.artists).map(([a, x]) => ({ a, n: x.n, m: Math.round(x.sec / 60) })) };
 }
 function ytWeekMin() { const st = data.ytStats; if (!st) return 0; let s = 0; for (let i = 0; i < 7; i++) { const d = st.days[ytDayKey(Date.now() - i * 864e5)]; if (d) s += d[0]; } return Math.round(s / 60); }
 window.ytStats = () => data.ytStats || { days: {}, songs: {}, artists: {} };
