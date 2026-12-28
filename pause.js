@@ -27,12 +27,17 @@ window.DTF = (loc, opts) => { const c = {}; return { format: (d) => { const l = 
         <b>البرنامج موقّف وأنت تلعب</b>
         <span>عشان اللعبة تاخذ كل قوة الجهاز. يرجع لحاله أول ما تقفل اللعبة.</span>
         <small>تبيه يرجع الحين؟ اضغط <kbd>Esc</kbd> مطوّل ٣ ثواني (أو زر الرجوع في اليد)</small>
-        <div class="pv-bar"><i></i></div></div>`;
+        <div class="pv-bar"><i></i></div></div>
+        <button type="button" class="pv-songs"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l10-2v12"/><circle cx="6.500" cy="18" r="2.500"/><circle cx="16.500" cy="16" r="2.500"/></svg><span><b>الأغاني</b><small dir="auto"></small></span></button>`;
+      // your songs, in their own window (a process of its own): the app stays stopped and the game keeps the PC
+      veil.querySelector('.pv-songs').onclick = () => { pv.log?.('songs opened from the pause screen'); document.getElementById('soloBtn')?.click(); };
       document.body.appendChild(veil);
     }
-    if (veil) veil.hidden = !on;
+    if (veil) { veil.hidden = !on; if (on) songName(); }
   }
   const bar = () => veil?.querySelector('.pv-bar i');
+  const songName = () => { const s = veil?.querySelector('.pv-songs small'); if (!s) return; let c = null; try { c = window.Tunes?.state?.()?.cur; } catch {} const t = c ? [c.t, c.a].filter(Boolean).join(' · ') : 'تفتح قوائمك والبرنامج يبقى موقّف'; if (s.textContent !== t) s.textContent = t; };
+  setInterval(window.keepAwake(() => { if (veil && !veil.hidden && !document.hidden) songName(); }), 2000);
 
   // ---- videos on the page (your own background video…) stop, and start again after ----
   const stopped = new Set();

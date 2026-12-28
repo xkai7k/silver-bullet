@@ -34,8 +34,8 @@ function OwnName($all) {
   return ''
 }
 $out = New-Object System.Collections.ArrayList
-$skip = 'unins|crash|redist|setup|vc_?redist|dxsetup|dotnet|directx|helper|reporter|launcherpatcher|easyanticheat|eac_|battleye|be_service|ue4prereq|prereq|cefsharp|ffmpeg|7z|quicksfv|update|patch|config|settings|benchmark|server'
-$sure = '^(unins|unitycrash|crash_?(report|handler|pad|sender)|ue4?_?prereq|ueprereq|vc_?redist|dxsetup|dxwebsetup|dotnet|setup|easyanticheat|eac_|battleye|be_?service|7z|quicksfv|ffmpeg)'
+$skip = 'arabi[csz]|unins|crash|redist|setup|vc_?redist|dxsetup|dotnet|directx|helper|reporter|launcherpatcher|easyanticheat|eac_|battleye|be_service|ue4prereq|prereq|cefsharp|ffmpeg|7z|quicksfv|update|patch|config|settings|benchmark|server'
+$sure = '^(arabi[csz]\w*|unins|unitycrash|crash_?(report|handler|pad|sender)|ue4?_?prereq|ueprereq|vc_?redist|dxsetup|dxwebsetup|dotnet|setup|easyanticheat|eac_|battleye|be_?service|7z|quicksfv|ffmpeg)'
 foreach ($root in $roots) {
   $pc = Join-Path $root 'PC Game'
   foreach ($g in Get-ChildItem -LiteralPath $pc -Directory -Force) {

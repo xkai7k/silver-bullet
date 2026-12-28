@@ -652,6 +652,17 @@ function setupRoms(ctx) {
     for (const o of odd || []) try { if (!fs.existsSync(o.target)) continue; const st = fs.statSync(o.target); if (!st.isDirectory() && !ARCHIVE.test(o.target)) continue; out.push({ id: o.id, arabic: kit.MOD_NAME.test(path.basename(o.target)), r: await dropTwin(o.target, games) }); } catch (e) { log('tidy', o.name, e.message); }
     return out;
   });
+  // is this tile on the game itself? (see startOf in modkit.js). Also for a "backup copy" tile that sits next to the game it belongs to
+  ipcMain.handle('game:start', async (_e, g) => {
+    try {
+      let t = g.target || '';
+      if (g.rom) { if (!g.noEmu) return { ok: true }; const d = path.dirname(g.rom); if (/^retro project$/i.test(path.basename(path.dirname(d)))) return { ok: true }; const r = mainFiles(listFiles(d)).map(report).find((x) => x && x.file !== g.rom); return r ? { rom: r } : { ok: true }; }
+      if (!/^([a-z]:[\\/]|\\\\|\/)/i.test(t)) return { ok: true };
+      if (/\.lnk$/i.test(t)) { const l = await ctx.readLnk(t); if (!l?.target || !fs.existsSync(l.target) || l.args) return { ok: true }; t = l.target; if (/\.(exe|bat|cmd)$/i.test(t) && !fs.statSync(t).isDirectory() && kit.startOf(g.name, t, { places: [] }).ok) return { ok: true }; }
+      if (/\.(url|rpsa\w+)$/i.test(t)) return { ok: true };
+      const r = kit.startOf(g.name, t, { home: HOME }); if (!r.ok) log('game start:', g.name, '|', g.target, '→', JSON.stringify(r)); return r;
+    } catch (e) { log('game start failed', g.name, e.message); return { ok: true }; }
+  });
   // where each game is, and whether something Arabic sits next to it (two tiles of one game: the translated one is the one to open)
   ipcMain.handle('games:look', async (_e, games) => {
     const out = [];
@@ -1287,7 +1298,8 @@ function setupRoms(ctx) {
           for (const x of xs) {
             const f = path.join(dd, x.name);
             if (x.isDirectory()) { if (depth < 1) walk(f, depth + 1); continue; }
-            if (SKIP.test(x.name) || ROM_EXT.test(x.name) || /\.(bin|img|cue)$/i.test(x.name)) continue;
+            if (SKIP.test(x.name) || ROM_EXT.test(x.name) || /\.(bin|img|cue)$/i.test(x.name) || kit.MOD_NAME.test(x.name)) continue;
+            if (depth && xs.some((y) => ROM_EXT.test(y.name) || /\.exe$/i.test(y.name))) continue; // a piece of the game next to it, not a game
             let size = 0; try { size = fs.statSync(f).size; } catch {}
             if (size < 30e6) continue;
             let raw = path.basename(f).replace(/\.[^.]+$/, '');

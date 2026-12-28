@@ -192,10 +192,21 @@ module.exports = function setupSongs({ ipcMain, net, log, app, base }) {
     t = t.replace(/\s*[|–—-]\s*(TIDAL|Qobuz|Amazon Music|Audiomack|Anghami|Bandcamp|Boomplay|Napster|Deezer)\b.*$/i, ''); if (!a) { const m = /^(.+?)\s+(?:by|-|–|من)\s+(.+)$/.exec(t); if (m) { const by = / by /.test(t); [t, a] = by ? [m[1], m[2]] : [m[2], m[1]]; } }
     return { t, one: true, tracks: [{ k: 'song', v: '', t, a, d: 0, th: '', cv: meta('og:image') }] };
   }
+  // a list a friend sent from Silver Bullet (docs/list.html#...): the songs' numbers are in the link itself, and their names too when they fit
+  async function shared(u) {
+    const q = new URLSearchParams(u.hash.slice(1)), ids = (q.get('l') || '').match(/\.\d+\.|[\w-]{11}/g) || []; if (!ids.length) return { error: 'link' }; let names = [];
+    try { if (q.get('t')) names = require('zlib').inflateRawSync(Buffer.from(q.get('t'), 'base64url'), { maxOutputLength: 1 << 20 }).toString('utf8').split('\n').map((x) => x.split('\t')); } catch {}
+    const out = ids.map((id, i) => { const [t = '', a = '', d = 0] = names[i] || [], sc_ = id[0] === '.'; return { k: 'song', v: sc_ ? 'sc:' + id.slice(1, -1) : id, t: t.slice(0, 120), a: a.slice(0, 80), d: Number(d) || 0, th: sc_ ? '' : `https://i.ytimg.com/vi/${id}/mqdefault.jpg` }; }), yt = out.filter((x) => !/^sc:/.test(x.v));
+    for (let i = 0; i < yt.length; i += 50) { const l = yt.slice(i, i + 50), j = await ask('music/get_queue', { videoIds: l.map((x) => x.v) }).catch(() => null), by = new Map((j ? parse.queue(j) : []).map((x) => [x.v, x])); for (const x of l) { const y = by.get(x.v); if (y) Object.assign(x, { t: y.t || x.t, a: y.a || x.a, d: y.d || x.d, th: y.th || x.th }); } } // (their real covers)
+    await pool(yt.filter((x) => !x.t), 3, async (x) => { const y = await DO.video({ v: x.v }).catch(() => null); if (y) Object.assign(x, { t: y.t, a: y.a }); });
+    await pool(out.filter((x) => /^sc:/.test(x.v)), 3, async (x) => { const y = scSong(await sc('/tracks/' + x.v.slice(3)).catch(() => null)); if (y) Object.assign(x, y); });
+    const tracks = out.filter((x) => x.t); return { t: (q.get('n') || 'قائمة من صديق').slice(0, 60), tracks, th: tracks[0]?.th || '', full: true, src: 'share:' + require('crypto').createHash('md5').update(ids.join('')).digest('hex').slice(0, 16) };
+  }
   // a link from anywhere. { page } = the app has to open the page itself and read it
   async function link(url) {
     let u = new URL(url); if (/(^|\.)(spotify\.link|spoti\.fi|link\.deezer\.com|deezer\.page\.link|on\.soundcloud\.com|snd\.sc|link\.tidal\.com|tidal\.link|apple\.co|open\.anghami\.com|amzn\.to|album\.link|song\.link|youtu\.be)$/.test(u.hostname) && !/youtu/.test(u.hostname)) { const r = await net.fetch(url); u = new URL(r.url); }
     const h = u.hostname.replace(/^www\./, ''), p = u.pathname; let m;
+    if (/\/docs\/list\.html$/.test(p) && /silver-bullet/i.test(p) && /[#&]l=/.test(u.hash)) return shared(u);
     if (/(^|\.)(youtube\.com|youtu\.be)$/.test(h)) { const l = u.searchParams.get('list'), v = u.searchParams.get('v') || (/^\/(?:shorts\/|embed\/)?([\w-]{11})$/.exec(p) || [])[1]; if (l && !/^(RD|LL|WL|LM)/.test(l)) return { ...(await open(/^(OLAK|PL|UU|FL|VL)/.test(l) ? 'VL' + l.replace(/^VL/, '') : l)), src: l }; if (v) { const x = await DO.video({ v }); return { t: x.t, one: true, tracks: [x] }; } return { page: u.href }; }
     if (h === 'open.spotify.com' && (m = /(playlist|album|track|artist)\/(\w+)/.exec(p))) { const r = await spotify(`spotify:${m[1]}:${m[2]}`); if (r.error) return { ...r, page: `https://open.spotify.com/${m[1]}/${m[2]}` }; return { ...r, src: m[2], one: m[1] === 'track', ...(r.full === false ? { page: `https://open.spotify.com/${m[1]}/${m[2]}` } : {}) }; }
     if (/(^|\.)deezer\.com$/.test(h) && (m = /\/(playlist|album)\/(\d+)/.exec(p))) return { ...(await deezer(m[1], m[2])), src: 'dz' + m[2] };

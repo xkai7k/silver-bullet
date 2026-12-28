@@ -248,4 +248,33 @@ function gameExe(dir) {
   return (by.find((x) => x.data) || by.filter((x) => /shipping/i.test(x.f)).sort((a, b) => b.size - a.size)[0] || by[0])?.f || '';
 }
 function folderSize(dir) { let n = 0, left = 40000; (function w(d) { let ents = []; try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch { return; } for (const x of ents) { if (--left < 0) return; const f = path.join(d, x.name); if (x.isDirectory()) w(f); else try { n += fs.statSync(f).size; } catch {} } })(dir); return n; }
-module.exports = { gameExe, folderSize, MOD_NAME, PLAIN_EXE, zipList, unzip, match, tracker, uninstall, patch, patchSource, crc32, errAr, words, nameScore };
+// ---------- the file that really starts a game ----------
+// A tile can end up on a translation instead of its game: the translation's folder or notes inside the game's folder, its .zip, or its own
+// installer. Pressing it opened those files. From wherever it points, the game's own .exe is looked for: there, in the folders above it, then
+// in the usual places on every drive. ok: it's fine as it is · exe: the right one · pick: it can't tell, so you choose
+const BAD_EXE = /arabi[csz]|تعريب|معر[ّ]?ب|\btranslat|^(set-?up|install|unins|patch|update)|patch(er)?\.exe$/i, SIDE_DIR = /^(patch(es)?|translation|mods?|crack|fix|_?backup|extras?|docs?|readme)\b/i;
+const STOP_DIR = /^(downloads?|desktop|documents|onedrive|games?|my games|new folder( \(\d+\))?|program files.*|programs|common|steamapps|steamlibrary|epic games|gog games|users|pc game|retro project|التنزيلات|سطح المكتب|المستندات|ألعاب|العاب|الألعاب|الالعاب|مجلد جديد)$/i;
+const plainTitle = (s) => String(s || '').replace(/\.(exe|lnk|zip|rar|7z|txt)$/i, '').replace(/[([][^)\]]*[)\]]/g, ' ').replace(/arabi[csz]\w*|\barab\b|(?:ال)?تعريب|(?:ال)?معر[ّ]?ب[ةه]?|بالعربي|عربي[ةه]?|\b(?:translat\w*|patch(?:ed)?|repack|fitgirl|dodi|setup|v\d+(?:[._]\d+)*)\b/gi, ' ').toLowerCase().replace(/[^a-z0-9\u0621-\u064a]/g, '');
+function usualPlaces(home) {
+  const out = [home && path.join(home, 'Desktop'), home && path.join(home, 'Downloads'), home && path.join(home, 'OneDrive', 'Desktop'), home && path.join(home, 'Documents'), home && path.join(home, 'Games')];
+  if (process.platform === 'win32') for (const d of 'CDEFGHIJKLMNOPQRSTUVWXYZ') { const r = d + ':\\'; if (!fs.existsSync(r)) continue; for (const x of ['', 'Games', 'Game', 'ألعاب', 'Program Files', 'Program Files (x86)', 'Program Files (x86)\\Steam\\steamapps\\common', 'SteamLibrary\\steamapps\\common', 'Program Files\\Epic Games', 'Epic Games', 'GOG Games', 'Program Files (x86)\\Rockstar Games', 'Program Files\\Rockstar Games', 'Silver Bullet Games']) out.push(path.join(r, x)); }
+  return [...new Set(out.filter(Boolean))];
+}
+function startOf(name, target, o = {}) {
+  const T = plainTitle(name), low = (x) => String(x).toLowerCase(), at = path.normalize(target), base = path.basename(at); let st = null; try { st = fs.statSync(at); } catch {}
+  if (st?.isFile() && /\.(exe|bat|cmd|com)$/i.test(base) && !BAD_EXE.test(base)) return { ok: true };
+  if (!st && !o.gone) return { ok: true }; // (a file that isn't there is asked about elsewhere)
+  const mine = (exe, dir) => { const a = plainTitle(path.basename(exe)), b = plainTitle(path.basename(dir)); return !!T && [a, b].some((x) => x && (x === T || (x.length > 3 && T.includes(x)) || (T.length > 3 && x.includes(T)))); };
+  const seen = [], add = (e) => { if (e && !seen.some((x) => low(x) === low(e))) seen.push(e); };
+  let d = st?.isDirectory() ? at : path.dirname(at), side = false;
+  for (let up = 0; up < 5; up++) {
+    const n = path.basename(d); if (!n || STOP_DIR.test(n) || path.dirname(d) === d || (o.home && low(d) === low(o.home))) break;
+    const exe = gameExe(d); if (exe && !BAD_EXE.test(path.basename(exe))) { add(exe); if (up === 0 || mine(exe, d) || (side && low(path.dirname(exe)) === low(d))) return { exe }; }
+    side = MOD_NAME.test(n) || SIDE_DIR.test(n) || up === 0; d = path.dirname(d); // (the folder right above is the game's when the .exe sits right in it. Any other .exe up there is only offered: it can be another game's)
+  }
+  const found = []; if (T.length > 2) for (const r of o.places || usualPlaces(o.home)) { let ents = []; try { ents = fs.readdirSync(r, { withFileTypes: true }); } catch { continue; } for (const x of ents) if (x.isDirectory() && plainTitle(x.name) === T && low(path.join(r, x.name)) !== low(at)) { const e = gameExe(path.join(r, x.name)); if (e && !BAD_EXE.test(path.basename(e)) && !found.some((y) => low(y) === low(e))) found.push(e); } }
+  if (found.length === 1) return { exe: found[0] }; found.forEach(add);
+  if (st?.isFile() && /\.exe$/i.test(base) && !seen.length && !/^(set-?up|install|unins)/i.test(base) && !/patch/i.test(base)) return { ok: true }; // (the only thing that starts it, whatever its name)
+  return { pick: seen.slice(0, 12) };
+}
+module.exports = { startOf, usualPlaces, gameExe, folderSize, MOD_NAME, PLAIN_EXE, zipList, unzip, match, tracker, uninstall, patch, patchSource, crc32, errAr, words, nameScore };

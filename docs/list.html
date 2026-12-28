@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>قائمة أغاني · Silver Bullet</title>
+<meta name="description" content="قائمة أغاني من Silver Bullet. اضغط وشغّلها.">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="theme-color" content="#14110e">
+<!-- A list of songs sent from Silver Bullet. Everything is in the link after the "#" (which never reaches any server): l = the songs' numbers
+     (11 letters each on YouTube, .digits. on SoundCloud), t = their names packed, n = the list's name -->
+<style>
+  :root { --bg: #14110e; --card: #ffffff0f; --line: #ffffff1c; --text: #f7f1e8; --dim: #bdb1a1; --a: #e2a65b; --at: #241607; }
+  * { box-sizing: border-box; } html, body { margin: 0; } body { background: var(--bg); color: var(--text); font: 16px/1.5 Tajawal, system-ui, "Segoe UI", Tahoma, sans-serif; min-height: 100vh; }
+  #back { position: fixed; inset: -60px; width: calc(100% + 120px); height: calc(100% + 120px); object-fit: cover; filter: blur(60px) saturate(1.2); opacity: .28; z-index: -1; } #back:not([src]) { display: none; }
+  main { max-width: 1180px; margin: 0 auto; padding: 28px 20px 60px; display: grid; grid-template-columns: minmax(300px, 440px) minmax(0, 1fr); gap: 36px; align-items: start; }
+  .side { position: sticky; top: 28px; display: grid; gap: 16px; } h1 { font-size: clamp(26px, 3.4vw, 40px); line-height: 1.3; margin: 0; overflow-wrap: anywhere; } .sub { color: var(--dim); margin: 0; }
+  .stage { position: relative; aspect-ratio: 16 / 9; border-radius: 16px; overflow: hidden; background: #000; box-shadow: 0 18px 50px #0008; } .stage iframe, .stage > img { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; object-fit: cover; }
+  .stage button { position: absolute; inset: 0; width: 100%; background: #0005; border: 0; cursor: pointer; display: grid; place-items: center; } .stage button span { width: 72px; height: 72px; border-radius: 50%; background: var(--a); color: var(--at); display: grid; place-items: center; }
+  .now b, .now small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; } .now b { font-size: 19px; } .now small { color: var(--dim); }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; } .btn { font: inherit; font-weight: 700; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 999px; min-height: 46px; padding: 0 20px; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; text-decoration: none; } .btn:hover { background: #ffffff1f; } .btn.main { background: var(--a); color: var(--at); border-color: transparent; } .btn.on { color: var(--a); border-color: var(--a); }
+  :is(button, a):focus-visible { outline: 2px solid var(--a); outline-offset: 2px; } svg { width: 20px; height: 20px; fill: currentColor; flex: none; } svg.l { fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+  ol { list-style: none; margin: 0; padding: 0; } li button { width: 100%; display: grid; grid-template-columns: 30px 52px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 8px 12px; border: 0; border-radius: 12px; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; } li button:hover { background: var(--card); } li.on button { background: var(--card); } li.on b, li.on i { color: var(--a); } li.bad { opacity: .45; }
+  li i { font-style: normal; color: var(--dim); text-align: center; font-variant-numeric: tabular-nums; } li img, li .no { width: 52px; height: 52px; border-radius: 8px; object-fit: cover; background: var(--card); display: grid; place-items: center; } li span { min-width: 0; } li b, li small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; } [dir=rtl] li :is(b, small) { text-align: right; } [dir=ltr] li :is(b, small) { text-align: left; } li small, li time { color: var(--dim); font-size: 14px; } li time { font-variant-numeric: tabular-nums; }
+  .app { border-top: 1px solid var(--line); padding-top: 14px; color: var(--dim); font-size: 15px; margin: 0; } .app a { color: var(--a); } #msg { grid-column: 1 / -1; text-align: center; padding: 18vh 20px; font-size: 20px; }
+  #toast { position: fixed; bottom: 26px; left: 50%; transform: translateX(-50%); background: var(--text); color: #1b1510; padding: 11px 20px; border-radius: 999px; font-weight: 700; } #toast[hidden] { display: none; }
+  @media (max-width: 820px) { main { grid-template-columns: minmax(0, 1fr); gap: 18px; padding: 16px 14px 50px; } .side { position: static; } .stage { position: sticky; top: 8px; z-index: 3; } .side { display: contents; } .side > * { order: 0; } li button { grid-template-columns: 24px 48px minmax(0, 1fr) auto; gap: 10px; padding: 7px 6px; } li img, li .no { width: 48px; height: 48px; } }
+</style>
+</head>
+<body>
+<img id="back" alt="">
+<main><div id="msg">لحظة…</div></main>
+<div id="toast" role="status" hidden></div>
+<script>
+const EN = !/^ar/i.test(navigator.language || 'ar'), W = (ar, en) => (EN ? en : ar), $ = (s) => document.querySelector(s), el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e; };
+if (EN) { document.documentElement.lang = 'en'; document.documentElement.dir = 'ltr'; }
+const SVG = { play: '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>', mix: '<svg class="l" viewBox="0 0 24 24"><path d="M4 7h3.500c5 0 5 10 10 10H20M4 17h3.500c1.700 0 2.800-1.200 3.700-2.600M13.300 9.300C14.200 8 15.500 7 17.500 7H20M17.500 4.500L20 7l-2.500 2.500M17.500 14.500L20 17l-2.500 2.500"/></svg>', link: '<svg class="l" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.700 0l3-3a4 4 0 0 0-5.700-5.700l-1 1M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1-1"/></svg>' };
+const clock = (s) => (s > 0 ? Math.floor(s / 60) + ':' + String(Math.round(s) % 60).padStart(2, '0') : ''), pic = (x, big) => (x.sc ? '' : `https://i.ytimg.com/vi/${x.id}/${big ? 'hqdefault' : 'mqdefault'}.jpg`);
+let L = [], at = -1, mix = false, order = [], yt = null, ytReady = null, scw = null, bad = 0;
+function toast(m) { const t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 2600); }
+async function read() {
+  const q = new URLSearchParams(location.hash.slice(1)), ids = (q.get('l') || '').match(/\.\d+\.|[\w-]{11}/g) || []; let names = [];
+  if (q.get('t')) try { const b = Uint8Array.from(atob(q.get('t').replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)); names = (await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text()).split('\n').map((x) => x.split('\t')); } catch {}
+  return { name: q.get('n') || W('قائمة أغاني', 'Songs'), songs: ids.map((id, i) => ({ id: id[0] === '.' ? id.slice(1, -1) : id, sc: id[0] === '.', t: names[i]?.[0] || '', a: names[i]?.[1] || '', d: Number(names[i]?.[2]) || 0 })) };
+}
+const load = (src) => new Promise((ok, no) => { const s = el('script'); s.src = src; s.onload = ok; s.onerror = no; document.head.append(s); });
+function api() { return ytReady ||= new Promise((ok, no) => { window.onYouTubeIframeAPIReady = ok; load('https://www.youtube.com/iframe_api').catch(no); }); }
+async function play(i) {
+  if (!L[i]) return; at = i; const x = L[i], s = $('.stage'); document.querySelectorAll('li').forEach((e, n) => e.classList.toggle('on', n === i)); $('.now b').textContent = x.t || W('أغنية ', 'Song ') + (i + 1); $('.now small').textContent = x.a; document.title = (x.t ? x.t + ' · ' : '') + NAME; s.querySelector('button')?.remove(); s.querySelector('img')?.remove();
+  if (x.sc) {
+    yt?.destroy?.(); yt = null; s.textContent = ''; const f = el('iframe'); f.allow = 'autoplay'; f.src = `https://w.soundcloud.com/player/?url=${encodeURIComponent('https://api.soundcloud.com/tracks/' + x.id)}&auto_play=true&visual=true`; s.append(f);
+    try { if (!window.SC) await load('https://w.soundcloud.com/player/api.js'); if (at !== i) return; scw = SC.Widget(f); scw.bind(SC.Widget.Events.FINISH, () => next()); scw.bind(SC.Widget.Events.ERROR, () => miss(i)); } catch {} return;
+  }
+  try { await api(); } catch { return toast(W('يوتيوب ما فتح، تأكد من النت', "YouTube didn't open, check your connection")); } if (at !== i) return;
+  if (yt?.loadVideoById) return yt.loadVideoById(x.id);
+  s.textContent = ''; const box = el('div'); s.append(box);
+  yt = new YT.Player(box, { width: '100%', height: '100%', videoId: x.id, playerVars: { autoplay: 1, playsinline: 1, rel: 0 }, events: { onReady: (e) => { if (at >= 0 && L[at].id !== x.id && !L[at].sc) e.target.loadVideoById(L[at].id); else e.target.playVideo(); }, onStateChange: (e) => { if (e.data === 1) bad = 0; if (e.data === 0) next(); }, onError: () => miss(at) } });
+}
+function miss(i) { document.querySelectorAll('li')[i]?.classList.add('bad'); if (++bad > 5) { bad = 0; return toast(W('كم أغنية ما اشتغلت هنا، جرّبها في يوتيوب', "Some songs don't play here, try them on YouTube")); } next(); }
+function next() { const n = order.indexOf(at) + 1; if (n < order.length) play(order[n]); }
+function setOrder(first) { order = L.map((_, i) => i); if (mix) { for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; } if (first >= 0) order = [first, ...order.filter((x) => x !== first)]; } }
+let NAME = '';
+async function start() {
+  const r = await read(), main = $('main'); L = r.songs; NAME = r.name; if (!L.length) { $('#msg').textContent = W('الرابط ناقص. اطلب من صديقك يرسله مرة ثانية', 'This link is incomplete. Ask your friend to send it again'); return; } document.title = NAME + ' · Silver Bullet'; setOrder(-1); main.textContent = '';
+  const side = el('div', 'side'), h = el('div'), t = el('h1', '', NAME); t.dir = 'auto'; h.append(t, el('p', 'sub', EN ? `${L.length} songs` : L.length === 1 ? 'أغنية وحدة' : L.length === 2 ? 'أغنيتين' : `${L.length} ${L.length < 11 ? 'أغاني' : 'أغنية'}`));
+  const stage = el('div', 'stage'), lead = L.find((x) => !x.sc); if (lead) { const i = el('img'); i.alt = ''; i.onerror = () => i.remove(); i.src = pic(lead, true); stage.append(i); $('#back').src = pic(lead); } const go = el('button'); go.setAttribute('aria-label', W('تشغيل', 'Play')); go.innerHTML = `<span>${SVG.play}</span>`; go.onclick = () => play(order[0]); stage.append(go);
+  const now = el('div', 'now'), nb = el('b'), ns = el('small'); nb.dir = ns.dir = 'auto'; now.append(nb, ns);
+  const row = el('div', 'row'), B = (label, ic, c, f) => { const b = el('button', 'btn ' + c); b.innerHTML = SVG[ic] || ''; b.append(label); b.onclick = f; row.append(b); return b; };
+  B(W('تشغيل', 'Play'), 'play', 'main', () => play(order[0])); const m = B(W('عشوائي', 'Shuffle'), 'mix', '', () => { mix = !mix; m.classList.toggle('on', mix); m.setAttribute('aria-pressed', mix); setOrder(at); if (at < 0) play(order[0]); }); B(W('نسخ الرابط', 'Copy link'), 'link', '', async () => { try { await navigator.clipboard.writeText(location.href); toast(W('انتسخ الرابط', 'Link copied')); } catch { prompt('', location.href); } });
+  const y = L.filter((x) => !x.sc).slice(0, 50); if (y.length) { const a = el('a', 'btn', W('افتحها في يوتيوب', 'Open in YouTube')); a.href = 'https://www.youtube.com/watch_videos?video_ids=' + y.map((x) => x.id).join(','); a.target = '_blank'; a.rel = 'noopener'; row.append(a); }
+  const app = el('p', 'app', W('عندك Silver Bullet؟ انسخ الرابط وحطه في خانة البحث حقت الأغاني، وتنحفظ القائمة عندك. ', 'Have Silver Bullet? Copy the link into its song search and the list is saved with yours. ')), g = el('a', '', W('وش هو؟', 'What is it?')); g.href = 'https://github.com/xkai7k/silver-bullet'; g.target = '_blank'; g.rel = 'noopener'; app.append(g);
+  side.append(h, stage, now, row, app); const ol = el('ol');
+  L.forEach((x, i) => { const li = el('li'), b = el('button'), s = el('span'), n = el('b', '', x.t || '…'), a = el('small', '', x.a); n.dir = a.dir = 'auto'; let p; if (x.sc) p = el('span', 'no', '♪'); else { p = el('img'); p.alt = ''; p.loading = 'lazy'; p.onerror = () => { const n_ = el('span', 'no', '♪'); p.replaceWith(n_); }; p.src = pic(x); } s.append(n, a); b.append(el('i', '', i + 1), p, s, el('time', '', clock(x.d))); b.onclick = () => { if (mix) setOrder(i); play(i); }; li.append(b); ol.append(li); });
+  main.append(side, ol);
+  // a long list travels without its names: they're asked for here
+  const no = L.map((x, i) => [x, i]).filter(([x]) => !x.t); await Promise.all([0, 1, 2, 3].map(async () => { while (no.length) { const [x, i] = no.shift(); const j = await fetch('https://noembed.com/embed?url=' + encodeURIComponent(x.sc ? 'https://api.soundcloud.com/tracks/' + x.id : 'https://www.youtube.com/watch?v=' + x.id)).then((r) => r.json()).catch(() => null); x.t = j?.title || W('أغنية ', 'Song ') + (i + 1); x.a = String(j?.author_name || '').replace(/ - Topic$/, ''); const li = ol.children[i]; li.querySelector('b').textContent = x.t; li.querySelector('small').textContent = x.a; } }));
+}
+start(); window.addEventListener('hashchange', () => location.reload());
+</script>
+</body>
+</html>

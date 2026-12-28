@@ -932,6 +932,7 @@ function drawPage() {
     el.oncontextmenu = (e) => showCtx(e, [
       { label: 'فتح', run: () => launchItem(item) },
       ...(isGameItem(item, p) ? [{ label: 'قيّمها', run: () => openRater(item.id) }] : []),
+      ...(p.type === 'games' && !item.owned && !item.store && !item.rom && !isWeb(item.target) ? [{ label: '🎯  حدد ملف التشغيل…', run: async () => { const f = await pickStart(item, []); if (f) { setStart(item, f); item.mineStart = f; save(); toast(`✓ ${niceName(item.name)} صارت تفتح ${f.split(/[\\/]/).pop()}`); } } }] : []),
       ...(item.other ? [{ label: '🔁  بدّل للنسخة الثانية', run: () => swapVersion(item) }] : []),
       ...(p.type === 'games' && !item.owned && !item.store ? [{ label: '🔗  ادمجها مع بطاقة ثانية…', run: () => joinWith(item) }] : []),
       '-', { label: 'تعديل', run: () => openEditor(item.id) },
@@ -2049,6 +2050,7 @@ async function launchItemNow(item) {
   }
   if (goneRetro(item)) return openRetro(item);
   if (item.owned && !item.target) { toast(`${item.name} مو مثبتة، أفتح لك صفحتها في ستيم`); return pv.launch(`https://store.steampowered.com/search/?term=${encodeURIComponent(item.name)}`); }
+  if (item.rom && item.noEmu) await rightStart(item, false);
   if (item.rom && item.noEmu) { // a backup copy for another device: show where the file is
     toast(`📦 ${item.name} (${item.platformLabel || 'جهاز ثاني'}) محفوظة احتياط، ما لها محاكي بهالجهاز. فتحت لك مكان الملف`);
     return pv.showCard?.(item.rom);
@@ -2063,7 +2065,7 @@ async function launchItemNow(item) {
   // a game (games / emulators page): the app stops completely while you play
   const pt = findItem(item.id)?.page?.type || findItem(item.id)?.page?.id;
   const isGame = ['games', 'emu'].includes(pt);
-  if (pt === 'games' && isPackOrFolder(item) && await tidyGames()) { const f = findItem(item.id)?.item; if (!f) return; item = f; } // it would only open a folder
+  if (pt === 'games' && !isWeb(item.target) && !(await rightStart(item, true))) return; // it would only open a translation's files
   if (isGame) await askTorSpeed();
   const err = await pv.launch(item.target, item.id, item.args, isGame);
   toast(err ? `ما قدرت أفتح: ${err}` : `جاري فتح ${item.name}…`);
@@ -3972,7 +3974,7 @@ window.addEventListener('unhandledrejection', (e) => { if (/ERR_ABORTED|\(-3\)/.
   pv.log(`ui ready: ${data.pages.length} pages, ${allItems().length} items, theme ${data.theme}`);
   if (inElectron) setTimeout(() => deviceScan(false), 5000);
   if (inElectron) setTimeout(checkPaths, 25000);
-  if (inElectron) setTimeout(() => tidyGames().finally(joinDoubles), 9000);
+  if (inElectron) setTimeout(() => tidyGames().catch(() => {}).then(fixStarts).catch(() => {}).then(joinDoubles), 7000);
   // mods an older version left loose in a Switch port's folder: into its mods folder, once
   if (inElectron && !data.settings.modsRepairedV1) setTimeout(async () => {
     const games = allItems().filter((i) => (data.modsLog || []).some((l) => l.game === i.name) || /\.lnk$/i.test(i.target || ''));
@@ -4987,15 +4989,33 @@ function joinGames(keep, lose, quiet) {
   pv.log(`one tile: ${keep.name} opens ${keep.rom || keep.target}, the other was ${lose.rom || lose.target}`);
   if (!quiet) toast(`✓ ${niceName(keep.name)}: صارت بطاقة وحدة${isAr(keep.name + (keep.rom || keep.target)) ? ' تفتح المعرّبة' : ''}`, 12000, { label: 'تراجع', run: () => { for (const k of Object.keys(keep)) delete keep[k]; Object.assign(keep, JSON.parse(k0)); page_.items.splice(at, 0, lose); for (const x of log) x.id = lose.id; if (data.removed) { delete data.removed[itemKey(lose)]; delete data.removed[retroKey(lose)]; } keepTwo(keep, lose); save(); render(); } });
 }
+// A game's tile starts the game, never a translation's folder, notes, zip or installer. When it can't be worked out you choose the file, once
+const startAsk = (i) => ({ name: i.name, target: i.target || '', rom: i.rom || '', noEmu: !!i.noEmu });
+async function rightStart(i, ask) { // true: go on and start it
+  if (i.mineStart && i.mineStart === i.target) return true; // (you chose this file yourself)
+  const r = await pv.gameStart?.(startAsk(i)).catch(() => null); if (!r || r.ok) return true;
+  if (r.rom) { pv.log(`right start: ${i.name} was on ${i.rom}, now ${r.rom.file}`); Object.assign(i, { target: r.rom.file, rom: r.rom.file, console: r.rom.console, platform: r.rom.console, platformLabel: r.rom.label }); delete i.noEmu; save(); return true; }
+  if (r.exe) { pv.log(`right start: ${i.name} was on ${i.target}, now ${r.exe}`); setStart(i, r.exe); return true; }
+  if (!ask) return false; const f = await pickStart(i, r.pick || []); if (!f) return false; setStart(i, f); i.mineStart = f; save(); toast(`✓ ${niceName(i.name)} صارت تفتح اللعبة نفسها`); return true;
+}
+function setStart(i, f) { i.target = f; delete i.args; delete i.icon; if (data.removed) delete data.removed[itemKey(i)]; data.missing = (data.missing || []).filter((x) => x !== i.id); save(); render(); }
+function pickStart(i, list) {
+  return new Promise((res) => {
+    const d = document.createElement('dialog'); d.className = 'mods-pick'; d.innerHTML = `<h2>أي ملف يشغّل <bdi>${esc(niceName(i.name))}</bdi>؟</h2><p class="hint">${list.length ? 'اختر ملف اللعبة، وأحفظه لها.' : 'البطاقة مربوطة بملف مو اللعبة نفسها. اختر ملف تشغيلها (exe) من مجلدها، مرة وحدة بس.'}</p><div class="mp-list">${list.map((f, n) => `<button class="mp-g" data-n="${n}"><span>🎮</span><b dir="ltr">${esc(f.split(/[\\/]/).pop())}</b><small dir="ltr" class="mp-at">${esc(f.split(/[\\/]/).slice(-3, -1).join('\\'))}</small></button>`).join('')}</div><div class="actions"><button class="btn ghost" data-x>إلغاء</button><button class="btn primary" data-f>اختر من جهازي…</button></div>`;
+    let out = ''; d.addEventListener('close', () => { d.remove(); res(out); }); d.querySelectorAll('[data-n]').forEach((b) => b.onclick = () => { out = list[b.dataset.n]; d.close(); }); d.querySelector('[data-x]').onclick = () => d.close(); d.querySelector('[data-f]').onclick = async () => { const f = await pv.pickFile('file'); if (!f) return; if (!/\.(exe|bat|cmd|lnk)$/i.test(f)) return toast('هذا مو ملف تشغيل. اختر ملف نهايته exe'); out = f; d.close(); }; document.body.appendChild(d); d.showModal();
+  });
+}
+async function fixStarts() { let n = 0; for (const i of data.pages.filter((p) => p.type === 'games').flatMap((p) => p.items || [])) { if (i.owned || i.store || i.emuId || (!i.noEmu && (i.rom || !isDrivePath(i.target)))) continue; const was = i.target; await rightStart(i, false); if (i.target !== was) n++; } if (n) { render(); toast(`🎮 صلّحت ${cnt(n, 'لعبة')} كانت تفتح ملفات بدل ما تشتغل`, 7000); } return n; }
 const pairKey = (a, b) => [a.id, b.id].sort().join('|'), keepTwo = (a, b) => { (data.twoOk ||= {})[pairKey(a, b)] = 1; };
 function swapVersion(i) { const o = i.other; if (!o) return; i.other = verOf(i); verSet(i, o); verOff(i.other, i); data.missing = (data.missing || []).filter((x) => x !== i.id); save(); render(); toast(`✓ ${niceName(i.name)} صارت تفتح النسخة الثانية`, 8000, { label: 'رجّعها', run: () => swapVersion(i) }); }
 let joinBusy = false, joinT = 0; const joinSoon = () => { clearTimeout(joinT); joinT = setTimeout(joinDoubles, 4000); };
 async function joinDoubles() {
   if (joinBusy || !inElectron) return 0; joinBusy = true; let n = 0;
   try {
-    const all = data.pages.filter((p) => p.type === 'games' || p.id === 'apps').flatMap((p) => (p.items || []).filter((i) => !i.owned && !i.store && !i.emuId && (i.target || i.rom) && !isWeb(i.target || '') && (p.type === 'games' || (isPackOrFolder(i) && isAr(i.name + i.target)))));
+    const titles = new Set(data.pages.filter((p) => p.type === 'games').flatMap((p) => p.items || []).filter((i) => !i.owned).map((i) => titleKey(i.name)).filter((k) => k.length > 2));
+    const all = data.pages.filter((p) => p.type === 'games' || p.id === 'apps').flatMap((p) => (p.items || []).filter((i) => !i.owned && !i.store && !i.emuId && (i.target || i.rom) && !isWeb(i.target || '') && (p.type === 'games' || (isPackOrFolder(i) && (isAr(i.name + i.target) || titles.has(titleKey(i.name)))))));
     const key = new Map(all.map((i) => [i, titleKey(i.name)])), kind = (i) => (isPackOrFolder(i) ? '*' : i.rom ? i.console || 'rom' : 'pc'), fileOf = (i) => String(i.rom || i.target || ''), base = (i) => fileOf(i).split(/[\\/]/).pop();
-    const maybe = []; all.forEach((a, x) => { for (const b of all.slice(x + 1)) { const A = kind(a), B = kind(b); if ((A !== B && A !== '*' && B !== '*') || (A === '*' && B === '*') || data.twoOk?.[pairKey(a, b)] || (DISC.test(base(a)) && DISC.test(base(b)))) continue; const same = key.get(a).length > 2 && key.get(a) === key.get(b), dirs = A === 'pc' && B === 'pc' && /[\\/]/.test(fileOf(a)) && fileOf(a).replace(/[\\/][^\\/]*$/, '').toLowerCase() === fileOf(b).replace(/[\\/][^\\/]*$/, '').toLowerCase() && isAr(a.name + base(a)) !== isAr(b.name + base(b)); if (same || dirs) maybe.push([a, b]); } });
+    const maybe = []; all.forEach((a, x) => { for (const b of all.slice(x + 1)) { const A = kind(a), B = kind(b); if ((A !== B && A !== '*' && B !== '*') || (A === '*' && B === '*') || data.twoOk?.[pairKey(a, b)] || (DISC.test(base(a)) && DISC.test(base(b)))) continue; const same = key.get(a).length > 2 && key.get(a) === key.get(b), dirs = A === 'pc' && B === 'pc' && /[\\/]/.test(fileOf(a)) && fileOf(a).replace(/[\\/][^\\/]*$/, '').toLowerCase() === fileOf(b).replace(/[\\/][^\\/]*$/, '').toLowerCase() && isAr(a.name + base(a)) !== isAr(b.name + base(b)); if (same || dirs || (A === 'pc' && B === 'pc' && fileOf(a).toLowerCase() === fileOf(b).toLowerCase() && JSON.stringify(a.args || 0) === JSON.stringify(b.args || 0))) maybe.push([a, b]); } });
     if (!maybe.length) return 0;
     const look = new Map(((await pv.gamesLook?.([...new Set(maybe.flat())].map((i) => ({ id: i.id, target: i.target || '', rom: i.rom || '' }))).catch(() => [])) || []).map((x) => [x.id, x]));
     for (const [a, b] of maybe) {
@@ -5003,6 +5023,7 @@ async function joinDoubles() {
       if (A !== B) { joinGames(A ? b : a, A ? a : b, n > 0); n++; continue; } // one of them only opened a folder
       if (fileOf(a).toLowerCase() === fileOf(b).toLowerCase() && JSON.stringify(a.args || 0) === JSON.stringify(b.args || 0)) { joinGames(a, b, true); n++; continue; }
       const la = look.get(a.id) || {}, lb = look.get(b.id) || {}, said = [a, b].map((i) => isAr(i.name + ' ' + fileOf(i))), ar = said[0] !== said[1] ? said : la.dir && la.dir !== lb.dir ? [la.ar, lb.ar] : [false, false];
+      if (la.dir && la.dir === lb.dir && said[0] !== said[1]) { joinGames(said[0] ? b : a, said[0] ? a : b, n > 0); n++; continue; } // in the same folder: the translation went into the game, and the other .exe is only its installer
       if (ar[0] !== ar[1]) { joinGames(ar[0] ? a : b, ar[0] ? b : a, n > 0); n++; continue; }
       if (document.querySelector('dialog[open]') || !$('#webWrap').hidden || document.hidden || window.SB_PAUSED?.() === 'game') { setTimeout(joinSoon, 60000); continue; } // not in the middle of something
       const pick = await askWhich(a, b); if (pick === 'two') { keepTwo(a, b); save(); } else if (pick) { joinGames(pick, pick === a ? b : a); n++; }
