@@ -20,15 +20,16 @@ function ctxParts(en) {
 }
 function showCtx(e, entries) {
   e.preventDefault(); { const d = window.POP?.doc(e) || document; if (ctx.ownerDocument !== d) d.body.append(ctx); }
-  ctx.innerHTML = '';
+  ctx.innerHTML = ''; const tips = new Map();
   const button = (en) => {
     const b = document.createElement('button'), { ic, text } = ctxParts(en), i = document.createElement('i'), s = document.createElement('span');
-    i.textContent = ic; i.setAttribute('aria-hidden', 'true'); s.textContent = text; s.dir = 'auto'; b.append(i, s);
+    i.textContent = ic; i.setAttribute('aria-hidden', 'true'); s.textContent = text; s.dir = 'auto'; b.append(i, s); if (en.count != null) { const n = document.createElement('small'); n.textContent = en.count; b.append(n); } { const t = tipFor(en, text); if (t) tips.set(b, t); }
     b.className = (en.danger ? 'danger ' : '') + (en.on ? 'on' : '');
     b.onclick = (ev) => { ev.stopPropagation(); if (!en.keepOpen) hideCtx(); en.run(); }; return b;
   };
   let line = false; // (a line only between two groups, never first, last or twice)
   for (const en of entries) {
+    if (en.sec) { line = false; const h = document.createElement('h6'); h.textContent = en.sec; ctx.appendChild(h); continue; }
     if (en === '-') { line = !!ctx.childElementCount; continue; }
     if (line) { ctx.appendChild(document.createElement('hr')); line = false; }
     if (en.head) { const h = document.createElement('div'); h.className = 'ctx-head'; h.innerHTML = en.head; ctx.appendChild(h); continue; }
@@ -36,7 +37,7 @@ function showCtx(e, entries) {
     ctx.appendChild(button(en));
   }
   ctx.classList.toggle('bare', ![...ctx.querySelectorAll('button > i')].some((x) => x.textContent));
-  ctx.hidden = false; ctx.scrollTop = 0;
+  ctxTips(ctx, tips); ctx.hidden = false; ctx.scrollTop = 0;
   const r = ctx.getBoundingClientRect();
   const V = ctx.ownerDocument.defaultView; ctx.style.left = Math.max(8, Math.min(e.clientX, V.innerWidth - r.width - 8)) + 'px';
   ctx.style.top = Math.max(8, Math.min(e.clientY, V.innerHeight - r.height - 8)) + 'px';

@@ -525,7 +525,7 @@ function goPage(id, filter = 'all') { if (!page(id)) return; if (id !== 'music')
 // to the top and drop the artwork you were looking at. Now the same page drawn again keeps its scroll, its background and
 // what you had selected; and while a site is open nothing behind it is drawn at all (it's drawn when you come back).
 let viewKey = '', renderWaits = false;
-const viewNow = () => [currentPageId || 'home', currentFilter, currentPageId === 'games' ? gamesTab : '', window.SB?.moodView || '', window.SB?.ratingsView || ''].join('|');
+const viewNow = () => [currentPageId || 'home', currentFilter, currentPageId === 'games' ? gamesTab + gameDev : '', window.SB?.moodView || '', window.SB?.ratingsView || ''].join('|');
 function keepPlace(draw) {
   const key = viewNow(), same = key === viewKey && view.children.length > 0;
   const at = same ? view.scrollTop : 0, f = same && view.contains(document.activeElement) ? document.activeElement : null;
@@ -832,7 +832,8 @@ function drawPage() {
     drawMusicPage();
     return;
   }
-  const cats = [...new Set(p.items.flatMap((i) => [...(i.categories || []), ...(p.type === 'games' ? i.genres || [] : [])]))];
+  const isGames = p.type === 'games', gc = isGames ? gameKinds(p) : null; // games: a few kinds, and the device on its own button
+  const cats = isGames ? gc.all : [...new Set(p.items.flatMap((i) => i.categories || []))];
   const hasRetro = p.type === 'games' && p.items.some(fromRetro);
   if (currentFilter !== 'all' && currentFilter !== '__top' && !(currentFilter === '__retro' && hasRetro) && !cats.includes(currentFilter)) currentFilter = 'all';
   const showTop = p.items.length && p.type !== 'apps' && p.type !== 'mods';
@@ -841,7 +842,7 @@ function drawPage() {
       <button class="chip ${currentFilter === 'all' ? 'on' : ''}" data-cat="all">الكل</button>
       ${showTop ? `<button class="chip ${currentFilter === '__top' ? 'on' : ''}" data-cat="__top">🏆 الأفضل</button>` : ''}
       ${hasRetro ? `<button class="chip ${currentFilter === '__retro' ? 'on' : ''}" data-cat="__retro">🕹️ ريترو</button>` : ''}
-      ${cats.map((c) => `<button class="chip ${currentFilter === c ? 'on' : ''} ${GENRES.includes(c) ? 'genre' : ''}" data-cat="${esc(c)}">${esc(c)}</button>`).join('')}
+      ${isGames ? gameKindsHtml(gc) : cats.map((c) => `<button class="chip ${currentFilter === c ? 'on' : ''} ${GENRES.includes(c) ? 'genre' : ''}" data-cat="${esc(c)}">${esc(c)}</button>`).join('')}
     </div>` : '<div style="height:10px"></div>';
 
   const addTile = `<div class="tile add" id="addTile"><div class="cover"><span class="initial">+</span></div><div class="label">إضافة</div></div>`;
@@ -855,7 +856,8 @@ function drawPage() {
   if (currentFilter === '__top') {
     view.innerHTML = chips + leaderboardHtml(p);
   } else {
-    let items = currentFilter === 'all' ? p.items : currentFilter === '__retro' ? p.items.filter(fromRetro) : p.items.filter((i) => (i.categories || []).includes(currentFilter) || (i.genres || []).includes(currentFilter));
+    let items = currentFilter === 'all' ? p.items : currentFilter === '__retro' ? p.items.filter(fromRetro) : p.items.filter((i) => (isGames ? kindsOf(i).includes(currentFilter) : (i.categories || []).includes(currentFilter)));
+    if (isGames && gameDev) items = items.filter((i) => !i.store && devOf(i) === gameDev);
     if (['games', 'apps', 'emu', 'mods'].includes(p.type)) items = [...items].sort((a, b) => (b.emuId ? 1 : 0) - (a.emuId ? 1 : 0) || String(a.name).localeCompare(String(b.name), 'ar', { numeric: true, sensitivity: 'base' }));
     // 📍 pinned ones first, in the order you pinned them
     items = [...items.filter((i) => i.pinTop).sort((a, b) => a.pinTop - b.pinTop), ...items.filter((i) => !i.pinTop)];
@@ -866,7 +868,7 @@ function drawPage() {
       body = [...groups].map(([g, list]) => `
         <div class="group-title">${esc(g)} <small>${list.length}</small></div>
         <div class="tiles ${g === 'المحاكيات' || list.every((i) => i.emuId) ? 'square' : 'portrait'}">${list.map((i) => tileHtml(i, p)).join('')}</div>`).join('') + `<div class="tiles portrait" style="margin-top:22px">${addTile}</div>`;
-    } else if (p.type === 'games' && (currentFilter === 'all' || currentFilter === '__retro')) {
+    } else if (isGames) {
       const retro = currentFilter === '__retro';
       const pinned = items.filter((i) => i.pinTop);
       const stores = items.filter((i) => i.store && !i.pinTop);
@@ -899,9 +901,10 @@ function drawPage() {
   }
 
   wireImages(view);
-  view.querySelectorAll('.chip').forEach((el) => {
-    el.onclick = () => { currentFilter = el.dataset.cat; setBackground(''); renderPage(); };
+  view.querySelectorAll('.chip[data-cat]').forEach((el) => {
+    el.onclick = () => { currentFilter = el.dataset.cat; if (isGames && ['all', '__top'].includes(currentFilter)) gameDev = ''; setBackground(''); renderPage(); };
   });
+  if (isGames) wireGameKinds(gc);
   view.querySelectorAll('[data-rate]').forEach((el) => {
     el.onclick = (e) => { e.stopPropagation(); openRater(el.dataset.rate); };
   });
@@ -3151,6 +3154,27 @@ function drawSelection() {
 // ---------- Context menu ----------
 // ---------- Game genres: filled in by themselves (Steam / Wikipedia), and you can change them ----------
 const GENRES = ['أكشن', 'مغامرة', 'آر بي جي', 'منصات', 'قتال', 'تصويب', 'سباق', 'رياضة', 'ألغاز', 'استراتيجية', 'محاكاة', 'رعب', 'حفلات', 'عالم مفتوح', 'نجاة', 'تخفي', 'موسيقى', 'روغلايك', 'أونلاين', 'عائلية', 'خفيفة', 'مستقلة', 'كوميدي', 'قصة'];
+// What the page shows of them: a few kinds, each made of the ones that belong together ("مستقلة" says who made it, not what it is, so it's in none)
+const KINDS = { 'أكشن': ['أكشن', 'قتال', 'تصويب', 'تخفي'], 'مغامرات': ['مغامرة', 'منصات', 'عالم مفتوح', 'قصة'], 'خفيفة': ['خفيفة', 'كوميدي', 'موسيقى', 'عائلية'], 'محاكاة': ['محاكاة'], 'آر بي جي': ['آر بي جي', 'روغلايك'], 'استراتيجية وألغاز': ['استراتيجية', 'ألغاز'], 'رياضة وسباق': ['رياضة', 'سباق'], 'مع الأصحاب': ['أونلاين', 'حفلات'], 'رعب ونجاة': ['رعب', 'نجاة'] };
+const KIND_OF = Object.fromEntries(Object.entries(KINDS).flatMap(([k, l]) => l.map((g) => [g, k]))), PC_DEV = 'كمبيوتر', KINDS_SHOWN = 6;
+let gameDev = ''; // the device picked on the games page ('' = all of them)
+const devOf = (i) => i.platformLabel || PC_DEV;
+// (your own categories stay as you wrote them; the device and "المتاجر" have their own places)
+const kindsOf = (i) => [...new Set([...(i.genres || []), ...(i.categories || [])].map((g) => KIND_OF[g] || (GENRES.includes(g) || g === 'المتاجر' || g === i.platformLabel ? '' : g)).filter(Boolean))];
+function gameKinds(p) {
+  const games = p.items.filter((i) => !i.store), devs = new Map(), n = new Map(); for (const i of games) devs.set(devOf(i), (devs.get(devOf(i)) || 0) + 1); if (gameDev && !devs.has(gameDev)) gameDev = '';
+  for (const i of games) { const here = !gameDev || devOf(i) === gameDev; for (const k of kindsOf(i)) n.set(k, (n.get(k) || 0) + (here ? 1 : 0)); }
+  const all = [...n.keys()], list = all.filter((k) => n.get(k) || k === currentFilter).sort((a, b) => (b in KINDS ? 0 : 1) - (a in KINDS ? 0 : 1) || n.get(b) - n.get(a)); // (your own first, then the biggest)
+  const front = list.slice(0, KINDS_SHOWN + (list.length === KINDS_SHOWN + 1 ? 1 : 0)), rest = list.slice(front.length); return { all, n, front, rest, devs: [...devs].sort((a, b) => (b[0] === PC_DEV) - (a[0] === PC_DEV) || b[1] - a[1]) };
+}
+const gameKindsHtml = (g) => { const more = g.rest.includes(currentFilter) ? currentFilter : ''; return `<i class="chip-line"></i>${g.front.map((k) => `<button class="chip ${currentFilter === k ? 'on' : ''}" data-cat="${esc(k)}">${esc(k)}<small>${g.n.get(k)}</small></button>`).join('')}
+      ${g.rest.length ? `<button class="chip pick ${more ? 'on' : ''}" data-morekinds aria-haspopup="menu">${esc(more || 'أنواع ثانية')}</button>` : ''}
+      ${g.devs.length > 1 ? `<i class="chip-line"></i><button class="chip pick ${gameDev ? 'on' : ''}" data-gamedev aria-haspopup="menu">${esc(gameDev || 'كل الأجهزة')}</button>` : ''}`; };
+function wireGameKinds(g) {
+  const under = (b, l) => { const r = b.getBoundingClientRect(); setTimeout(() => showCtx({ preventDefault() {}, clientX: document.documentElement.dir === 'rtl' ? r.right - 220 : r.left, clientY: r.bottom + 6 }, l), 0); }, go = () => { setBackground(''); renderPage(); };
+  view.querySelector('[data-morekinds]')?.addEventListener('click', (e) => under(e.currentTarget, g.rest.map((k) => ({ label: k, ic: currentFilter === k ? '✅' : '', count: g.n.get(k), run: () => { currentFilter = k; go(); } }))));
+  view.querySelector('[data-gamedev]')?.addEventListener('click', (e) => under(e.currentTarget, [{ label: 'كل الأجهزة', ic: gameDev ? '' : '✅', run: () => { gameDev = ''; go(); } }, '-', ...g.devs.map(([d, n]) => ({ label: d, ic: gameDev === d ? '✅' : '', count: n, run: () => { gameDev = d; if (currentFilter === '__top') currentFilter = 'all'; go(); } }))]));
+}
 let genreBusy = false;
 async function fillGenres() {
   if (genreBusy || !inElectron) return; genreBusy = true;
@@ -3169,8 +3193,8 @@ function editGenres(item) {
   const d = document.createElement('dialog'); d.className = 'genre-dlg';
   const cur = new Set(item.genres || []);
   const draw = () => {
-    d.innerHTML = `<h2>🏷 تصنيف ${esc(item.name)}</h2><p class="hint">اختر لين 3 (أو أكثر لو تبي)</p>
-      <div class="genre-pick">${GENRES.map((g) => `<button class="chip ${cur.has(g) ? 'on' : ''}" data-g="${esc(g)}">${esc(g)}</button>`).join('')}</div>
+    d.innerHTML = `<h2>🏷 تصنيف ${esc(item.name)}</h2><p class="hint">العنوان هو اللي يطلع فوق في صفحة الألعاب، واللي جنبه تفاصيله. اختر لين ٣</p>
+      ${[...Object.entries(KINDS), ['غيرها', GENRES.filter((g) => !KIND_OF[g])]].map(([k, l]) => `<div class="genre-row"><b>${esc(k)}</b><div class="genre-pick">${l.map((g) => `<button class="chip ${cur.has(g) ? 'on' : ''}" data-g="${esc(g)}">${esc(g)}</button>`).join('')}</div></div>`).join('')}
       <div class="actions"><button class="btn ghost" data-x>إلغاء</button><button class="btn primary" data-ok>حفظ</button></div>`;
     d.querySelectorAll('[data-g]').forEach((b) => b.onclick = () => { const g = b.dataset.g; cur.has(g) ? cur.delete(g) : cur.add(g); draw(); });
     d.querySelector('[data-x]').onclick = () => d.close();
