@@ -1710,7 +1710,7 @@ pv.onWebPopup?.((u) => {
 // the page crashed: the same show again, at your minute. More than three times in two minutes: only when you ask
 let crashes = [];
 function wvCrash() {
-  const item = openItem, again = () => { if (openItem === item) openWeb(item, true); }; if (window.wvOff && window.wvOff !== 'win') attachWatch(true);
+  const item = openItem, full = wvBody().classList.contains('wv-full'), again = () => { if (openItem !== item) return; openWeb(item, true); if (!full) return; let n = 0; const t = setInterval(() => { if (openItem !== item || ++n > 20) return clearInterval(t); if (window.__wvVideo?.wcId === wvTab() && window.__wvVideo.st?.playing) { clearInterval(t); wvFill?.(true); } }, 1500); }; // (it filled the screen: it does again once it plays) if (window.wvOff && window.wvOff !== 'win') attachWatch(true);
   crashes = crashes.filter((t) => Date.now() - t < 120000); if (crashes.push(Date.now()) > 3) return wvAsk('↻ الصفحة تطيح كل شوي، جرّبها مرة ثانية', () => { crashes = []; again(); });
   setTimeout(again, 700);
 }
@@ -2072,7 +2072,7 @@ async function launchItemNow(item) {
   if (!err && isGame) { setTimeout(() => pv.restStart?.(item.name), 1500); dcGame(item); }
 }
 
-let videoPoll = null, introPoll = null, wvKeep = null, wvFill = null;
+let videoPoll = null, eyePoll = null, introPoll = null, wvKeep = null, wvFill = null;
 // ---------- ✨ The picture: how sharp, and the site's highest quality by itself (quality.js) ----------
 // How strong it gets goes by the PC: main.js tries it out once (look:try), and only what this PC manages is offered. 'auto' takes
 // the best of it. Off while a game runs (the video on the second screen), so nothing is taken from the game
@@ -2098,7 +2098,7 @@ setTimeout(async function go() { // by itself the first time, when nothing else 
   if (document.hidden || !document.hasFocus() || window.SB_PAUSED?.() || !$('#webWrap').hidden || musWv || vqGame || document.body.classList.contains('playing-video') || (await pv.gpuDue?.().catch(() => false))) return void setTimeout(go, 60000);
   if (!(await vqTry())) setTimeout(go, 600000);
 }, 40000);
-pv.onRest?.((m) => { vqGame = m === 'game'; if (openItem) wvLook(); }); pv.restGet?.().then((m) => { vqGame = !!m; }).catch(() => {});
+pv.onRest?.((m) => { vqGame = m === 'game'; if (openItem) { wvLook(); pv.videoMend?.(wvTab(), 0); } }); pv.restGet?.().then((m) => { vqGame = !!m; }).catch(() => {});
 // ---------- Where you stopped, page by page ----------
 // Every page you watch something on keeps its own minute (item.spots), so one site can hold many shows and films, and going
 // to the front page, a search or another title doesn't lose the one you were on.
@@ -2498,6 +2498,29 @@ function openWeb(item, go) { // go: starts playing by itself
     if (st && st.playing && item._away !== 'look') watchAdd(item, 2);
     epButtons(st);
   }, 2000);
+
+  // the picture gone black while the sound goes on: noticed by itself and brought back, the lightest way first (see video:seen in main.js):
+  // drawn again, then decoded anew, then the page opened again at your minute. A scene that really is dark is left alone
+  let eyeBusy = false, eyeBad = 0, eyeDark = 0, eyeStep = 0, eyeLast = null, eyeAt = 0, eyeRest = 0, eyeOk = 0; clearInterval(eyePoll);
+  const mend = async (hard) => {
+    eyeBad = eyeDark = 0; eyeLast = null; eyeStep++; eyeAt = Date.now() + 3000; if (eyeStep < 3) return pv.videoMend(wcId, eyeStep, !!hard).catch(() => null);
+    eyeStep = 0; if (Date.now() - (item._eyeOpen || 0) < 5 * 60000) { eyeRest = Date.now() + 5 * 60000; return; } // (opened again a moment ago and still black: it isn't us)
+    item._eyeOpen = Date.now(); pv.log('web: the picture stays black, opening the page again'); lastVideoState?.(); save(); wvCrash();
+  };
+  $('#wvBlack').onclick = () => { eyeRest = 0; item._eyeOpen = 0; toast('أرجّع الصورة…', 2500); if (Date.now() - eyeOk < 60000) eyeStep = 2; else if (!eyeStep) eyeStep = 1; eyeOk = Date.now(); mend(true); }; // (pressed again within a minute: the page opens again)
+  eyePoll = setInterval(async () => {
+    if (openItem !== item || !wv.isConnected) return clearInterval(eyePoll);
+    const now = Date.now(); if (eyeBusy || !wcId || now < eyeAt || now < eyeRest || zoomOn || pend || (window.wvOff && window.wvOff !== 'win') || window.SB_PAUSED?.() === 'game') return;
+    const st = window.__wvVideo?.wcId === wcId ? window.__wvVideo.st : null; if (!st?.playing || st.d < 120) { eyeLast = null; return; }
+    eyeBusy = true; eyeAt = now + (eyeBad || eyeDark || eyeStep ? 2500 : 8000);
+    try {
+      const s = await pv.videoSeen(wcId).catch(() => null), was = eyeLast; if (openItem !== item) return; eyeLast = s?.playing ? { ...s, at: Date.now() } : null; if (!s?.playing || !was) return;
+      const stuck = s.n >= 0 && s.n === was.n && s.t - was.t > 1.5, black = s.shown >= 0 && s.shown < 14 && s.big; // (its pictures stopped while the sound goes on | nothing on the screen)
+      if (stuck || (black && s.lum > 45)) eyeBad++; else eyeBad = 0; eyeDark = black && !eyeBad ? eyeDark + 1 : 0;
+      if (!stuck && s.shown >= 14) { if (eyeStep) pv.log('web: the picture is back, step ' + eyeStep); eyeStep = 0; }
+      if (eyeBad >= 2 || eyeDark >= 20) await mend(); // (dark in the player too: only after almost a minute of nothing at all)
+    } finally { eyeBusy = false; }
+  }, 1000);
 
   // ⏭ skip intro: while an episode plays, a fingerprint of the picture every second (first 11 minutes). After two
   // episodes of a show the intro is known, and from then on a button jumps over it. Runs on the second screen too

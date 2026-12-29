@@ -3439,6 +3439,31 @@ const HASH_JS = `(() => {
   } catch (e) { window.__sbHashBad = true; out.bad = true; }
   return out;
 })()`;
+// ---------- The picture went black while the sound goes on ----------
+// It happens when a game takes over the screen or the memory: nothing crashes and the minute goes on, but the picture is gone and nothing
+// brings it back. Two looks a few seconds apart are compared: what the player has (light or dark, and do its pictures still move on) and
+// what the tab shows. app.js decides (see "eye" there), and video:mend repairs it: 1 draws it all again, 2 also makes the player decode anew
+const SEEN_JS = `(() => { ${PICK_VIDEO}
+  if (!v || !v.videoWidth) return null; const b = v.getBoundingClientRect(), o = { t: v.currentTime, playing: !v.paused && !v.ended && !v.seeking && v.readyState >= 3, n: v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality().totalVideoFrames : -1, big: b.width >= innerWidth * .55 && b.height >= innerHeight * .55, lum: -1 };
+  if (o.playing && !window.__sbSeenBad) try { const c = window.__sbSeenC ||= document.createElement('canvas'); c.width = 16; c.height = 9; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(v, 0, 0, 16, 9); const d = x.getImageData(0, 0, 16, 9).data; let m = 0; for (let i = 0; i < d.length; i += 4) m = Math.max(m, d[i], d[i + 1], d[i + 2]); o.lum = m; } catch { window.__sbSeenBad = true; }
+  return o; })()`;
+ipcMain.handle('video:seen', async (_e, wcId) => {
+  const wc = webContents.fromId(wcId); if (!wc || wc.isDestroyed()) return null; const host = BrowserWindow.fromWebContents(wc.hostWebContents || wc); if (host && (host.isMinimized() || !host.isVisible())) return null; // (nobody sees it)
+  const r = await eachFrame(wcId, (f) => f.executeJavaScript(SEEN_JS)); if (!r?.playing) return r; r.shown = -1;
+  try { const b = await wc.executeJavaScript('[innerWidth, innerHeight]'), [w, h] = b || [0, 0]; if (!(w > 100 && h > 100)) return r;
+    const img = await Promise.race([wc.capturePage({ x: Math.round(w * .3), y: Math.round(h * .3), width: Math.round(w * .4), height: Math.round(h * .4) }), nap(3000)]); if (!img || img.isEmpty()) return r;
+    const p = img.resize({ width: 32, height: 18, quality: 'low' }).toBitmap(); let m = 0; for (let i = 0; i + 3 < p.length; i += 4) m = Math.max(m, p[i], p[i + 1], p[i + 2]); r.shown = m; } catch {}
+  return r;
+});
+const redraw = (win, hard) => { try { if (!win || win.isDestroyed()) return; win.webContents.invalidate(); if (hard && win.isFullScreen()) { win.setFullScreen(false); setTimeout(() => { try { win.setFullScreen(true); } catch {} }, 250); } else if (hard && win.isMaximized()) { win.unmaximize(); setTimeout(() => { try { win.maximize(); } catch {} }, 250); } else if (!win.isMaximized() && !win.isFullScreen() && !win.isMinimized()) { const [w, h] = win.getSize(); win.setSize(w, h + 1); setTimeout(() => { try { const s = win.getSize(); if (s[0] === w && s[1] === h + 1) win.setSize(w, h); } catch {} }, 120); } } catch {} }; // (by itself it never comes to the front, so the game keeps the screen; hard = you pressed the button)
+ipcMain.handle('video:mend', async (_e, wcId, step, hard) => {
+  const wc = webContents.fromId(wcId); if (!wc || wc.isDestroyed()) return false; const host = BrowserWindow.fromWebContents(wc.hostWebContents || wc); redraw(host, !!hard); try { wc.invalidate(); } catch {} if (!step) return true;
+  let st = {}; try { st = app.getGPUFeatureStatus(); } catch {} log('web: the picture is black, step', step, 'drawing', st.gpu_compositing || '?', 'video', st.video_decode || '?', vulkan ? 'vulkan' : 'usual', 'free memory', Math.round(require('os').freemem() / 1048576) + 'MB', 'game', restState.exe || 'no');
+  if (fillOn.has(wcId)) { await videoFill(wcId, false); await videoFill(wcId, true); }
+  return eachFrame(wcId, (f) => f.executeJavaScript(`(() => { ${PICK_VIDEO} if (!v) return null; const was = v.style.getPropertyValue('display'), pr = v.style.getPropertyPriority('display'); v.style.setProperty('display', 'none', 'important'); void v.offsetHeight; setTimeout(() => { if (was) v.style.setProperty('display', was, pr); else v.style.removeProperty('display'); }, 40); ${step > 1 ? 'v.currentTime = Math.max(0, v.currentTime - .4);' : ''} return true; })()`));
+});
+app.whenReady().then(() => screen.on('display-metrics-changed', () => { if (restState.web) setTimeout(() => redraw(mainWin), 1500); })); // a game changed the screen under the video
+
 ipcMain.handle('video:hash', async (_e, wcId) => {
   const r = await eachFrame(wcId, (f) => f.executeJavaScript(HASH_JS));
   if (!r || !r.playing || r.g || r.busy) return r;
