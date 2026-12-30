@@ -581,7 +581,7 @@
     "إضافة للشاشة الرئيسية":"Add to Home Screen",
     "ويصير مثل تطبيق. ولو تغيّر عنوان الكمبيوتر، الصفحة نفسها تعرض لك الرابط الثابت (باسم جهازك) عشان ما تحتاج تصوّر من جديد.":"and it becomes like an app. If the PC's address changes, the page itself shows you the fixed link (with your PC's name) so you don't need to scan again.",
     "الرابط الثابت":"Fixed link",
-    "كل جوال أو جهاز يتحكم الحين بينطرد، والرابط القديم يوقف. الرابط الجديد يوصلك في تنبيهات الجوال وتلقاه هنا. أكمّل؟":"Every phone or device controlling it now gets kicked out, and the old link stops. The new link reaches you in phone alerts and you'll find it here. Continue?",
+    "كل جوال أو جهاز يتحكم الحين بينطرد، والرابط القديم يوقف. الرابط الجديد تلقاه هنا. أكمّل؟":"Every phone or device controlling it now gets kicked out, and the old link stops. You'll find the new link here. Continue?",
     "هذا الرابط يشتغل من أي مكان (البرنامج لازم يكون شغّال على الكمبيوتر). الصور والحلقات تفتح بس على شبكة البيت.":"This link works from anywhere (the app must be running on the PC). Pictures and episodes open only on the home network.",
     "نزّل تطبيق":"Install the app",
     "مجاني، آيفون وأندرويد)، اضغط":"free, iPhone and Android), press",

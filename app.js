@@ -4391,7 +4391,7 @@ async function drawRemote(r) {
   r ||= await pv.remoteInfo();
   $('#remoteOn').checked = !!r.on;
   $('#remoteBox').innerHTML = r.on ? `<div class="share-body"><div class="qr">${r.qr || ''}</div><div><p class="hint">صوّره بكاميرا الجوال، أو افتح:</p><b dir="ltr" class="share-url">${esc(r.url || '')}</b><p class="hint">نصيحة: من الجوال اضغط "إضافة للشاشة الرئيسية" ويصير مثل تطبيق. ولو تغيّر عنوان الكمبيوتر، الصفحة نفسها تعرض لك الرابط الثابت (باسم جهازك) عشان ما تحتاج تصوّر من جديد.</p>${r.fixed ? `<p class="hint">الرابط الثابت: <b dir="ltr">${esc(r.fixed)}</b></p>` : ''}<button class="btn ghost sm" id="remoteNew">🚫 اطرد كل الأجهزة (رابط جديد)</button></div></div>` : '';
-  $('#remoteNew')?.addEventListener('click', async () => { if (!confirm('كل جوال أو جهاز يتحكم الحين بينطرد، والرابط القديم يوقف. الرابط الجديد يوصلك في تنبيهات الجوال وتلقاه هنا. أكمّل؟')) return; drawRemote(await pv.remoteNewKey()); toast('🚫 انطردت كل الأجهزة، وهذا رابطك الجديد'); });
+  $('#remoteNew')?.addEventListener('click', async () => { if (!confirm('كل جوال أو جهاز يتحكم الحين بينطرد، والرابط القديم يوقف. الرابط الجديد تلقاه هنا. أكمّل؟')) return; drawRemote(await pv.remoteNewKey()); toast('🚫 انطردت كل الأجهزة، وهذا رابطك الجديد'); });
   $('#remoteNetOn').checked = !!r.net; $('#remoteNetOn').disabled = !r.on;
   $('#remoteNetBox').innerHTML = r.on && r.net ? `<div class="share-body"><div class="qr">${r.netQr || ''}</div><div><p class="hint">هذا الرابط يشتغل من أي مكان (البرنامج لازم يكون شغّال على الكمبيوتر). الصور والحلقات تفتح بس على شبكة البيت.</p><b dir="ltr" class="share-url">${esc(r.netUrl || '')}</b></div></div>` : '';
   remoteNet(r.on && r.net, r.key);
@@ -4485,7 +4485,7 @@ function remoteNet(on, key) {
   rnet?.close();
   const o = { key, ws: null, closed: false, heard: 0, probed: 0, close() { this.closed = true; try { this.ws?.close(); } catch {} } };
   rnet = o;
-  const me = 'sbr-' + key;
+  let me = '', lock = null; const took = new Map(); // (questions already answered: the same one sent again by someone in the middle is dropped)
   const say = (dst, sb) => o.ws?.readyState === 1 && o.ws.send(JSON.stringify({ type: 'CANDIDATE', dst, payload: { type: 'data', candidate: { candidate: '', sdpMid: '0', sdpMLineIndex: 0 }, sb, connectionId: 'sb' } }));
   // every few seconds: "I'm here"; every half a minute a note to ourselves through the server: when it doesn't come
   // back the line is dead even if it looks open (the PC slept, the network changed), so it's opened again
@@ -4506,16 +4506,17 @@ function remoteNet(on, key) {
       if (m.type === 'OPEN') pv.log('phone remote: reachable from anywhere');
       else if (m.type === 'ID-TAKEN') { ws.onclose = null; ws.close(); setTimeout(connect, 8000); }
       else if (m.type === 'CANDIDATE' && m.payload?.sb?.t === 'api') {
-        const q = m.payload.sb;
+        const b = m.payload.sb, id = String(b.id); let q; try { q = await lock.open(b.e, 'q' + id); } catch { return; } // not locked with our key: not from your phone
+        const now = Date.now(); if (took.has(id)) return; took.set(id, now); for (const [k, at] of took) { if (now - at < 700000) break; took.delete(k); }
         if (!remoteNet.seen) { remoteNet.seen = true; pv.log('phone remote: first call from anywhere (' + q.kind + ')'); }
-        const r = q.kind === 'rtc' ? await rtcAnswer(q.body).catch((e) => ({ ok: false, msg: e.message })) : await pv.remoteCall(q.kind, q.body).catch(() => ({ ok: false }));
-        const txt = JSON.stringify(r), size = 12000, n = Math.max(1, Math.ceil(txt.length / size));
-        for (let i = 0; i < n; i++) say(m.src, { t: 'res', id: q.id, i, n, d: txt.slice(i * size, (i + 1) * size) }); // on the line that is open now (it may have been reopened while the PC was working on the answer)
+        const r = !(Math.abs(now - q.at) < 300000) ? { clock: now } : q.kind === 'rtc' ? await rtcAnswer(q.body).catch((e) => ({ ok: false, msg: e.message })) : await pv.remoteCall(q.kind, q.body).catch(() => ({ ok: false }));
+        const txt = await lock.seal(r, 'r' + id, q.z), size = 12000, n = Math.max(1, Math.ceil(txt.length / size));
+        for (let i = 0; i < n; i++) say(m.src, { t: 'res', id, i, n, d: txt.slice(i * size, (i + 1) * size) }); // on the line that is open now (it may have been reopened while the PC was working on the answer)
       }
     };
     ws.onclose = () => { ws.onclose = null; if (!o.closed) setTimeout(connect, 3000); };
   };
-  connect();
+  SBLine(key).then((l) => { lock = l; me = l.id; connect(); }).catch((e) => pv.log('phone remote: ' + e.message));
 }
 setTimeout(() => { if (inElectron) pv.remoteInfo().then((r) => remoteNet(r.on && r.net, r.key)).catch(() => {}); }, 6000);
 $('#remoteOn').onchange = async () => { const r = await pv.remoteSet($('#remoteOn').checked); drawRemote(r); pushRemote(); };
