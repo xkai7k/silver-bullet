@@ -78,6 +78,7 @@
         <button class="btn ghost icon" id="wvOut" title="الفيديو بس، في نافذة صغيرة فوق كل شي"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.500" y="5" width="17" height="14" rx="2.500"/><rect x="11.500" y="11.500" width="6.500" height="5" rx="1" fill="currentColor" stroke="none"/></svg></button>
         <button class="btn ghost" id="wvSplit" title="نافذة لحالها: اسحبها من فوق ووديها وين ما تبي، أو للشاشة الثانية. تقدر بعد تمسك الشريط وتسحبه"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.500" y="8" width="12.500" height="11.500" rx="2"/><path d="M8.500 8V6.500a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H16M3.500 11.500H16"/></svg><span>افصلها</span></button>
       </div>
+      <button class="btn ghost icon" id="wvSite" title="السماح والرفض لهالموقع: التتبع والإعلانات وحفظ الباسورد"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.500l7 2.500v5.500c0 4.500-3 7.500-7 9-4-1.500-7-4.500-7-9V6z"/><path d="M9 12l2.200 2.200L15.200 10"/></svg></button>
       <button class="btn primary icon" id="wvFull" title="ملء الشاشة على أي موقع (F11، وEsc يرجّعك)"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
       <button class="btn ghost icon" id="wvMore" title="المزيد" aria-haspopup="true" aria-expanded="false"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor" stroke="none"><circle cx="6" cy="12" r="1.700"/><circle cx="12" cy="12" r="1.700"/><circle cx="18" cy="12" r="1.700"/></svg></button>
       <div id="wvMenu" hidden>
@@ -288,6 +289,8 @@
         <div class="set-row"><span class="st"><b>زر نافذة الأغنية</b><small>تطلع تحت يمين من أي مكان، حتى وأنت تلعب</small></span><button type="button" class="btn ghost sm" id="advSongKey" dir="ltr"></button></div>
         <label class="check"><input type="checkbox" id="advSongPeek"><span class="st"><b>نافذة الأغنية لما تطلع من البرنامج</b><small>تطلع لك تحت يمين، وتسحبها أو تخبّيها على الجنب بالسهم</small></span></label>
         <label><span class="st"><b>لما تقفل البرنامج</b><small>يبقى شعاره جنب الساعة والأغاني شغالة، أو يقفل نهائي</small></span><select id="advOnClose"><option value="">اسألني</option><option value="tray">يبقى تحت يمين</option><option value="quit">يقفل</option></select></label>
+        <div class="set-row"><span class="st"><b>باسورداتك</b><small>يحفظها مشفّرة ويعبّيها في المواقع داخل البرنامج، وتنقلها من Brave</small></span><button type="button" class="btn ghost sm" id="advLogins">افتحها</button></div>
+        <div class="set-row"><span class="st"><b>السماح والرفض للمواقع</b><small>غيّر قرارك في التتبع وحفظ الباسورد لأي موقع</small></span><button type="button" class="btn ghost sm" id="advSites">افتحها</button></div>
         <label class="check"><input type="checkbox" id="advSpWeb"><span class="st"><b>سبوتيفاي من Brave</b><small>يفتح في Brave بدل تطبيقه، عشان يحجب إعلاناته</small></span></label>
       </div>
       <div class="set-sec"><h4>ديسكورد</h4>
@@ -351,7 +354,9 @@
   <script src="lately.js"></script>
   <script src="sb.js"></script>
   <script src="profile.js"></script>
+  <script src="siteperm.js"></script>
   <script src="browserpage.js"></script>
+  <script src="loginpage.js"></script>
   <script src="pad.js"></script>
   <script src="party.js"></script>
   <script src="deck.js"></script>

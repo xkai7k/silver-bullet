@@ -2448,6 +2448,9 @@ function hookDock(w) {
 }
 app.on('will-quit', () => { try { dockProc?.stdin.end(); } catch {} });
 
+// your passwords for the sites inside the app (logins.js)
+const logins = require('./logins')({ app, ipcMain, dialog, log, win: () => mainWin, session: () => session.fromPartition('persist:preview'), test: TEST_COPY });
+
 // the browser page: your real browser inside the app (browse.js)
 const realBrowser = require('./browse')({ app, ipcMain, screen, log, win: () => mainWin, away: () => hiddenNow() });
 
@@ -4782,6 +4785,13 @@ ipcMain.handle('clip:write', async (_e, text) => { try { await require('electron
 const trackAsk = (() => {
   const f = path.join(app.getPath('userData'), 'track-no.json'), no = new Set(readJson(f) || []), on = new Map();
   ipcMain.handle('track:answer', (_e, h, yes) => { const c = on.get(h); on.delete(h); log('tracking:', h, yes ? 'you agreed' : yes === false ? 'you said no' : 'not answered'); if (yes === false) { no.add(h); writeJson(f, [...no]); } if (yes && adBlocker && !adBlocker.isOff('https://' + h)) { adBlocker.toggle('https://' + h); try { if (c && !c.isDestroyed()) c.reload(); } catch {} } return true; });
+  // what you decided for each site, and changing it: t = tracking and ads (ask | no | yes), p = keeping its password (ask | no)
+  ipcMain.handle('site:perm', (_e, h, k, v) => {
+    const bare = (x) => String(x).replace(/^www\./, ''), ok = (x) => /^[a-z0-9.-]+(:\d+)?$/i.test(x || ''), name = bare(h || '').replace(/:\d+$/, '');
+    if (ok(h) && k === 't') { no.delete(name); if (v === 'no') no.add(name); writeJson(f, [...no]); if (adBlocker && adBlocker.isOff('https://' + name) !== (v === 'yes')) adBlocker.toggle('https://' + name); }
+    if (ok(h) && k === 'p') logins.never.set(bare(h), v === 'no');
+    const offs = adBlocker?.offs() || [], nv = logins.never.list(); return [...new Set([...no, ...offs, ...nv])].sort().map((x) => ({ h: x, t: offs.includes(x) ? 'yes' : no.has(x) ? 'no' : 'ask', p: nv.includes(x) ? 'no' : 'ask' }));
+  });
   return { said: (h) => no.has(h) || on.has(h), ask(h, c, t) { on.set(h, c); log('tracking:', h, 'says it needs it:', t.replace(/\s+/g, ' ').slice(0, 90)); try { mainWin?.webContents.send('track:ask', h); } catch {} } };
 })();
 ipcMain.handle('web:openExternal', (_e, url) => { try { if (/^https?:\/\//i.test(String(url))) { shell.openExternal(String(url)); return true; } } catch {} return false; });
@@ -4789,7 +4799,7 @@ ipcMain.handle('web:openExternal', (_e, url) => { try { if (/^https?:\/\//i.test
 // Only one Preview window: opening it again just brings the existing one to the front.
 const gotLock = !isSecondCopy;
 if (!gotLock) app.quit();
-const MAIN_FILES = ['main.js', 'guard.js', 'notrack.js', 'browse.js', 'spquiet.js', 'noads.js', 'adblock.js', 'adengine.js', 'adpre.js', 'engine.js', 'engineswap.js', 'preload.js', 'roms.js', 'retronames.js', 'modkit.js', 'bioskit.js', 'boot.js', 'remote.js', 'line.js', 'torrent.js', 'deals.js', 'webfix.js', 'quality.js', 'songs.js', 'songsrc.js', 'discord.js', 'keep.js'];
+const MAIN_FILES = ['main.js', 'guard.js', 'notrack.js', 'browse.js', 'logins.js', 'spquiet.js', 'noads.js', 'adblock.js', 'adengine.js', 'adpre.js', 'engine.js', 'engineswap.js', 'preload.js', 'roms.js', 'retronames.js', 'modkit.js', 'bioskit.js', 'boot.js', 'remote.js', 'line.js', 'torrent.js', 'deals.js', 'webfix.js', 'quality.js', 'songs.js', 'songsrc.js', 'discord.js', 'keep.js'];
 const codeStamp = () => MAIN_FILES.map((f) => { try { return fs.statSync(path.join(SRC_DIR, f)).size + ':' + Math.round(fs.statSync(path.join(SRC_DIR, f)).mtimeMs / 1000); } catch { return 0; } }).join();
 function copyPageFiles() { // html / css / js / ps from the project folder into the running app
   if (path.resolve(SRC_DIR) === path.resolve(__dirname)) return;

@@ -1715,7 +1715,7 @@ pv.onWebDead?.((h) => {
 // a site that says it won't work without tracking you: your word, for that site alone
 pv.onTrackAsk?.((h) => {
   const d = document.createElement('dialog'); d.className = 'trk-ask'; let said;
-  d.innerHTML = `<h2>هالموقع ما يشتغل إلا بالتتبع</h2><p class="hint"><bdi dir="ltr">${esc(h)}</bdi></p><p class="hint">لو وافقت، يرجع التتبع والإعلانات لهالموقع بس، والباقي يبقى محجوب. وتقدر ترجّع الحجب من ⋯ ثم حاجب الإعلانات.</p><div class="actions"><button type="button" class="btn ghost" data-y>أوافق</button><button type="button" class="btn primary" data-n>لا، خلّه محجوب</button></div>`;
+  d.innerHTML = `<h2>هالموقع ما يشتغل إلا بالتتبع</h2><p class="hint"><bdi dir="ltr">${esc(h)}</bdi></p><p class="hint">لو وافقت، يرجع التتبع والإعلانات لهالموقع بس، والباقي يبقى محجوب. وتقدر تغيّر قرارك من زر الدرع فوق يسار.</p><div class="actions"><button type="button" class="btn ghost" data-y>أوافق</button><button type="button" class="btn primary" data-n>لا، خلّه محجوب</button></div>`;
   d.querySelector('[data-y]').onclick = () => { said = true; d.close(); }; d.querySelector('[data-n]').onclick = () => { said = false; d.close(); };
   d.addEventListener('close', () => { pv.trackAnswer(h, said); d.remove(); if (said) toast('وافقت، أفتح الموقع من جديد', 3500); }); document.body.append(d); d.showModal(); d.querySelector('[data-n]').focus();
 });
@@ -2587,6 +2587,7 @@ function openWeb(item, go) { // go: starts playing by itself
   const shieldTag = (r) => { const b = $('#wvShield'); if (b) { b.querySelector('em').textContent = r?.off ? 'مطفي هنا' : 'شغّال'; b.classList.toggle('on', !!r?.off); } }, shieldUrl = () => { try { return wv.getURL(); } catch { return ''; } };
   $('#wvMore').onpointerdown = () => { pv.adsOff?.(shieldUrl()).then(shieldTag).catch(() => {}); };
   $('#wvShield').onclick = async () => { const r = await pv.adsOff?.(shieldUrl(), true).catch(() => null); if (!r) return; shieldTag(r); toast(r.off ? 'وقّفت الحاجب لهالموقع، أفتحه من جديد' : 'رجّعت الحاجب لهالموقع', 3500); $('#wvReload').click(); };
+  $('#wvSite').onclick = () => window.SitePerm?.open(shieldUrl());
   $('#wvHome').onclick = () => goTo(siteNow(item.target));
   $('#wvExternal') && ($('#wvExternal').onclick = () => { let u = ''; try { u = wv.getURL(); } catch {} if (!/^https?:/i.test(u)) return toast('ما فيه صفحة أفتحها'); pv.openExternal(u); toast('🌐 فتحتها في متصفحك — كمّل التحقق هناك'); });
   $('#wvZoom').onclick = () => {

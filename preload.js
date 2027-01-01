@@ -224,6 +224,8 @@ contextBridge.exposeInMainWorld('api', {
   lookHeavy: (px, part) => ipcRenderer.send('look:heavy', px, part),
   webPeek: (id) => ipcRenderer.send('web:peek', id),
   onWebFill: (cb) => ipcRenderer.on('web:fill', (_e, w) => cb(w)),
+  logins: (what, ...a) => ipcRenderer.invoke('login:' + (/^(list|set|import|wipe|answer)$/.test(what) ? what : 'list'), ...a), onLoginAsk: (cb) => ipcRenderer.on('login:ask', (_e, o) => cb(o)),
+  sitePerm: (h, k, v) => ipcRenderer.invoke('site:perm', h, k, v),
   onTrackAsk: (cb) => ipcRenderer.on('track:ask', (_e, h) => cb(h)), trackAnswer: (h, yes) => ipcRenderer.invoke('track:answer', h, yes),
   onWebPopup: (cb) => ipcRenderer.on('web:popup', (_e, u) => cb(u)),
   fullscreen: (on) => ipcRenderer.invoke('win:fullscreen', on),

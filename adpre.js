@@ -7,3 +7,20 @@
   const soon = () => { t ||= setTimeout(() => (window.requestIdleCallback || setTimeout)(look), runs < 3 ? 400 : 4000); };
   window.addEventListener('DOMContentLoaded', () => { look(); new MutationObserver(soon).observe(document.documentElement, { childList: true, subtree: true }); }, { once: true });
 })();
+// Your sign-ins (logins.js): pressing the sign-in box puts your name and password in, and a new one you type is offered to be kept. This runs out of the page's reach
+(() => {
+  if (!/^https?:$/.test(location.protocol) || window.top !== window) return; const { ipcRenderer } = require('electron'), all = (q, r = document) => [...r.querySelectorAll(q)];
+  const seen = (e) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 20 && r.height > 8 && s.visibility !== 'hidden' && Number(s.opacity) > .1; }, pass = (r) => all('input[type=password]', r).filter(seen), TXT = 'input:not([type]),input[type=text],input[type=email],input[type=tel]';
+  const nameOf = (p) => { const l = all(TXT + ',input[type=password]', p.form || document).filter((x) => x === p || (x.type !== 'password' && seen(x))), i = l.indexOf(p); return i > 0 ? l[i - 1] : null; };
+  const isName = (e) => e.matches?.(TXT) && (/username/.test(e.autocomplete || '') || /(^|[^a-z])(user|login|identifier|account)|userloginid|username/i.test(e.name + ' ' + e.id) || pass(e.form || document).some((p) => nameOf(p) === e));
+  const set = (e, v) => { if (!e || !v || e.value === v) return; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, v); for (const t of ['input', 'change']) e.dispatchEvent(new Event(t, { bubbles: true })); };
+  let busy = false; const press = async (ev) => {
+    const e = ev.composedPath?.()[0]; if (!ev.isTrusted || busy || !(e instanceof HTMLInputElement) || e.value || e.readOnly || e.disabled) return; const isP = e.type === 'password'; if (!isP && !isName(e)) return; if (isP && /new-password/.test(e.autocomplete || '')) return;
+    const p = isP ? e : pass(e.form || document).find((x) => nameOf(x) === e); if (pass((p || e).form || document).length > 1) return; busy = true; try { const r = await ipcRenderer.invoke('login:fill', p ? 'both' : 'name'); if (r) { const n = isP ? nameOf(p) : e; if (n && !n.value) set(n, r.u); if (p) set(p, r.p); } } catch {} busy = false;
+  };
+  document.addEventListener('click', press, true);
+  let name = ''; try { name = sessionStorage.getItem('__sbn') || ''; } catch {} let last = '';
+  const typed = () => { const l = pass(document).filter((x) => x.value); if (!l.length) { const n = all(TXT).filter((x) => seen(x) && x.value && isName(x))[0]; if (n) { name = n.value; try { sessionStorage.setItem('__sbn', name); } catch {} } return; } const p = l[l.length - 1]; if (l.length > 1 && l[l.length - 2].value !== p.value) return; const u = nameOf(l[0])?.value || name, k = u + '\n' + p.value; if (k === last) return; last = k; ipcRenderer.send('login:typed', { u, p: p.value }); };
+  document.addEventListener('submit', typed, true); document.addEventListener('keydown', (e) => { if (e.isTrusted && e.key === 'Enter' && e.target instanceof HTMLInputElement) typed(); }, true);
+  document.addEventListener('click', (e) => { if (e.isTrusted && e.target.closest?.('button,[type=submit],[role=button]')) typed(); }, true);
+})();

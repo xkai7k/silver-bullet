@@ -2,7 +2,7 @@
 // 2) a website's view never gets more than a website needs. 3) a window of the app never turns into a website. 4) what's private is kept scrambled on
 // the disk with Windows' own lock for this account (DPAPI), so the file is no use to another account or another PC.
 const fs = require('fs'), path = require('path'), { fileURLToPath } = require('url');
-const OPEN = new Set(['adblock:page', 'adblock:names']); // (what the ad blocker's small script asks from inside a site)
+const OPEN = new Set(['adblock:page', 'adblock:names', 'login:fill', 'login:typed']); // (what the app's own small script asks from inside a site: the ad blocker, and that site's own sign-in)
 const inside = (dir, f) => { const r = path.relative(dir, f); return !!r && !r.startsWith('..') && !path.isAbsolute(r); };
 const fileOf = (u) => { try { return fileURLToPath(String(u).split(/[?#]/)[0]); } catch { return ''; } };
 module.exports = ({ app, ipcMain, log, dirs }) => {
@@ -34,6 +34,7 @@ module.exports.vault = (file, log) => {
   const S = () => { try { const { safeStorage: s } = require('electron'); return s?.isEncryptionAvailable() && s.getSelectedStorageBackend?.() !== 'basic_text' ? s : null; } catch { return null; } };
   let hold = false; // (locked and can't be opened right now: kept aside before anything is written over it)
   return {
+    get safe() { return !!S(); },
     read() {
       let t; try { t = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''); } catch { return {}; } let o; try { o = JSON.parse(t); } catch { return {}; }
       if (!o || typeof o.locked !== 'string') { const d = o && typeof o === 'object' ? o : {}; if (S() && Object.keys(d).length) { this.write(d); log('guard: locked', path.basename(file)); } return d; }
