@@ -108,6 +108,7 @@ const uid = () => Math.random().toString(36).slice(2, 10);
 function pageCount(p, long) {
   if (p.type === 'gallery') { const n = window.Shots?.total?.(); return n ? `${cnt(n, 'لقطة')}` : 'لقطاتك'; }
   if (p.type === 'calendar') { const n = (data.events || []).length; return n ? `${cnt(n, 'موعد')}` : (long ? 'هجري وميلادي، مع تذكير وعد تنازلي' : 'ما فيه مواعيد'); }
+  if (p.type === 'jalsa') return long ? 'مافيا، سين جيم، برا السالفة وغيرها، وكل واحد من جواله' : 'لك ولأصحابك';
   if (p.type === 'mods') { const n = (data.modsLog || []).length; const on = (data.modsLog || []).filter((m) => m.ok && !m.off).length; return n ? `${cnt(on, 'مود')}` : 'اسحب المود هنا'; }
   return p.items.length ? `${cnt(p.items.length, 'عنصر')}` : 'فاضية';
 }
@@ -523,6 +524,8 @@ function setBackground(url) {
 function clearSpecialViews() { if (window.SB) { SB.moodView = null; SB.ratingsView = null; } }
 var musWant = ''; // 'pick' = the music page is showing the list of programs
 function goHome() { musWant = ''; currentPageId = null; clearSpecialViews(); closeWebIfOpen(); window.closeDetail?.(); render(); }
+const jalsaPage = () => ({ id: 'jalsa', type: 'jalsa', name: 'ألعاب الجلسة', icon: '🎲', items: [] });
+function openJalsa() { let p = data.pages.find((x) => x.type === 'jalsa'); if (!p) { p = jalsaPage(); data.pages.push(p); data.removedPages = (data.removedPages || []).filter((x) => x !== 'jalsa'); save(); } goPage(p.id); }
 function goPage(id, filter = 'all') { if (!page(id)) return; if (id !== 'music') musWant = ''; clearSpecialViews(); currentPageId = id; currentFilter = filter; closeWebIfOpen(); if (!document.getElementById('detail')?.hidden) window.closeDetail?.(); render(); }
 
 // ---------- Rendering ----------
@@ -552,7 +555,7 @@ function renderNow(same) {
   document.body.dataset.theme = data.theme;
   window.applyScene?.(data.theme);
   document.body.classList.toggle('art-strong', !!data.settings?.artStrong);
-  const p = currentPageId ? page() : null;
+  const p = currentPageId ? page() : null; window.Jalsa?.place?.(p?.type === 'jalsa');
   document.body.classList.toggle('home', !p);
   $('#backBtn').hidden = !p;
   $('#importBtn').hidden = !(p && (p.type === 'games' || p.type === 'apps'));
@@ -793,7 +796,7 @@ function setHomeFocus(n, instant = false) {
       <div class="mini ${['games', 'emu', 'owned'].includes(p.type) && !i.emuId ? '' : 'app'}" tabindex="0" data-item="${i.id}" title="${esc(i.name)}">${coverHtml(i)}</div>`).join('')}
       ${p.items.length > preview.length ? `<div class="mini more" id="seeAll">+${p.items.filter((i) => !i.owned).length - preview.length > 0 ? p.items.filter((i) => !i.owned).length - preview.length : p.items.length - preview.length}</div>` : ''}</div>`
       : p.type === 'calendar' && (window.Calendar?.upcoming?.(4) || []).length ? `<div class="mini-row cal-mini-row">${window.Calendar.upcoming(4).map((u) => `<button class="cal-mini" style="--c:${esc(u.color || 'var(--accent)')}" data-go="${p.id}"><b>${esc(u.title || 'موعد')}</b><span>⏳ ${esc(calLeftShort(u.at))}</span><small>${esc(new Date(u.at).toLocaleDateString(LOC('ar-SA-u-ca-gregory-nu-latn'), { weekday: 'long', day: 'numeric', month: 'long' }))}</small></button>`).join('')}</div>`
-      : `<div class="empty small">${p.type === 'calendar' ? esc(window.nextEventLine?.() || 'ادخل وأضف مواعيدك، ويطلع لك عد تنازلي لكل واحد') : p.type === 'gallery' ? 'لقطاتك من كل الألعاب' : 'الصفحة فاضية، ادخلها وأضف أشياء.'}</div>`}`;
+      : `<div class="empty small">${p.type === 'calendar' ? esc(window.nextEventLine?.() || 'ادخل وأضف مواعيدك، ويطلع لك عد تنازلي لكل واحد') : p.type === 'gallery' ? 'لقطاتك من كل الألعاب' : p.type === 'jalsa' ? 'مافيا، سين جيم، برا السالفة وغيرها. على شاشتك، وكل واحد من جواله' : 'الصفحة فاضية، ادخلها وأضف أشياء.'}</div>`}`;
   wireImages($('#shelfInfo'));
   $('#openFocused')?.addEventListener('click', () => goPage(p.id));
   const seeAll = $('#seeAll'); if (seeAll) seeAll.onclick = () => goPage(p.id);
@@ -831,6 +834,7 @@ function drawPage() {
   const p = page();
   if (p.type === 'gallery') { window.Shots ? Shots.renderGallery(view) : (view.innerHTML = ''); return; }
   if (p.type === 'mods') { renderMods(p); return; }
+  if (p.type === 'jalsa') { $('#subtitle').textContent = ''; window.Jalsa ? Jalsa.render(view) : (view.innerHTML = ''); return; }
   if (p.type === 'calendar') { $('#subtitle').textContent = 'هجري وميلادي، مع تذكير وعد تنازلي'; window.Calendar ? Calendar.render() : (view.innerHTML = ''); return; }
   if (p.id === 'music') {
     drawMusicPage();
@@ -981,6 +985,7 @@ function drawPage() {
         if (list.length) drop(list);
         if (retro.length) retroDelete(retro);
       } },
+      ...(p.type === 'games' && !item.owned && !item.store && pv.moveInfo && selection.size < 2 ? [{ label: 'انقلها لقرص ثاني…', run: () => window.MoveGame.open(item) }] : []),
       ...(item.keep && !isKept(item) ? [{ label: `حذف النسخة المضغوطة (${torHuman(item.keep.size)})`, run: () => { if (!confirm('اللعبة موجودة في جهازك. أحذف نسختها المضغوطة القديمة؟')) return; pv.keepDrop(item.keep.file); delete item.keep; save(); toast('انحذفت'); } }] : []),
       ...(p.type === 'games' && !item.owned && !item.store ? [{ label: selection.size > 1 && selection.has(item.id) ? `حذف نهائي (${selection.size})` : 'حذف نهائي (ما ترجع)', danger: true, run: () => {
         let list = selection.size > 1 && selection.has(item.id) ? p.items.filter((i) => selection.has(i.id)) : [item];
@@ -1231,8 +1236,8 @@ function renderDrawer() {
   const group = (t, rows) => `<div class="nav-sep">${t}</div>${rows.map((r) => row(...r)).join('')}`;
   nav.innerHTML = `
     ${currentPageId ? row('home', 'home', 'الرئيسية') : ''}
-    ${group('ألعابك', [['online', 'globe', 'ألعاب الأونلاين'], ['backlog', 'flag', 'ألعاب ما كمّلتها'], ['ratings', 'star', 'تقييماتك'], ['stores', 'cart', 'أضف ألعابك من المتاجر'], ['downloads', 'down', 'التنزيلات']])}
-    ${group('أجهزتك', [['pad', 'pad', 'يد التحكم والسماعة'], ['bt', 'bt', 'البلوتوث'], ['phone', 'phone', 'التحكم من الجوال'], ['health', 'pulse', 'حالة الكمبيوتر']])}
+    ${group('ألعابك', [['online', 'globe', 'ألعاب الأونلاين'], ['backlog', 'flag', 'ألعاب ما كمّلتها'], ['jalsa', 'users', 'ألعاب الجلسة'], ['ratings', 'star', 'تقييماتك'], ['stores', 'cart', 'أضف ألعابك من المتاجر'], ['downloads', 'down', 'التنزيلات']])}
+    ${group('أجهزتك', [['pad', 'pad', 'يد التحكم والسماعة'], ['friends', 'phone', 'جوال خويك يصير يد'], ['bt', 'bt', 'البلوتوث'], ['phone', 'phone', 'التحكم من الجوال'], ['health', 'pulse', 'حالة الكمبيوتر']])}
     ${group('غيرها', [['subs', 'card', 'اشتراكاتك'], ['look', 'palette', 'خصّص الشكل'], ['settings', 'gear', 'الإعدادات'], ['help', 'help', 'المساعدة']])}
     <div class="dr-end"><button data-nav="restart"><span>${ICO('restart')}</span><span>أعد التشغيل</span></button><button data-nav="quit" class="danger"><span>${ICO('power')}</span><span>إغلاق</span></button></div>`;
   nav.querySelectorAll('[data-nav]').forEach((b) => {
@@ -1255,6 +1260,8 @@ function renderDrawer() {
       else if (v === 'theme') openThemePicker();
       else if (v === 'subs') window.Subs?.open();
       else if (v === 'look') window.Look?.open('app');
+      else if (v === 'friends') window.Friends?.open();
+      else if (v === 'jalsa') openJalsa();
       else if (v === 'health') window.Health?.open();
       else if (v === 'settings') openSettings();
       else if (v === 'pad') window.openPadCenter?.();
@@ -3156,7 +3163,7 @@ function movePage(id, dir) {
 function moveItemMenu(e, item) {
   const from = page();
   const list = selection.size > 1 && selection.has(item.id) ? from.items.filter((i) => selection.has(i.id)) : [item];
-  setTimeout(() => showCtx(e, data.pages.filter((p) => p !== from && !['calendar', 'gallery'].includes(p.type)).map((p) => ({
+  setTimeout(() => showCtx(e, data.pages.filter((p) => p !== from && !['calendar', 'gallery', 'jalsa'].includes(p.type)).map((p) => ({
     label: p.name,
     run: () => {
       from.items = from.items.filter((i) => !list.includes(i)); p.items.push(...list);
@@ -4205,6 +4212,10 @@ window.addEventListener('unhandledrejection', (e) => { if (/ERR_ABORTED|\(-3\)/.
   // protected sites that were opened inside the app, where they can't play (unless you chose that yourself)
   if (!data.vqV1) { data.vqV1 = true; if (data.settings.vq) delete data.settings.vq; } // (from now on it goes by the PC)
   if (!data.drmV1) { for (const i of allItems()) if (i.external === undefined && /^https?:\/\/([\w-]+\.)*(netflix\.com|disneyplus\.com|shahid\.mbc\.net|primevideo\.com|osnplus\.com|tv\.apple\.com|crunchyroll\.com|tod\.tv|stctv\.com|starzplay\.com|hbomax\.com|max\.com|hulu\.com|paramountplus\.com|peacocktv\.com|watchit\.com)([/:]|$)/i.test(i.target || '')) i.external = true; data.drmV1 = true; save(); }
+  if (!data.jalsaV1) { // asked (1 Jan): the party game is part of the app
+    if (!data.pages.some((p) => p.type === 'jalsa') && !(data.removedPages || []).includes('jalsa')) data.pages.splice(Math.max(0, data.pages.findIndex((p) => p.type === 'games')) + 1, 0, jalsaPage());
+    data.jalsaV1 = true; save();
+  }
   if (!data.calendarAdded) {
     if (!data.pages.some((p) => p.type === 'calendar') && !(data.removedPages || []).includes('calendar')) {
       const at = Math.max(0, data.pages.findIndex((p) => p.id === 'music') + 1) || data.pages.length;
@@ -4400,6 +4411,7 @@ pv.onBye(() => {
 });
 
 // ---------- Updates go in by themselves (main.js decides when; this says whether you're in the middle of something) ----------
+const hiddenPage = () => document.hidden;
 window.sbBusy = async (opening) => {
   if (!data) return 'loading';
   if (!$('#webWrap').hidden || window.wvOff) return 'watching';
@@ -4410,6 +4422,8 @@ window.sbBusy = async (opening) => {
   if (Object.values(emuRows).some((r) => ['download', 'extract', 'wait'].includes(r.step))) return 'emulators';
   if (dlBusy > Date.now()) return 'download';
   if (keepJobs.size) return 'packing a game';
+  if (window.MoveGame?.busy) return 'moving a game';
+  if (currentPageId && page()?.type === 'jalsa' && !hiddenPage()) return 'party game';
   if (await pv.torActive?.().catch(() => 0)) return 'torrent';
   if (opening && (currentPageId || document.activeElement?.matches?.('input,textarea'))) return 'in use';
   return '';

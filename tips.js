@@ -1,6 +1,7 @@
 // What an option does, in one short line. In the menus it's written at the bottom of the menu for the option the mouse is on (nothing pops over
 // anything); on the buttons of the songs page it's a small label that comes after the mouse has stayed a moment.
 const CTX_TIP = {
+  'انقلها لقرص ثاني…': 'تنتقل بملفاتها كلها، وتبقى تشتغل من نفس البطاقة',
   'شيلها من «أونلاين»': 'ما عاد تطلع مع ألعاب الأونلاين', 'أضفها لـ «أونلاين»': 'تطلع مع ألعاب الأونلاين واللي تنلعب مع غيرك', 'أضفها لـ «ما كمّلتها»': 'لعبة لها نهاية وتبي ترجع لها', 'ما لها نهاية: شيلها من «ما كمّلتها»': 'مثل ألعاب الأونلاين: ما فيها شي يخلص',
   // a song
   'تشغيل': 'تبدأ الحين', 'تكرار': 'تعيد نفسها لين توقفها', 'ميكس': 'أغاني تشبهها، ما توقف', 'عجبتني': 'تنحفظ في "اللي عجبتني"', 'عشوائي': 'نفس الأغاني بترتيب مخلوط',

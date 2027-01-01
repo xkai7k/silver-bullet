@@ -161,6 +161,8 @@ function sfoTitle(file, key = 'TITLE') {
   } catch {}
   return null;
 }
+// a folder, or a link to one (a game moved to another disk leaves a link in its place: mover.js)
+const isDir = (x, f) => x.isDirectory() || (x.isSymbolicLink() && (() => { try { return fs.statSync(f).isDirectory(); } catch { return false; } })());
 function mainFiles(list) {
   const lower = new Set(list.map((f) => f.toLowerCase()));
   return list.filter((f) => {
@@ -964,6 +966,7 @@ function setupRoms(ctx) {
       if (!exe) return `محاكي ${c.label} مو مثبت. حمّله من إعدادات المحاكيات.`;
       prepare(c.emu);
       await tune(c.emu);
+      padsReady(exe);
       applyLayout(rom, con, exe, null);
       if (c.keys) {
         addAutoloadDir();
@@ -1307,7 +1310,7 @@ function setupRoms(ctx) {
       for (const x of xs) {
         if (++seen > 80000) return;
         const f = path.join(d, x.name);
-        if (x.isDirectory()) { if (depth < maxDepth) walk(f, depth + 1); continue; }
+        if (isDir(x, f)) { if (depth < maxDepth) walk(f, depth + 1); continue; }
         const r = /\.rpsa([a-z0-9]{1,6})$/i.exec(x.name);
         if (!r) continue;
         const orig = f.slice(0, -r[0].length) + '.' + r[1];
@@ -1323,13 +1326,13 @@ function setupRoms(ctx) {
     for (const root of RETRO_ROOTS) {
       let ents = []; try { ents = fs.readdirSync(root, { withFileTypes: true }); } catch { continue; }
       for (const e of ents) {
-        if (!e.isDirectory() || RETRO_SKIP.test(e.name)) continue;
+        if (!isDir(e, path.join(root, e.name)) || RETRO_SKIP.test(e.name)) continue;
         (function walk(dd, depth) {
           let xs = []; try { xs = fs.readdirSync(dd, { withFileTypes: true }); } catch { return; }
           if (xs.some((x) => x.isDirectory() && /^PS3_GAME$/i.test(x.name))) return; // a PS3 game folder: its EBOOT is the game
           for (const x of xs) {
             const f = path.join(dd, x.name);
-            if (x.isDirectory()) { if (depth < 1) walk(f, depth + 1); continue; }
+            if (isDir(x, f)) { if (depth < 1) walk(f, depth + 1); continue; }
             if (SKIP.test(x.name) || ROM_EXT.test(x.name) || /\.(bin|img|cue)$/i.test(x.name) || kit.MOD_NAME.test(x.name)) continue;
             if (depth && xs.some((y) => ROM_EXT.test(y.name) || /\.exe$/i.test(y.name))) continue; // a piece of the game next to it, not a game
             let size = 0; try { size = fs.statSync(f).size; } catch {}
@@ -1348,13 +1351,13 @@ function setupRoms(ctx) {
     for (const root of RETRO_ROOTS) {
       let ents = []; try { ents = fs.readdirSync(root, { withFileTypes: true }); } catch { continue; }
       let shown = 0;
-      for (const e of ents) if (e.isDirectory() && !RETRO_SKIP.test(e.name)) shown += retroUnhideTree(path.join(root, e.name), 8);
+      for (const e of ents) if (isDir(e, path.join(root, e.name)) && !RETRO_SKIP.test(e.name)) shown += retroUnhideTree(path.join(root, e.name), 8);
       if (shown) log('retro: gave back', shown, 'hidden console game files');
       for (const e of ents) {
-        if (!e.isDirectory() || RETRO_SKIP.test(e.name)) continue;
+        if (!isDir(e, path.join(root, e.name)) || RETRO_SKIP.test(e.name)) continue;
         (function walk(dd, depth) {
           let xs = []; try { xs = fs.readdirSync(dd, { withFileTypes: true }); } catch { return; }
-          for (const x of xs) { const f = path.join(dd, x.name); if (x.isDirectory()) { if (depth < 3) walk(f, depth + 1); } else if (ROM_EXT.test(x.name) || /\.(bin|img)$/i.test(x.name)) all.push(f); else if (isRpx(f) && !all.some((y) => isRpx(y) && path.dirname(y) === path.dirname(f)) && !wiiuExtra(f)) all.push(f); }
+          for (const x of xs) { const f = path.join(dd, x.name); if (isDir(x, f)) { if (depth < 3) walk(f, depth + 1); } else if (ROM_EXT.test(x.name) || /\.(bin|img)$/i.test(x.name)) all.push(f); else if (isRpx(f) && !all.some((y) => isRpx(y) && path.dirname(y) === path.dirname(f)) && !wiiuExtra(f)) all.push(f); }
         })(path.join(root, e.name), 0);
       }
     }
@@ -1384,7 +1387,7 @@ function setupRoms(ctx) {
   // Windows drops these notices when a big game unpacks thousands of files at once (it then sends one without a name): one
   // look at the list of folders finds the new PC game. Otherwise a look once a day, no more (his choice)
   let retroLook = () => {};
-  const pcDirs = () => RETRO_ROOTS.flatMap((r) => { const d = path.join(r, 'PC Game'); try { return fs.readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => path.join(d, e.name)); } catch { return []; } });
+  const pcDirs = () => RETRO_ROOTS.flatMap((r) => { const d = path.join(r, 'PC Game'); try { return fs.readdirSync(d, { withFileTypes: true }).filter((e) => isDir(e, path.join(d, e.name))).map((e) => path.join(d, e.name)); } catch { return []; } });
   if (RETRO_ROOTS.length) {
     let seen = new Set(pcDirs());
     retroLook = () => { const now = pcDirs(); for (const d of now) if (!seen.has(d) && !retroWait.has(d)) retroNews(d); seen = new Set(now); };
@@ -1415,7 +1418,7 @@ function setupRoms(ctx) {
     const all = [];
     (function walk(d, depth) {
       let ents = []; try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
-      for (const x of ents) { const f = path.join(d, x.name); if (x.isDirectory()) { if (depth < 4 && !x.name.startsWith('_')) walk(f, depth + 1); } else all.push(f); }
+      for (const x of ents) { const f = path.join(d, x.name); if (isDir(x, f)) { if (depth < 4 && !x.name.startsWith('_')) walk(f, depth + 1); } else all.push(f); }
     })(GAMES, 0);
     const sys = all.filter((f) => bk.isBios(f)); if (sys.length) setTimeout(() => bringBios(sys, path.join(BIOS, 'من مجلد الألعاب')), 1000);
     const list = [...mainFiles(all), ...retroFiles()].map(report).filter(Boolean);
@@ -1465,6 +1468,7 @@ function setupRoms(ctx) {
     if (want === 'nintendo' || want === 'xbox') { if (want === 'nintendo') delete all[k]; else all[k] = want; try { fs.writeFileSync(LAYOUT_F, JSON.stringify(all)); } catch {} }
     return all[k] || 'nintendo';
   });
+  const padsReady = require('./padmulti')({ app, log, emuExe, pcsx2Home, RYU, phones: () => ctx.phones?.() || [] });
   const RA_NAMES = { fceumm: 'FCEUmm', snes9x: 'Snes9x', gambatte: 'Gambatte', mgba: 'mGBA', melondsds: 'melonDS DS', melonds: 'melonDS' };
   function applyLayout(rom, con, exe, dll) {
     if (!NINTENDO.has(con)) return;

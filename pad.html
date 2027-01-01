@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="theme-color" content="#101319">
+<title>يد التحكم</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+html,body{margin:0;height:100%;overflow:hidden;background:#101319;color:#f2f4f8;font-family:"Segoe UI",system-ui,-apple-system,"Noto Sans Arabic",sans-serif;overscroll-behavior:none}
+button,input{font:inherit;color:inherit}
+body{--a:#3ecf6b;--body:#1b2029;--edge:#2b323f;--key:#262d39;--keyt:#dfe5ef}
+body[data-look=ps]{--a:#5b8cff;--body:#171b26;--edge:#2a3142;--key:#232a3a}
+body[data-look=nintendo]{--a:#ff4f4f;--body:#1d1e22;--edge:#34363d;--key:#2b2d33}
+body[data-look=retro]{--a:#a78bfa;--body:#c9c8cf;--edge:#a8a7b0;--key:#57555f;--keyt:#f4f3f7}
+/* choosing */
+#pick{position:fixed;inset:0;overflow:auto;display:flex;flex-direction:column;gap:14px;max-width:760px;margin:auto;padding:calc(18px + env(safe-area-inset-top)) max(18px,env(safe-area-inset-right)) calc(18px + env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left));touch-action:pan-y}
+#pick h1{font-size:25px;margin:0}#pick p{margin:0;color:#a9b2c2;font-size:15px;line-height:1.6}
+#pick input{width:100%;height:50px;border-radius:13px;border:1.5px solid #343c4b;background:#181d26;padding:0 15px;font-size:17px;-webkit-user-select:text;user-select:text}
+#pick input:focus{outline:0;border-color:var(--a)}
+.looks{display:grid;grid-template-columns:1fr 1fr;gap:10px}@media(min-width:640px){.looks{grid-template-columns:repeat(4,1fr)}}
+.looks button{background:#181d26;border:2px solid #2a313e;border-radius:17px;padding:10px 8px 12px;font-weight:700;font-size:15px}
+.looks button.on{border-color:var(--a);background:#1e2530}.looks svg{display:block;width:100%;height:auto;margin-bottom:8px}
+.go{min-height:56px;border:0;border-radius:15px;background:var(--a);color:#0c0f14;font-weight:800;font-size:19px;flex:none}
+body[data-look=ps] .go,body[data-look=nintendo] .go{color:#fff}
+/* playing */
+#stage{position:fixed;left:0;top:0;transform-origin:0 0;background:radial-gradient(120% 130% at 50% 0,var(--body),color-mix(in srgb,var(--body) 72%,#000));touch-action:none;direction:ltr;display:none}
+body.play #stage{display:block}body.play #pick{display:none}
+.c{position:absolute;display:grid;place-items:center;will-change:transform}
+.b{border-radius:50%;background:var(--key);color:var(--keyt);font-weight:800;box-shadow:inset 0 0 0 1.5px #ffffff1c,0 .5vmin 0 #0006;transition:transform .05s}
+.b.dn{transform:scale(.9);background:var(--t,var(--a));color:#fff;box-shadow:inset 0 0 0 2px #fff8}
+.b svg{width:56%;height:56%;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linejoin:round;stroke-linecap:round}
+.b b{color:var(--t,inherit)}.b.dn b{color:#fff}.b.dn svg,.b svg{color:inherit}.b svg{color:var(--t,inherit)}.b.dn svg{color:#fff}
+.bar{border-radius:3.4vmin}.small{font-size:2.7vmin;opacity:.92}
+.st{border-radius:50%;background:#00000038;box-shadow:inset 0 0 0 1.5px #ffffff1a}
+.st i{position:absolute;inset:23%;border-radius:50%;background:var(--key);box-shadow:inset 0 0 0 2px #ffffff22,0 .8vmin 1.6vmin #0007}.st.dn i{background:color-mix(in srgb,var(--a) 62%,var(--key))}.st.deep i{box-shadow:inset 0 0 0 4px #fff}
+.dp svg{width:100%;height:100%;overflow:visible}.dp path{fill:var(--key);stroke:#ffffff1c;stroke-width:1.2}.dp path.dn{fill:var(--a)}
+body[data-look=retro] .dp path{fill:#3b3a42}body[data-look=retro] .dp path.dn{fill:var(--a)}
+#exit{position:absolute;display:grid;place-items:center;border-radius:50%;background:#0000003d;box-shadow:inset 0 0 0 1.5px #ffffff2b;color:#fff;z-index:5}
+#exit svg{width:46%;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round}#exit u{position:absolute;inset:0;border-radius:50%;box-shadow:inset 0 0 0 3px var(--a);opacity:0}#exit[data-n="1"] u{opacity:.45}#exit[data-n="2"] u{opacity:1}
+#info{position:absolute;left:50%;transform:translateX(-50%);text-align:center;font-weight:700;white-space:nowrap;direction:rtl;color:#fffc;pointer-events:none}body[data-look=retro] #info{color:#2b2a31}
+#info small{display:block;font-weight:600;opacity:.75}#info .bad{color:#ff8f8f}
+#say{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:#000c;padding:12px 20px;border-radius:14px;font-weight:700;direction:rtl;opacity:0;transition:opacity .15s;pointer-events:none;white-space:nowrap;z-index:6}#say.on{opacity:1}
+#menu{position:absolute;inset:0;background:#0b0e13e8;display:none;place-content:center;gap:10px;direction:rtl;z-index:8;grid-template-columns:repeat(2,minmax(150px,230px))}#menu.on{display:grid}
+#menu button{min-height:54px;border-radius:14px;border:1.5px solid #333b49;background:#1a202a;font-weight:700;font-size:16px;color:#fff}#menu .go{border:0;grid-column:1/-1;background:var(--a)}#menu .off{color:#ffb0b0}
+#edit{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:none;direction:rtl;background:#0b0e13e0;border-radius:16px;padding:10px 12px;gap:8px;z-index:7;align-items:center;color:#fff}body.edit #edit{display:flex}body.edit #info,body.edit #exit{visibility:hidden}
+#edit button{min-height:46px;min-width:46px;border-radius:12px;border:0;background:#2a313e;font-weight:800;color:#fff;padding:0 13px}#edit .go{background:var(--a)}
+body.edit .c{outline:2px dashed #ffffff55;outline-offset:3px;border-radius:12px}body.edit .c.sel{outline-color:var(--a)}
+</style></head>
+<body data-look="nintendo">
+<main id="pick"><div><h1>جوالك صار يد</h1><p id="msg">اختر شكل اليد، ولفّ الجوال بالعرض، وابدأ.</p></div>
+<input id="name" maxlength="14" placeholder="اسمك (يطلع على شاشة الكمبيوتر)" autocomplete="off" aria-label="اسمك">
+<div class="looks" id="looks"></div><button class="go" id="go">ابدأ</button>
+<p>الشاشة تنقفل وأنت تلعب. عشان تطلع: ثلاث ضغطات على الزر اللي فوق يمين.</p></main>
+<div id="stage"><div id="info"></div><div id="exit" data-n="0"><u></u><svg viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h14"/></svg></div>
+<div id="edit"><button data-e="-">−</button><button data-e="+">+</button><button data-e="reset">الأصلي</button><button data-e="ok" class="go">تم</button></div>
+<div id="menu"><button class="go" data-m="back">كمّل اللعب</button><button data-m="look">غيّر شكل اليد</button><button data-m="edit">رتّب الأزرار</button><button data-m="buzz"></button><button data-m="off" class="off">اطلع</button></div><div id="say" role="status"></div></div>
+<script>
+const $ = (s) => document.querySelector(s), K = new URLSearchParams(location.search).get('k') || '';
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem('sbpad-' + k)) ?? d; } catch { return d; } }, keep = (k, v) => { try { localStorage.setItem('sbpad-' + k, JSON.stringify(v)); } catch {} };
+let me = load('id', ''); if (!me) { me = [...crypto.getRandomValues(new Uint8Array(12))].map((x) => x.toString(16).padStart(2, '0')).join(''); keep('id', me); }
+let look = load('look', 'nintendo'), buzzOn = load('buzz', true), moved = load('moved', {});
+/* ---------- what each controller has. side l / r / c, x from that side, y from the top (b: from the bottom), in hundredths of the screen's height ---------- */
+const BIT = { up: 1, down: 2, left: 4, right: 8, start: 16, back: 32, l3: 64, r3: 128, lb: 256, rb: 512, home: 1024, a: 4096, b: 8192, x: 16384, y: 32768 };
+const SH = { tri: '<path d="M12 4.500L20.500 19h-17z"/>', cir: '<circle cx="12" cy="12" r="8.200"/>', cro: '<path d="M5 5l14 14M19 5L5 19"/>', squ: '<rect x="4.500" y="4.500" width="15" height="15" rx=".8"/>', menu: '<path d="M5 8h14M5 12h14M5 16h14"/>', view: '<rect x="4" y="5" width="10" height="9" rx="1"/><path d="M10 18h10V9"/>', home: '<path d="M4.500 11.500L12 5l7.500 6.500V19h-15z"/>', share: '<path d="M12 15V5M8 8.500L12 5l4 3.500M5 13v6h14v-6"/>' };
+const face = (cx, cy, r, d, t) => [['y', 0, -d], ['b', d, 0], ['a', 0, d], ['x', -d, 0]].map(([k, dx, dy], i) => ({ k, s: 'r', x: cx - dx, b: cy - dy, r, f: 1, t: t[i][0], c: t[i][1] }));
+const tops = (l) => [{ k: 'lt', s: 'l', x: 17, y: 10, w: 23, h: 15, t: l[0] }, { k: 'lb', s: 'l', x: 43, y: 10, w: 23, h: 15, t: l[1] }, { k: 'rt', s: 'r', x: 33, y: 10, w: 23, h: 15, t: l[2] }, { k: 'rb', s: 'r', x: 59, y: 10, w: 23, h: 15, t: l[3] }];
+const mid = (a, b, y = 34) => [{ k: 'back', s: 'c', x: -12, y, r: 5, t: a, sm: 1 }, { k: 'start', s: 'c', x: 12, y, r: 5, t: b, sm: 1 }, { k: 'home', s: 'c', x: 0, y: y + 13, r: 5, t: '@home', sm: 1 }];
+const LAY = {
+  xbox: [...tops(['LT', 'LB', 'RT', 'RB']), { k: 'ls', s: 'l', x: 26, b: 53, r: 18 }, { k: 'dp', s: 'l', x: 62, b: 21, r: 16 }, ...face(26, 53, 8.6, 14.5, [['Y', '#f2c230'], ['B', '#f0524d'], ['A', '#56c15a'], ['X', '#4c8df6']]), { k: 'rs', s: 'r', x: 62, b: 21, r: 16 }, ...mid('@view', '@menu')],
+  ps: [...tops(['L2', 'L1', 'R2', 'R1']), { k: 'dp', s: 'l', x: 26, b: 55, r: 17 }, { k: 'ls', s: 'l', x: 58, b: 22, r: 17 }, ...face(26, 55, 8.6, 14.5, [['@tri', '#4fd1b5'], ['@cir', '#ff6b6b'], ['@cro', '#7ea8ff'], ['@squ', '#e58ad0']]), { k: 'rs', s: 'r', x: 58, b: 22, r: 17 }, ...mid('@share', '@menu')],
+  nintendo: [...tops(['ZL', 'L', 'ZR', 'R']), { k: 'ls', s: 'l', x: 26, b: 53, r: 18 }, { k: 'dp', s: 'l', x: 62, b: 21, r: 16 }, ...face(26, 53, 8.6, 14.5, [['X'], ['A'], ['B'], ['Y']]), { k: 'rs', s: 'r', x: 62, b: 21, r: 16 }, ...mid('−', '+')],
+  retro: [{ k: 'lb', s: 'l', x: 28, y: 10, w: 44, h: 15, t: 'L' }, { k: 'rb', s: 'r', x: 41, y: 10, w: 38, h: 15, t: 'R' }, { k: 'dp', s: 'l', x: 34, b: 40, r: 24 }, ...face(34, 40, 10.5, 17, [['X', '#5b7be0'], ['A', '#d9534f'], ['B', '#e0b33a'], ['Y', '#4fa96b']]), { k: 'back', s: 'c', x: -13, b: 22, w: 20, h: 9, t: 'SELECT', sm: 1 }, { k: 'start', s: 'c', x: 13, b: 22, w: 20, h: 9, t: 'START', sm: 1 }],
+};
+const NAMES = { xbox: 'إكس بوكس', ps: 'بلايستيشن', nintendo: 'نينتندو', retro: 'ريترو بسيطة' };
+const ink = (t) => (t[0] === '@' ? `<svg viewBox="0 0 24 24">${SH[t.slice(1)]}</svg>` : `<b>${t}</b>`);
+// small drawings for the choice, from the same layouts
+const mini = (id) => { const W = 190, col = { xbox: ['#1b2029', '#3ecf6b'], ps: ['#171b26', '#5b8cff'], nintendo: ['#26272c', '#ff4f4f'], retro: ['#c9c8cf', '#57555f'] }[id], at = (o) => [o.s === 'l' ? o.x : o.s === 'r' ? W - o.x : W / 2 + o.x, o.b != null ? 100 - o.b : o.y];
+  return `<svg viewBox="0 0 ${W} 100" aria-hidden="true"><rect width="${W}" height="100" rx="20" fill="${col[0]}"/>${LAY[id].map((o) => { const [x, y] = at(o), f = id === 'retro' ? '#57555f' : '#39424f'; return o.k === 'dp' ? `<path d="M${x - o.r * .33} ${y - o.r}h${o.r * .66}v${o.r * .67}h${o.r * .67}v${o.r * .66}h${-o.r * .67}v${o.r * .67}h${-o.r * .66}v${-o.r * .67}h${-o.r * .67}v${-o.r * .66}h${o.r * .67}z" fill="${f}"/>` : o.w ? `<rect x="${x - o.w / 2}" y="${y - o.h / 2}" width="${o.w}" height="${o.h}" rx="4" fill="${f}"/>` : `<circle cx="${x}" cy="${y}" r="${o.r}" fill="${o.f ? o.c || col[1] : f}"/>${/s$/.test(o.k) ? `<circle cx="${x}" cy="${y}" r="${o.r * .56}" fill="#5a6575"/>` : ''}`; }).join('')}</svg>`; };
+const drawLooks = () => { document.body.dataset.look = look; $('#looks').innerHTML = ['nintendo', 'xbox', 'ps', 'retro'].map((k) => `<button data-l="${k}" class="${k === look ? 'on' : ''}" aria-pressed="${k === look}">${mini(k)}${NAMES[k]}</button>`).join(''); };
+$('#looks').onclick = (e) => { const b = e.target.closest('[data-l]'); if (b) { look = b.dataset.l; keep('look', look); drawLooks(); } };
+drawLooks(); $('#name').value = load('name', '');
+
+/* ---------- the stage: always wide, turned by itself when the phone is held tall ---------- */
+const stage = $('#stage'); let W = 0, H = 0, U = 1, turned = false, ctl = [], sel = null;
+const sizeOf = (o) => { const m = moved[look]?.[o.k] || {}; return { dx: m.x || 0, dy: m.y || 0, z: m.z || 1 }; };
+function lay() {
+  const w = innerWidth, h = innerHeight; turned = h > w; W = Math.max(w, h); H = Math.min(w, h); stage.style.width = W + 'px'; stage.style.height = H + 'px'; stage.style.transform = turned ? `translate(${w}px,0) rotate(90deg)` : '';
+  const cs = getComputedStyle(document.documentElement), pad = W / H > 1.9 ? Math.min(44, W * .045) : 6; U = Math.min(H, (W - pad * 2) * .54) / 100;
+  for (const o of ctl) { const m = sizeOf(o); o.px = (o.s === 'l' ? pad + o.x * U : o.s === 'r' ? W - pad - o.x * U : W / 2 + o.x * U) + m.dx * W; o.py = (o.b != null ? H - o.b * U : o.y * U) + m.dy * H; o.hw = (o.w ? o.w / 2 : o.r) * U * m.z; o.hh = (o.h ? o.h / 2 : o.r) * U * m.z;
+    Object.assign(o.el.style, { left: o.px - o.hw + 'px', top: o.py - o.hh + 'px', width: o.hw * 2 + 'px', height: o.hh * 2 + 'px', fontSize: (o.sm ? (o.w ? 3.4 : 5) : o.w ? 6 : 7.6) * U * m.z + 'px' }); }
+  const ex = $('#exit'), er = 6.2 * U; Object.assign(ex.style, { left: W - pad - er * 2 - 2 * U + 'px', top: 3.4 * U + 'px', width: er * 2 + 'px', height: er * 2 + 'px' });
+  Object.assign($('#info').style, { top: 4 * U + 'px', fontSize: 4.6 * U + 'px' });
+}
+function build() {
+  document.querySelectorAll('#stage .c').forEach((e) => e.remove()); document.body.dataset.look = look;
+  ctl = LAY[look].map((o) => { o = { ...o }; const el = o.el = document.createElement('div'); el.className = 'c ' + (o.k === 'dp' ? 'dp' : /^[lr]s$/.test(o.k) ? 'st' : 'b' + (o.w ? ' bar' : '') + (o.sm ? ' small' : '')); if (o.c) el.style.setProperty('--t', o.c);
+    el.innerHTML = o.k === 'dp' ? '<svg viewBox="-50 -50 100 100"><path data-d="up" d="M-16-48h32v30L0-3-16-18z"/><path data-d="right" d="M48-16v32H18L3 0 18-16z"/><path data-d="down" d="M16 48h-32V18L0 3l16 15z"/><path data-d="left" d="M-48 16v-32h30L-3 0l-15 16z"/></svg>' : /^[lr]s$/.test(o.k) ? '<i></i>' : ink(o.t); stage.append(el); return o; });
+  lay();
+}
+addEventListener('resize', () => { if (playing) { letGo(); lay(); } }); addEventListener('orientationchange', () => setTimeout(lay, 250));
+
+/* ---------- fingers ---------- */
+let playing = false, dpBits = 0; const fingers = new Map(), st = { ls: [0, 0], rs: [0, 0] }, lastTap = {};
+const buzz = (n = 9) => { if (buzzOn) try { navigator.vibrate?.(n); } catch {} };
+const spot = (t) => (turned ? [t.clientY, innerWidth - t.clientX] : [t.clientX, t.clientY]);
+const inside = (o, x, y, g) => (o.w ? Math.abs(x - o.px) < o.hw + g && Math.abs(y - o.py) < o.hh + g : Math.hypot(x - o.px, y - o.py) < o.hw + g);
+function under(x, y) { let best = null, bd = 1e9; for (const o of ctl) { const stick = /^(ls|rs|dp)$/.test(o.k); if (!inside(o, x, y, (stick ? 5 : 3.5) * U)) continue; const d = Math.hypot(x - o.px, y - o.py) / Math.max(o.hw, o.hh); if (d < bd) { bd = d; best = o; } } return best; }
+const faces = (x, y) => ctl.filter((o) => o.f && Math.hypot(x - o.px, y - o.py) < o.hw * 1.42).map((o) => o.k); // between two buttons = both
+function stick(f, x, y) { const o = f.o, R = o.hw * .82; let dx = x - f.x0, dy = y - f.y0; const d = Math.hypot(dx, dy); if (d > R) { f.x0 = x - dx / d * R; f.y0 = y - dy / d * R; dx *= R / d; dy *= R / d; } const n = Math.min(1, d / R), v = n < .05 ? 0 : .1 + .9 * (n - .05) / .95, k = n ? v / n : 0; st[o.k] = [dx / R * k, -dy / R * k]; o.el.firstChild.style.transform = `translate(${dx * .6}px,${dy * .6}px)`; }
+function dpad(f, x, y) { const dx = x - f.o.px, dy = y - f.o.py, d = Math.hypot(dx, dy); let b = 0; if (d > f.o.hw * .2) { const a = (Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360; if (a < 67.5 || a > 292.5) b |= 8; if (a > 22.5 && a < 157.5) b |= 2; if (a > 112.5 && a < 247.5) b |= 4; if (a > 202.5 && a < 337.5) b |= 1; } if (b & ~f.b) buzz(6); f.b = b; }
+function down(t) {
+  const [x, y] = spot(t), o = under(x, y); if (!o) return; const f = { o, x0: x, y0: y, b: 0, ks: [] };
+  if (o.k === 'ls' || o.k === 'rs') { const now = performance.now(); f.deep = now - (lastTap[o.k] || -1e3) < 280; if (f.deep) buzz(18); lastTap[o.k] = now; st[o.k] = [0, 0]; } else if (o.k === 'dp') dpad(f, x, y); else { f.ks = o.f ? faces(x, y) : [o.k]; if (!f.ks.length) f.ks = [o.k]; buzz(); }
+  fingers.set(t.identifier, f);
+}
+function move(t) { const f = fingers.get(t.identifier); if (!f) return; const [x, y] = spot(t); if (f.o.k === 'ls' || f.o.k === 'rs') stick(f, x, y); else if (f.o.k === 'dp') dpad(f, x, y); else if (f.o.f) { const ks = faces(x, y); if (ks.some((k) => !f.ks.includes(k))) buzz(); f.ks = ks; } }
+function up(t) { const f = fingers.get(t.identifier); if (!f) return; fingers.delete(t.identifier); if (f.o.k === 'ls' || f.o.k === 'rs') { st[f.o.k] = [0, 0]; f.o.el.firstChild.style.transform = ''; } }
+function letGo() { fingers.clear(); st.ls = [0, 0]; st.rs = [0, 0]; document.querySelectorAll('.st i').forEach((i) => i.style.transform = ''); paint(); push(1); }
+const held = () => { const s = new Set(); for (const f of fingers.values()) { f.ks.forEach((k) => s.add(k)); if (f.deep) s.add(f.o.k === 'ls' ? 'l3' : 'r3'); } return s; };
+function paint() { const s = held(); dpBits = 0; for (const f of fingers.values()) dpBits |= f.b; for (const o of ctl) { if (o.k === 'dp') o.el.querySelectorAll('path').forEach((p) => p.classList.toggle('dn', !!(dpBits & BIT[p.dataset.d]))); else if (/^[lr]s$/.test(o.k)) { const on = [...fingers.values()].find((f) => f.o === o); o.el.classList.toggle('dn', !!on); o.el.classList.toggle('deep', !!on?.deep); } else o.el.classList.toggle('dn', s.has(o.k)); } }
+
+/* ---------- to the PC: the moment a finger moves, and about 30 times a second in between (that also keeps the phone's Wi-Fi awake) ---------- */
+// Two lines at once, the same numbered message on both: the first to arrive counts. One stalling or dropping isn't felt.
+const TAB = Math.random().toString(36).slice(2, 12), lines = [null, null]; let last = '', seq = 0, ms = 0, trips = [], wanted = false, no = 0, state = '', again = [0, 0];
+const openLines = () => lines.filter((w) => w?.readyState === 1), talk = (m) => { const w = openLines()[0]; if (w) w.send(JSON.stringify(m)); };
+const pkt = new DataView(new ArrayBuffer(16)), ping = new DataView(new ArrayBuffer(9)); pkt.setUint8(0, 1); ping.setUint8(0, 2);
+function push(force) {
+  const ws = openLines(); if (!ws.length) return; const s = held(); let b = 0; for (const f of fingers.values()) b |= f.b; for (const k of s) b |= BIT[k] || 0;
+  const i = (v) => Math.round(Math.max(-1, Math.min(1, v)) * 32767), v = [b, s.has('lt') ? 255 : 0, s.has('rt') ? 255 : 0, i(st.ls[0]), i(st.ls[1]), i(st.rs[0]), i(st.rs[1])], sig = v.join();
+  const news = sig !== last; if (!news && !force) return; last = sig; seq = seq + 1 & 65535;
+  pkt.setUint16(2, v[0], true); pkt.setUint8(4, v[1]); pkt.setUint8(5, v[2]); for (let j = 0; j < 4; j++) pkt.setInt16(6 + j * 2, v[3 + j], true); pkt.setUint16(14, seq, true);
+  for (const w of ws) if (news || w.bufferedAmount < 400) w.send(pkt.buffer); // (a stalled line gets what changed, not the repeats)
+}
+setInterval(() => { if (playing) push(1); }, 16); // also what the phone holds right now, 60 times a second: a lost press or release mends itself, and the Wi-Fi stays awake
+setInterval(() => { ping.setFloat64(1, performance.now()); for (const w of openLines()) if (w.bufferedAmount < 400) w.send(ping.buffer); }, 400);
+function info() { $('#info').innerHTML = state === 'off' ? '<span class="bad">انقطع، أرجع أشبكك…</span>' : state === 'nobus' ? '<span class="bad">الكمبيوتر ناقصه تعريف اليد</span>' : no ? `لاعب ${no}<small>${ms ? `الاستجابة ${ms} م.ث` : ''}</small>` : 'لحظة…'; }
+function link(n = 0) {
+  clearTimeout(again[n]); wanted = true; if (lines[n] && lines[n].readyState < 2) return; const s = lines[n] = new WebSocket(`ws://${location.host}/ws?k=${encodeURIComponent(K)}&id=${me}&tab=${TAB}&look=${look}&name=${encodeURIComponent($('#name').value.trim())}`); s.binaryType = 'arraybuffer'; s.heard = performance.now();
+  s.onopen = () => { s.heard = performance.now(); state = ''; push(1); info(); if (n === 0 && !lines[1]) link(1); };
+  s.onmessage = (e) => { s.heard = performance.now(); if (typeof e.data !== 'string') { trips.push(s.heard - new DataView(e.data).getFloat64(1)); if (trips.length > 11) trips.shift(); const was = ms; ms = Math.max(1, Math.round([...trips].sort((a, b) => a - b)[trips.length >> 1])); if (ms !== was) { talk({ t: 'ms', v: ms }); info(); } return; }
+    const m = JSON.parse(e.data); if (m.t === 'you') { no = m.ready ? m.no : 0; state = m.bad ? 'nobus' : ''; info(); } else if (m.t === 'rum') { if (buzzOn && m.a + m.b > 20 && s === openLines()[0]) try { navigator.vibrate?.(Math.min(400, 60 + m.a)); } catch {} } else if (m.t === 'full') leave('أربعة لاعبين داخلين، ما بقى مكان.'); };
+  s.onclose = (e) => { if (lines[n] !== s) return; lines[n] = null; if (!wanted || e.code === 4002) return; if (e.code === 4001) return leave('طلّعك صاحب الكمبيوتر، أو تغيّر الباركود.'); if (e.code === 4003) return leave('انفتحت اليد في صفحة ثانية من جوالك.'); if (!openLines().length) { state = 'off'; no = 0; info(); } again[n] = setTimeout(() => link(n), 250); };
+}
+setInterval(() => { if (!wanted) return; const t = performance.now(); lines.forEach((w, n) => { if (w && t - w.heard > 2500) { lines[n] = null; try { w.close(); } catch {} if (!openLines().length) { state = 'off'; no = 0; info(); } link(n); } }); }, 500); // a line that went silent: a fresh one in its place
+function leave(why) { wanted = false; playing = false; again.forEach(clearTimeout); if (!why) talk({ t: 'bye' }); const ws = lines.splice(0, 2, null, null); setTimeout(() => ws.forEach((w) => w?.close()), 60); document.body.classList.remove('play', 'edit'); $('#menu').classList.remove('on'); fingers.clear(); try { document.exitFullscreen?.()?.catch?.(() => {}); } catch {} $('#msg').textContent = why || 'طلعت من اللعب. تقدر ترجع متى ما تبي.'; drawLooks(); }
+
+/* ---------- locked while playing ---------- */
+const sayIt = (t) => { const e = $('#say'); e.textContent = t; e.classList.add('on'); clearTimeout(sayIt.t); sayIt.t = setTimeout(() => e.classList.remove('on'), 1300); };
+function full() { const r = document.documentElement, f = r.requestFullscreen || r.webkitRequestFullscreen; try { const p = f?.call(r, { navigationUI: 'hide' }); (p?.then ? p : Promise.resolve()).then(() => screen.orientation?.lock?.('landscape')).catch(() => {}); } catch {} }
+let wake = null; const stayOn = () => { try { navigator.wakeLock?.request('screen').then((w) => wake = w).catch(() => {}); } catch {} };
+$('#go').onclick = () => { keep('name', $('#name').value.trim()); document.activeElement?.blur(); playing = true; document.body.classList.add('play'); build(); full(); stayOn(); if (!history.state?.pad) history.pushState({ pad: 1 }, ''); if (openLines().length) { talk({ t: 'look', v: look }); info(); } else { link(0); } };
+addEventListener('popstate', () => { if (playing) { history.pushState({ pad: 1 }, ''); sayIt('الشاشة مقفلة: ٣ ضغطات على الزر فوق يمين'); } });
+addEventListener('beforeunload', (e) => { if (playing) { e.preventDefault(); e.returnValue = ''; } });
+document.addEventListener('visibilitychange', () => { if (!playing) return; letGo(); if (!document.hidden) { stayOn(); link(0); link(1); } });
+for (const n of ['contextmenu', 'selectstart', 'gesturestart', 'dblclick', 'dragstart']) document.addEventListener(n, (e) => { if (playing || n !== 'selectstart') e.preventDefault(); }, { passive: false });
+const ex = $('#exit'); let exN = 0, exT = 0;
+function exTap() { exN++; clearTimeout(exT); exT = setTimeout(() => { exN = 0; ex.dataset.n = 0; }, 1400); buzz(12); if (exN >= 3) { exN = 0; ex.dataset.n = 0; letGo(); $('#menu').classList.add('on'); drawMenu(); } else { ex.dataset.n = exN; sayIt(exN === 1 ? 'باقي ضغطتين' : 'باقي ضغطة'); } }
+const drawMenu = () => { $('[data-m=buzz]').textContent = buzzOn ? 'الاهتزاز: شغّال' : 'الاهتزاز: طافي'; $('[data-m=buzz]').hidden = !navigator.vibrate; };
+const act = { back() { $('#menu').classList.remove('on'); if (!document.fullscreenElement) full(); }, look() { $('#menu').classList.remove('on'); document.body.classList.remove('play'); playing = false; $('#msg').textContent = 'اختر الشكل الجديد، ومكانك محفوظ.'; drawLooks(); }, edit() { $('#menu').classList.remove('on'); document.body.classList.add('edit'); sel = null; sayIt('اسحب أي زر لمكانه'); }, buzz() { buzzOn = !buzzOn; keep('buzz', buzzOn); drawMenu(); buzz(40); }, off() { leave(); } };
+const ed = { '-'() { zoom(-.08); }, '+'() { zoom(.08); }, reset() { delete moved[look]; keep('moved', moved); lay(); }, ok() { document.body.classList.remove('edit'); keep('moved', moved); ctl.forEach((o) => o.el.classList.remove('sel')); } };
+const spotOf = (k) => ((moved[look] ||= {})[k] ||= { x: 0, y: 0, z: 1 }), zoom = (d) => { for (const o of sel ? (sel.f ? ctl.filter((c) => c.f) : [sel]) : ctl) { const m = spotOf(o.k); m.z = Math.max(.6, Math.min(1.7, m.z + d)); } lay(); };
+// every touch of the stage goes through here, so nothing of the browser's own happens under a finger
+const drag = new Map(), on = (n, f) => stage.addEventListener(n, (e) => { e.preventDefault(); f(e); }, { passive: false });
+on('touchstart', (e) => { const edit = document.body.classList.contains('edit'), menu = $('#menu').classList.contains('on');
+  for (const t of e.changedTouches) { const b = t.target.closest?.('[data-m],[data-e]'); if (b) { if (b.dataset.m) act[b.dataset.m](); else ed[b.dataset.e](); continue; } if (menu) continue; if (t.target.closest?.('#exit')) { exTap(); continue; }
+    if (edit) { const [x, y] = spot(t), o = under(x, y); sel = o; ctl.forEach((c) => c.el.classList.toggle('sel', !!o && (c === o || (o.f && c.f)))); if (o) drag.set(t.identifier, { o, x, y, from: (o.f ? ctl.filter((c) => c.f) : [o]).map((c) => [c.k, { ...spotOf(c.k) }]) }); continue; } down(t); }
+  if (!edit && !menu) { push(); paint(); } });
+on('touchmove', (e) => { if (document.body.classList.contains('edit')) { for (const t of e.changedTouches) { const d = drag.get(t.identifier); if (!d) continue; const [x, y] = spot(t); for (const [k, m] of d.from) Object.assign(spotOf(k), { x: m.x + (x - d.x) / W, y: m.y + (y - d.y) / H }); lay(); } return; } for (const t of e.changedTouches) move(t); push(); paint(); });
+for (const n of ['touchend', 'touchcancel']) on(n, (e) => { for (const t of e.changedTouches) { drag.delete(t.identifier); up(t); } push(); paint(); });
+if (!('ontouchstart' in window)) $('#msg').textContent = 'هذي الصفحة للجوال: صوّر الباركود من جوالك.';
+</script></body></html>

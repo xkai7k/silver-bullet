@@ -164,7 +164,7 @@ function songsScale(pw) {
 // other screen (not the one the app is on), at its right half. The app keeps the data: this window sends what changed and the app saves it.
 let solo = null, soloData = null, soloState = null, soloBye = null;
 const songsWc = () => { try { return solo && !solo.isDestroyed() ? solo.webContents : mainWin?.webContents; } catch { return null; } };
-const songsPids = () => { const s = new Set(); try { if (solo && !solo.isDestroyed()) s.add(solo.webContents.getOSProcessId()); const m = musicWc(); if (m) s.add(m.getOSProcessId()); } catch {} return s; };
+const songsPids = () => { const s = new Set(); try { const fp = friends?.pid(); if (fp) s.add(fp); if (solo && !solo.isDestroyed()) s.add(solo.webContents.getOSProcessId()); const m = musicWc(); if (m) s.add(m.getOSProcessId()); } catch {} return s; };
 function soloPlace() {
   const all = screen.getAllDisplays(), here = mainWin && !mainWin.isDestroyed() ? screen.getDisplayMatching(mainWin.getNormalBounds && mainWin.isMinimized() ? mainWin.getNormalBounds() : mainWin.getBounds()) : screen.getPrimaryDisplay(), a = (all.find((d) => d.id !== here.id) || here).workArea, w = Math.max(560, Math.round(a.width / 2));
   return { x: a.x + a.width - w, y: a.y, width: w, height: a.height };
@@ -887,7 +887,7 @@ ipcMain.handle('storage:delete', async (_e, it) => {
     await backupSaves(); // progress first, always
     if (it.rom && fs.existsSync(it.rom)) {
       const f = romFootprint(it.rom);
-      if (f.kind === 'dir') fs.rmSync(f.path, { recursive: true, force: true });
+      if (f.kind === 'dir') { const far = require('./mover').behind(f.path); if (far) fs.rmSync(far, { recursive: true, force: true }); fs.rmSync(f.path, { recursive: true, force: true }); } // (moved to another disk: the files behind the link go too)
       else {
         // .cue/.gdi bring their track files along
         if (/\.(cue|gdi)$/i.test(it.rom)) { const txt = readText(it.rom) || ''; for (const m of txt.matchAll(/FILE\s+"([^"]+)"/gi)) { try { fs.unlinkSync(path.join(path.dirname(it.rom), m[1])); } catch {} } }
@@ -2541,6 +2541,7 @@ async function applyWhenFree() {
   const opening = Date.now() - STARTED_AT < 90000;
   if (!opening && !(min ? idle >= 20 : idle >= (mainWin.isFocused() ? 240 : 120))) return;
   if (Date.now() - (remoteApi?.lastUse?.() || 0) < 120000) return; // the phone page is open
+  if (friends?.busy()) return; // friends are playing from their phones
   applying = true;
   try {
     const busy = await Promise.race([mainWin.webContents.executeJavaScript(`window.sbBusy ? window.sbBusy(${opening}) : 'not ready'`).catch((e) => 'error ' + e.message), nap(4000).then(() => 'no answer')]);
@@ -2883,6 +2884,7 @@ ipcMain.handle('play:limit', (_e, min) => setPlayLimit(min));
 // no PowerShell, lower priority, memory handed back. It STAYS stopped even if you come back into the app during the game.
 // It comes back when that game closes, or when you hold Esc for 3 seconds inside the app.
 // A tiny helper (compiled once on this PC with Windows' own C# compiler, a few KB in memory) tells what is in front.
+let friends = null; // the friends' phones: controllers and the party game (friends.js)
 let torApi = null; // the torrent part, so a game can slow its downloads
 const restState = { game: false, fg: '', fs: 0, reason: '', exe: '', since: 0, pendingUntil: 0, skip: '' };
 const isPaused = () => restState.game;
@@ -2901,7 +2903,7 @@ const NOT_GAME = /^(chrome|msedge|brave|firefox|opera|discord|spotify|telegram|w
 function appPriority(low) {
   try {
     const os = require('os'); const pr = low ? os.constants.priority.PRIORITY_BELOW_NORMAL : os.constants.priority.PRIORITY_NORMAL;
-    const mine = songsPids(); for (const m of app.getAppMetrics()) { try { os.setPriority(m.pid, mine.has(m.pid) ? os.constants.priority.PRIORITY_NORMAL : pr); } catch {} } // (the songs' own window and the page that makes the sound keep their turn)
+    const mine = songsPids(); for (const m of app.getAppMetrics()) { try { os.setPriority(m.pid, m.pid === friends?.pid() ? os.constants.priority.PRIORITY_HIGH : mine.has(m.pid) ? os.constants.priority.PRIORITY_NORMAL : pr); } catch {} } // (the songs' own window and the page that makes the sound keep their turn)
   } catch {}
 }
 const watchingHere = () => { try { return webContents.getAllWebContents().some((w) => { try { return w.getType() === 'webview' && w.isCurrentlyAudible(); } catch { return false; } }); } catch { return false; } };
@@ -4908,14 +4910,28 @@ app.whenReady().then(async () => {
   roms = null;
   let tor = null;
   try {
-    roms = require('./roms').setupRoms({ ipcMain, app, net, log, isPaused: () => isPaused(), EMU_ROOT, installedEmus, foundExe, run, sevenZip, download, trackSpawn, getWin: () => mainWin, repairTorrent: (f) => tor?.repair?.(f), steamGameDir, epicGameDir, readLnk, extraBios: [path.join(SRC_DIR, 'bios'), path.join(SRC_DIR, 'BIOS')] });
+    roms = require('./roms').setupRoms({ ipcMain, app, net, log, isPaused: () => isPaused(), EMU_ROOT, installedEmus, foundExe, run, sevenZip, download, trackSpawn, getWin: () => mainWin, repairTorrent: (f) => tor?.repair?.(f), steamGameDir, epicGameDir, readLnk, phones: () => friends?.pads() || [], extraBios: [path.join(SRC_DIR, 'bios'), path.join(SRC_DIR, 'BIOS')] });
   } catch (e) { log('roms setup failed', e.message); }
   setTimeout(() => scanForEmus().catch((e) => log('emu scan', e.message)), 15000);
   setTimeout(() => backupSaves().catch((e) => log('saves', e.message)), 45000);
   try {
     tor = torApi = require('./torrent').setupTorrents({ ipcMain, app, net, log, download, run, EMU_ROOT, phoneNote: (t, m) => remoteApi?.notifyPhone?.(t, m), getWin: () => mainWin, importGame: (f, mv) => roms?.importFile(f, mv) });
   } catch (e) { log('torrent setup failed', e.message); }
-  try { require('./keep')({ ipcMain, app, log, EMU_ROOT, sevenZip, send: (c, m) => { try { mainWin?.webContents.send(c, m); } catch {} } }); } catch (e) { log('keep setup failed', e.message); }
+  const sendUi = (c, m) => { try { mainWin?.webContents.send(c, m); } catch {} };
+  try {
+    const keep = require('./keep')({ ipcMain, app, log, EMU_ROOT, sevenZip, send: sendUi });
+    const steam = {
+      async find(id) { // { dir, lib, libs }: where the game is, and every Steam library
+        const root = await steamRoot(); if (!root) return null; const libs = new SteamLibs([root]), lf = readText(path.join(root, 'steamapps', 'libraryfolders.vdf'));
+        if (lf) for (const v of Object.values(getCI(parseVdf(lf), 'libraryfolders') || {})) { const p = typeof v === 'object' ? getCI(v, 'path') : null; if (p) libs.add(p); }
+        for (const lib of libs) { const a = getCI(parseVdf(readText(path.join(lib, 'steamapps', `appmanifest_${id}.acf`)) || ''), 'AppState'), d = a && getCI(a, 'installdir'); if (!d) continue; if (Number(getCI(a, 'StateFlags')) !== 4) return null; const dir = path.join(lib, 'steamapps', 'common', d); return fs.existsSync(dir) ? { dir, lib, libs: [...libs].filter((x) => fs.existsSync(path.join(x, 'steamapps'))) } : null; }
+        return null;
+      },
+      async change(fn) { const root = await steamRoot(), was = await steamRunning(); if (was) await steamStop(root); try { await fn(); } finally { if (was) steamStart(root); } }, // Steam writes its own list again when it closes, so it's closed for this moment
+    };
+    require('./mover')({ ipcMain, app, log, send: sendUi, keep, romFootprint, epicGameDir, steam, busy: () => gamesRunning || restState.game });
+  } catch (e) { log('keep setup failed', e.message); }
+  try { friends = require('./friends')({ ipcMain, app, log, helperExe, lanAddress, qrSvgOf, download, run, send: sendUi, test: TEST_COPY }); } catch (e) { log('friends setup failed', e.message); }
   try { require('./songs')({ ipcMain, app, net, log, base: TEST_COPY ? process.env.SB_SONGS : '' }); } catch (e) { log('songs setup failed', e.message); }
   try { require('./deals')({ ipcMain, app, net, log, shell, phoneNote: (t, m) => remoteApi?.notifyPhone?.(t, m) }); } catch (e) { log('deals setup failed', e.message); }
   ipcMain.handle('phone:note', (_e, t, m) => remoteApi?.notifyPhone?.(String(t).slice(0, 80), String(m).slice(0, 400)));

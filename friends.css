@@ -1,0 +1,21 @@
+/* friends' phones, the party game's page, moving a game */
+.fr-dlg{width:min(860px,94vw);padding:22px 24px}
+.fr-top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}.fr-top h2{margin:0}
+.fr-body{display:grid;grid-template-columns:280px 1fr;gap:26px;align-items:start}@media(max-width:760px){.fr-body{grid-template-columns:1fr}}
+.fr-scan{text-align:center}.fr-scan p{margin:10px 0 0;line-height:1.6}.fr-scan .hint{margin-top:2px}
+.fr-qr{background:#fff;border-radius:18px;padding:10px;aspect-ratio:1}.fr-qr svg{display:block;width:100%;height:100%}
+.fr-row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:12px}
+.fr-side h3{margin:0 0 10px;display:flex;justify-content:space-between;align-items:baseline}.fr-side h3 small{opacity:.7;font-weight:500}
+.fr-list{list-style:none;margin:0 0 12px;padding:0;display:grid;gap:8px}
+.fr-slot{display:flex;align-items:center;gap:12px;min-height:58px;padding:8px 12px;border-radius:14px;background:color-mix(in srgb,currentColor 8%,transparent)}
+.fr-slot.none{opacity:.5;background:none;box-shadow:inset 0 0 0 1.5px color-mix(in srgb,currentColor 24%,transparent)}.fr-slot.away{opacity:.65}
+.fr-no{flex:none;width:36px;height:36px;display:grid;place-items:center;border-radius:50%;font-weight:800;font-size:18px;background:var(--accent,#4c8df6);color:var(--on-accent,#fff)}.none .fr-no{background:none;color:inherit;box-shadow:inset 0 0 0 1.5px color-mix(in srgb,currentColor 30%,transparent)}
+.fr-who{flex:1;min-width:0;display:grid}.fr-who b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fr-who small{opacity:.75}
+.fr-slot .btn{padding:6px 11px;margin:0}
+.fr-note{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:12px 14px;border-radius:14px;margin-bottom:12px;background:color-mix(in srgb,#f2b33d 20%,transparent)}.fr-note span{flex:1 1 200px}.fr-note .btn{margin:0}
+.fr-kind{display:flex!important;align-items:center;gap:10px;flex-wrap:wrap}.fr-kind select{flex:1 1 220px}
+.fr-dlg .hint .btn{padding:3px 10px;margin:0 4px;font-size:13px}
+.jl-wrap{position:fixed;inset:0;display:grid;place-items:center;background:#650a19;z-index:4}.jl-wrap[hidden]{display:none}.jl-wait{color:#fff;font-size:20px}.jl-frame{position:absolute;inset:0;width:100%;height:100%;border:0;background:#650a19}
+.mv-dlg .dp[disabled]{opacity:.5;cursor:default}
+#mvBar{position:fixed;bottom:18px;inset-inline-start:18px;z-index:60;display:grid;grid-template-columns:1fr auto;gap:4px 14px;align-items:center;width:min(360px,90vw);padding:13px 16px;border-radius:16px;background:#12151cf2;color:#fff;box-shadow:0 10px 30px #0007}
+#mvBar b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#mvBar i{grid-column:1/-1;height:6px;border-radius:3px;background:#ffffff26;overflow:hidden}#mvBar u{display:block;height:100%;background:var(--accent,#4c8df6);transition:width .3s}#mvBar small{opacity:.8}#mvBar .btn{grid-row:1;grid-column:2;margin:0;padding:5px 12px;color:#fff}

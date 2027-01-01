@@ -10,6 +10,7 @@
     mods: S('<path d="M26 8h12v7a5 5 0 1 0 10 0V8h8v16h-7a5 5 0 1 0 0 10h7v22H38v-7a5 5 0 1 0-10 0v7H8V34h7a5 5 0 1 0 0-10H8V8z"/>'),
     gallery: S('<rect x="6" y="14" width="52" height="38" rx="6"/><circle cx="32" cy="33" r="10"/><path d="M22 14l4-6h12l4 6"/><circle cx="48" cy="22" r="1.8" fill="currentColor"/>'),
     calendar: S('<rect x="8" y="12" width="48" height="44" rx="6"/><path d="M8 24h48M20 6v10M44 6v10"/><circle cx="21" cy="35" r="2" fill="currentColor"/><circle cx="32" cy="35" r="2" fill="currentColor"/><circle cx="43" cy="35" r="2" fill="currentColor"/><circle cx="21" cy="46" r="2" fill="currentColor"/><circle cx="32" cy="46" r="2" fill="currentColor"/>'),
+    jalsa: S('<rect x="10" y="14" width="28" height="40" rx="5" transform="rotate(-10 24 34)"/><rect x="27" y="12" width="28" height="40" rx="5" transform="rotate(9 41 32)"/><path d="M41 25l6 8-6 8-6-8z" fill="currentColor"/>'),
     star: S('<path d="M32 6l7.8 16 17.6 2.5-12.7 12.4 3 17.5L32 46l-15.7 8.4 3-17.5L6.6 24.5 24.2 22z"/>'),
     book: S('<path d="M10 10h18a6 6 0 0 1 6 6v38a5 5 0 0 0-5-5H10zM54 10H40a6 6 0 0 0-6 6v38a5 5 0 0 1 5-5h15z"/>'),
     globe: S('<circle cx="32" cy="32" r="24"/><path d="M8 32h48M32 8c8 8 8 40 0 48M32 8c-8 8-8 40 0 48"/>'),
@@ -19,6 +20,7 @@
   const SCENES = { // colours behind the icon when the page has no picture of its own
     games: ['#5b2be0', '#e0328a'], emu: ['#0f766e', '#22c55e'], watch: ['#b91c1c', '#f97316'], music: ['#065f46', '#1ed760'],
     apps: ['#1e3a8a', '#38bdf8'], mods: ['#6d28d9', '#f59e0b'], gallery: ['#9d174d', '#fb7185'], calendar: ['#0e7490', '#a78bfa'],
+    jalsa: ['#8f1327', '#e4572e'],
     star: ['#a16207', '#facc15'], book: ['#7c2d12', '#fb923c'], globe: ['#1d4ed8', '#22d3ee'], heart: ['#be123c', '#f472b6'], folder: ['#334155', '#64748b'],
   };
   const kindOf = (p) => p.iconKind || (ICONS[p.type] ? p.type : ICONS[p.id] ? p.id : p.id === 'music' ? 'music' : 'folder');

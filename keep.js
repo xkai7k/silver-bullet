@@ -78,6 +78,7 @@ module.exports = ({ ipcMain, app, log, EMU_ROOT, sevenZip, send }) => {
   const rm = (p) => fsp.rm(p, { recursive: true, force: true, maxRetries: 5, retryDelay: 400 });
   // the game leaves its place in one step (a rename), so a game that is open stays whole; what was moved is deleted after
   async function takeAway(fp) {
+    const far = fp.kind === 'dir' ? require('./mover').behind(fp.base) : null; // (moved to another disk: what's here is only a link)
     const w = workDir(fp.base), to = path.join(w, 'del-' + Date.now()); await fsp.mkdir(w, { recursive: true });
     if (fp.kind === 'dir') await fsp.rename(fp.base, to);
     else {
@@ -85,6 +86,7 @@ module.exports = ({ ipcMain, app, log, EMU_ROOT, sevenZip, send }) => {
       try { for (const f of fp.only) { const t = path.join(to, String(moved.length)); await fsp.rename(f, t); moved.push([f, t]); } }
       catch (e) { for (const [f, t] of moved) await fsp.rename(t, f).catch((x) => log('keep: could not put back', f, x.message)); throw e; }
     }
+    if (far) await rm(far).catch((e) => log('keep: on the other disk', e.message));
     await rm(to).catch((e) => log('keep: leftovers stay until the next start', e.message));
     await fsp.rmdir(w).catch(() => {});
   }
@@ -169,4 +171,5 @@ module.exports = ({ ipcMain, app, log, EMU_ROOT, sevenZip, send }) => {
       try { for (const x of await fsp.readdir(w)) if (/^(del|in)-\d+$/.test(x)) await rm(path.join(w, x)); await fsp.rmdir(w); } catch {}
     }
   })().catch(() => {});
+  return { footprint };
 };
