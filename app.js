@@ -182,7 +182,7 @@ function fitSoonPic(img) {
     for (const { i, c, w, h } of all) {
       if (!c) continue;
       const ir = i.naturalWidth / Math.max(1, i.naturalHeight), tr = (w || 1) / Math.max(1, h || 1);
-      const wide = !!w && (ir > tr * 1.3 || ir < tr / 1.3 || i.naturalWidth < 160);
+      const slack = tr < .9 ? 1.08 : 1.3, wide = !!w && (ir > tr * slack || ir < tr / slack || i.naturalWidth < 160); // (box art: whole, always)
       if (wide) c.style.setProperty('--wbg', `url("${i.src.replace(/"/g, '%22')}")`);
       c.classList.toggle('wide', wide);
       c.classList.toggle('logo', /logo/i.test(i.src)); // just a logo (no box art anywhere): put it on a light card so it reads
@@ -835,13 +835,14 @@ function drawPage() {
   const isGames = p.type === 'games', gc = isGames ? gameKinds(p) : null; // games: a few kinds, and the device on its own button
   const cats = isGames ? gc.all : [...new Set(p.items.flatMap((i) => i.categories || []))];
   const hasRetro = p.type === 'games' && p.items.some(fromRetro);
-  if (currentFilter !== 'all' && currentFilter !== '__top' && !(currentFilter === '__retro' && hasRetro) && !cats.includes(currentFilter)) currentFilter = 'all';
+  if (currentFilter !== 'all' && currentFilter !== '__top' && !(isGames && currentFilter === '__online') && !(currentFilter === '__retro' && hasRetro) && !cats.includes(currentFilter)) currentFilter = 'all';
   const showTop = p.items.length && p.type !== 'apps' && p.type !== 'mods';
 
   const chips = (cats.length || showTop) ? `<div class="chips">
       <button class="chip ${currentFilter === 'all' ? 'on' : ''}" data-cat="all">الكل</button>
-      ${showTop ? `<button class="chip ${currentFilter === '__top' ? 'on' : ''}" data-cat="__top">🏆 الأفضل</button>` : ''}
-      ${hasRetro ? `<button class="chip ${currentFilter === '__retro' ? 'on' : ''}" data-cat="__retro">🕹️ ريترو</button>` : ''}
+      ${showTop ? `<button class="chip ${currentFilter === '__top' ? 'on' : ''}" data-cat="__top">${ICO('cup')}<span>الأفضل</span></button>` : ''}
+      ${isGames ? `<button class="chip ${currentFilter === '__online' ? 'on' : ''}" data-cat="__online">${ICO('globe')}<span>أونلاين</span></button>` : ''}
+      ${hasRetro ? `<button class="chip ${currentFilter === '__retro' ? 'on' : ''}" data-cat="__retro">${ICO('stick')}<span>ريترو</span></button>` : ''}
       ${isGames ? gameKindsHtml(gc) : cats.map((c) => `<button class="chip ${currentFilter === c ? 'on' : ''} ${GENRES.includes(c) ? 'genre' : ''}" data-cat="${esc(c)}">${esc(c)}</button>`).join('')}
     </div>` : '<div style="height:10px"></div>';
 
@@ -856,7 +857,7 @@ function drawPage() {
   if (currentFilter === '__top') {
     view.innerHTML = chips + leaderboardHtml(p);
   } else {
-    let items = currentFilter === 'all' ? p.items : currentFilter === '__retro' ? p.items.filter(fromRetro) : p.items.filter((i) => (isGames ? kindsOf(i).includes(currentFilter) : (i.categories || []).includes(currentFilter)));
+    let items = currentFilter === 'all' ? p.items : currentFilter === '__retro' ? p.items.filter(fromRetro) : isGames && currentFilter === '__online' ? Online.list(p.items) : p.items.filter((i) => (isGames ? kindsOf(i).includes(currentFilter) : (i.categories || []).includes(currentFilter)));
     if (isGames && gameDev) items = items.filter((i) => !i.store && devOf(i) === gameDev);
     if (['games', 'apps', 'emu', 'mods'].includes(p.type)) items = [...items].sort((a, b) => (b.emuId ? 1 : 0) - (a.emuId ? 1 : 0) || String(a.name).localeCompare(String(b.name), 'ar', { numeric: true, sensitivity: 'base' }));
     // 📍 pinned ones first, in the order you pinned them
@@ -874,11 +875,11 @@ function drawPage() {
       const stores = items.filter((i) => i.store && !i.pinTop);
       const inst = items.filter((i) => !i.owned && !i.store && !i.pinTop), instNames = new Set(inst.map((i) => gameKey(i.name)));
       const owned = items.filter((i) => i.owned && !i.pinTop && !instNames.has(gameKey(i.name)));
-      body = (pinned.length ? `<div class="group-title group-pinned">📍 المثبّتة <small>${pinned.length}</small></div>
-        <div class="tiles portrait">${pinned.map((i) => tileHtml(i, p)).join('')}</div>` : '') + (stores.length ? `<div class="group-title">🛒 المتاجر <small>${stores.length}</small></div>
-        <div class="tiles square stores-row">${stores.map((i) => tileHtml(i, p)).join('')}</div>` : '') + `<div class="group-title">🎮 مثبتة على جهازك <small>${inst.length}</small></div>
+      body = (pinned.length ? `<div class="group-title group-pinned">${ICO('pin')}<span>المثبّتة</span> <small>${pinned.length}</small></div>
+        <div class="tiles portrait">${pinned.map((i) => tileHtml(i, p)).join('')}</div>` : '') + (stores.length ? `<div class="group-title">${ICO('cart')}<span>المتاجر</span> <small>${stores.length}</small></div>
+        <div class="tiles square stores-row">${stores.map((i) => tileHtml(i, p)).join('')}</div>` : '') + `<div class="group-title">${ICO('screen')}<span>مثبتة على جهازك</span> <small>${inst.length}</small></div>
         <div class="tiles portrait">${inst.map((i) => tileHtml(i, p)).join('')}${addTile}</div>
-        <div class="group-title">📚 مكتبتي <small>ألعاب عندي بس مو مثبتة • ${owned.length}</small><button class="btn ghost sm" id="ownedSync" title="${retro ? 'يقرأ اللي حمّلته من ريترو' : 'يقرأ مكتبة ستيم وإيبك من جهازك'}">⟳ ${retro ? 'جيب ألعابي من ريترو' : 'جيب ألعابي من ستيم وإيبك'}</button></div>
+        <div class="group-title">${ICO('books')}<span>مكتبتي</span> <small>ألعاب عندي بس مو مثبتة • ${owned.length}</small><button class="btn ghost sm" id="ownedSync" title="${retro ? 'يقرأ اللي حمّلته من ريترو' : 'يقرأ مكتبة ستيم وإيبك من جهازك'}">⟳ ${retro ? 'جيب ألعابي من ريترو' : 'جيب ألعابي من ستيم وإيبك'}</button></div>
         <div class="tiles portrait">${owned.map((i) => tileHtml(i, p)).join('')}<div class="tile add" id="addOwned"><div class="cover"><span class="initial">+</span></div><div class="label">لعبة عندي</div></div></div>`;
     } else if (p.id === 'watch' || p.type === 'watch') {
       body = window.Watch.html(p, items, addTile, currentFilter === 'all'); // watch.js
@@ -887,11 +888,11 @@ function drawPage() {
     }
     const nNew = p.items.filter(isNewItem).length; // only this page's new ones
     const tools = p.items.length > 8 || nNew ? `<div class="pg-tools">
-        ${p.items.length > 8 ? `<label class="pg-search"><span>🔍</span><input id="pgSearch" type="search" autocomplete="off" placeholder="${p.type === 'games' ? 'دوّر على لعبة…' : 'دوّر…'}  (Ctrl+F)" value="${esc(pageQuery.id === p.id ? pageQuery.q : '')}"><b id="pgCount"></b></label>` : ''}
+        ${p.items.length > 8 ? `<label class="pg-search"><span>${ICO('search')}</span><input id="pgSearch" type="search" autocomplete="off" placeholder="${p.type === 'games' ? 'دوّر على لعبة…' : 'دوّر…'}  (Ctrl+F)" value="${esc(pageQuery.id === p.id ? pageQuery.q : '')}"><b id="pgCount"></b></label>` : ''}
         ${nNew ? `<button class="btn ghost sm new-clear" id="clearNew">✓ شيل علامة "جديد" عن الكل (${nNew})</button>` : ''}
       </div>` : '';
-    const seg = p.type === 'games' ? `<div class="seg pg-seg"><button data-gt="games" class="${gamesTab === 'games' ? 'on' : ''}">🎮 الألعاب</button><button data-gt="tor" class="${gamesTab === 'tor' ? 'on' : ''}">🧲 التورنت <small>${(data.torLib || []).filter((t) => t.state !== 'done').length || ''}</small></button><button data-gt="space" class="${gamesTab === 'space' ? 'on' : ''}">💾 المساحة</button><button data-gt="stats" class="${gamesTab === 'stats' ? 'on' : ''}">📊 وقتي</button><button data-gt="deals" class="${gamesTab === 'deals' ? 'on' : ''}">🎁 عروض</button>${inElectron ? '<button data-acc-open title="شيل حساب خويك أو رجّعه، واختر الساعات مجموعة أو كل حساب لحاله">👤 الحسابات</button>' : ''}</div>` : '';
-    view.innerHTML = `<div class="pg-head">${seg || chips}${tools}</div>` + (seg ? chips : '') + body + (p.items.length ? '' : `<div class="empty">${emptyMsg}</div>`) + '<div class="empty small" id="noHits" hidden>ما لقيت شي بهالاسم</div>';
+    const seg = p.type === 'games' ? `<div class="seg pg-seg"><button data-gt="games" class="${gamesTab === 'games' ? 'on' : ''}">${ICO('pad')}<span>الألعاب</span></button><button data-gt="tor" class="${gamesTab === 'tor' ? 'on' : ''}">${ICO('magnet')}<span>التورنت</span> <small>${(data.torLib || []).filter((t) => t.state !== 'done').length || ''}</small></button><button data-gt="space" class="${gamesTab === 'space' ? 'on' : ''}">${ICO('disk')}<span>المساحة</span></button><button data-gt="stats" class="${gamesTab === 'stats' ? 'on' : ''}">${ICO('chart')}<span>وقتي</span></button><button data-gt="deals" class="${gamesTab === 'deals' ? 'on' : ''}">${ICO('gift')}<span>عروض</span></button>${inElectron ? '<button data-acc-open title="شيل حساب خويك أو رجّعه، واختر الساعات مجموعة أو كل حساب لحاله">' + ICO('user') + '<span>الحسابات</span></button>' : ''}</div>` : '';
+    view.innerHTML = `<div class="pg-head">${seg || chips}${tools}</div>` + (seg ? chips : '') + (isGames && currentFilter === '__online' ? Online.bar(p.items) : '') + body + (p.items.length ? '' : `<div class="empty">${emptyMsg}</div>`) + '<div class="empty small" id="noHits" hidden>ما لقيت شي بهالاسم</div>';
     view.querySelectorAll('[data-gt]').forEach((b) => b.onclick = () => { gamesTab = b.dataset.gt; renderPage(); });
     view.querySelector('[data-acc-open]')?.addEventListener('click', openAccounts);
     if (p.type === 'games' && gamesTab === 'tor') { renderTorLib(seg); return; }
@@ -902,9 +903,9 @@ function drawPage() {
 
   wireImages(view);
   view.querySelectorAll('.chip[data-cat]').forEach((el) => {
-    el.onclick = () => { currentFilter = el.dataset.cat; if (isGames && ['all', '__top'].includes(currentFilter)) gameDev = ''; setBackground(''); renderPage(); };
+    el.onclick = () => { currentFilter = el.dataset.cat; if (isGames && ['all', '__top', '__online'].includes(currentFilter)) gameDev = ''; setBackground(''); renderPage(); };
   });
-  if (isGames) wireGameKinds(gc);
+  if (isGames) { wireGameKinds(gc); Online.wire(); }
   view.querySelectorAll('[data-rate]').forEach((el) => {
     el.onclick = (e) => { e.stopPropagation(); openRater(el.dataset.rate); };
   });
@@ -937,6 +938,7 @@ function drawPage() {
       ...(isGameItem(item, p) ? [{ label: 'قيّمها', run: () => openRater(item.id) }] : []),
       ...(p.type === 'games' && !item.owned && !item.store && !item.rom && !isWeb(item.target) ? [{ label: '🎯  حدد ملف التشغيل…', run: async () => { const f = await pickStart(item, []); if (f) { setStart(item, f); item.mineStart = f; save(); toast(`✓ ${niceName(item.name)} صارت تفتح ${f.split(/[\\/]/).pop()}`); } } }] : []),
       ...(item.other ? [{ label: '🔁  بدّل للنسخة الثانية', run: () => swapVersion(item) }] : []),
+      ...(isGameItem(item, p) && !item.store ? Online.menu(item) : []),
       ...(p.type === 'games' && !item.owned && !item.store ? [{ label: '🔗  ادمجها مع بطاقة ثانية…', run: () => joinWith(item) }] : []),
       '-', { label: 'تعديل', run: () => openEditor(item.id) },
       ...(p.id === 'watch' || p.type === 'watch' ? [{ label: item.fav ? 'إزالة من المفضلة' : 'إضافة للمفضلة', run: () => { item.fav = !item.fav; save(); renderPage(); pushRemote(); } }, ...(isWeb(item.target) ? [{ label: window.Watch.isSite(item) ? 'نقله لقسم المسلسلات' : 'نقله لقسم المواقع', run: () => { item.kind = window.Watch.isSite(item) ? 'show' : 'site'; save(); renderPage(); } }] : [])] : []),
@@ -1221,14 +1223,14 @@ function renderDrawer() {
   const nav = $('#drawerNav');
   // One short list: what you play, your devices, the rest. Nothing here that already has its own card on the home page
   // (mods, emulators), its own button on the top bar (themes) or its own place in the settings (keys, features, logs).
-  const row = (k, i, t) => `<button data-nav="${k}" class="dr-item"><span class="dr-ic">${i}</span><span class="dr-tx"><b>${t}</b></span></button>`;
+  const row = (k, i, t) => `<button data-nav="${k}" class="dr-item"><span class="dr-ic">${ICO(i)}</span><span class="dr-tx"><b>${t}</b></span></button>`;
   const group = (t, rows) => `<div class="nav-sep">${t}</div>${rows.map((r) => row(...r)).join('')}`;
   nav.innerHTML = `
-    ${currentPageId ? row('home', '🏠', 'الرئيسية') : ''}
-    ${group('ألعابك', [['backlog', '🎯', 'ألعاب ما كمّلتها'], ['ratings', '⭐', 'تقييماتك'], ['stores', '🛒', 'أضف ألعابك من المتاجر'], ['downloads', '⬇️', 'التنزيلات']])}
-    ${group('أجهزتك', [['pad', '🎮', 'يد التحكم والسماعة'], ['bt', '📶', 'البلوتوث'], ['phone', '📱', 'التحكم من الجوال'], ['health', '🩺', 'حالة الكمبيوتر']])}
-    ${group('غيرها', [['subs', '💳', 'اشتراكاتك'], ['look', '🎨', 'خصّص الشكل'], ['settings', '⚙️', 'الإعدادات'], ['help', '❔', 'المساعدة']])}
-    <div class="dr-end"><button data-nav="restart"><span>🔄</span>أعد التشغيل</button><button data-nav="quit" class="danger"><span>⏻</span>إغلاق</button></div>`;
+    ${currentPageId ? row('home', 'home', 'الرئيسية') : ''}
+    ${group('ألعابك', [['online', 'globe', 'ألعاب الأونلاين'], ['backlog', 'flag', 'ألعاب ما كمّلتها'], ['ratings', 'star', 'تقييماتك'], ['stores', 'cart', 'أضف ألعابك من المتاجر'], ['downloads', 'down', 'التنزيلات']])}
+    ${group('أجهزتك', [['pad', 'pad', 'يد التحكم والسماعة'], ['bt', 'bt', 'البلوتوث'], ['phone', 'phone', 'التحكم من الجوال'], ['health', 'pulse', 'حالة الكمبيوتر']])}
+    ${group('غيرها', [['subs', 'card', 'اشتراكاتك'], ['look', 'palette', 'خصّص الشكل'], ['settings', 'gear', 'الإعدادات'], ['help', 'help', 'المساعدة']])}
+    <div class="dr-end"><button data-nav="restart"><span>${ICO('restart')}</span><span>أعد التشغيل</span></button><button data-nav="quit" class="danger"><span>${ICO('power')}</span><span>إغلاق</span></button></div>`;
   nav.querySelectorAll('[data-nav]').forEach((b) => {
     b.onclick = () => {
       const v = b.dataset.nav;
@@ -1256,6 +1258,7 @@ function renderDrawer() {
       else if (v === 'ratings') window.SB?.openRatings('tiers');
       else if (v === 'help') window.Help?.open();
       else if (v === 'backlog') openBacklog();
+      else if (v === 'online') Online.open();
       else if (v === 'features') window.Help?.features();
       else if (v === 'logs') openLogs();
       else if (v === 'downloads') { const b = $('#torBox'); if (b && b.innerHTML && b._doneAt !== 1) { b.hidden = false; b.classList.add('tb-open'); } else openLogs('dl'); }
@@ -1331,19 +1334,18 @@ function openSearch() {
   if (document.getElementById('uniSearch')) { document.getElementById('uniSearchInp')?.focus(); return; }
   const ov = document.createElement('div');
   ov.id = 'uniSearch';
-  ov.style.cssText = 'position:fixed;inset:0;z-index:300;background:#000a;backdrop-filter:blur(6px);display:flex;flex-direction:column;align-items:center;padding:8vh 16px';
-  ov.innerHTML = '<div style="width:100%;max-width:640px"><input id="uniSearchInp" placeholder="🔍 دوّر في الألعاب والمتابعة والتطبيقات…" dir="auto" style="width:100%;padding:16px;border-radius:14px;border:1px solid #333;background:#15181f;color:#fff;font-size:18px;box-sizing:border-box"><div id="uniSearchRes" style="margin-top:12px;max-height:70vh;overflow:auto;display:flex;flex-direction:column;gap:6px"></div></div>';
+  ov.innerHTML = `<div class="us-box"><label class="us-in">${ICO('search')}<input id="uniSearchInp" placeholder="دوّر في الألعاب والمشاهدة والتطبيقات" dir="auto"></label><div id="uniSearchRes"></div></div>`;
   document.body.appendChild(ov);
   const inp = ov.querySelector('#uniSearchInp'), res = ov.querySelector('#uniSearchRes');
   const close = () => ov.remove();
   ov.onclick = (e) => { if (e.target === ov) close(); };
   const norm = (s) => String(s || '').toLowerCase().replace(/[ً-ْـ]/g, '').replace(/[إأآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').trim();
-  const badge = (p) => ({ games: '🎮', watch: '📺', apps: '📲', emu: '🕹', mods: '🔧' })[p && p.type] || '•';
+  const badge = (p) => ICO(({ games: 'pad', watch: 'screen', apps: 'folder', emu: 'stick', mods: 'tools' })[p && (p.type || p.id)] || 'folder');
   const run = () => {
     const q = norm(inp.value);
     if (!q) { res.innerHTML = ''; return; }
     const hits = allItems().map((i) => ({ i, f: findItem(i.id) })).filter((x) => norm(x.i.name).includes(q) || soundsLike(x.i.name, inp.value)).slice(0, 40);
-    res.innerHTML = hits.map((x) => '<button class="uni-hit" data-id="' + esc(x.i.id) + '" style="display:flex;gap:10px;align-items:center;text-align:start;padding:10px 12px;border-radius:10px;border:0;background:#1b1f28;color:#fff;font:inherit;cursor:pointer"><span style="font-size:18px">' + badge(x.f && x.f.page) + '</span><b dir="auto" style="flex:1">' + esc(x.i.name) + '</b><small style="opacity:.55">' + esc((x.f && x.f.page && x.f.page.name) || '') + '</small></button>').join('') || '<div style="opacity:.6;text-align:center;padding:20px">ما لقيت شي</div>';
+    res.innerHTML = hits.map((x) => `<button class="uni-hit" data-id="${esc(x.i.id)}">${coverHtml(x.i, 'us-cov')}<b dir="auto">${esc(niceName(x.i.name))}</b><small>${badge(x.f?.page)}<span>${esc(x.f?.page?.name || '')}</span></small></button>`).join('') || '<div class="us-none">ما لقيت شي بهالاسم</div>'; wireImages(res);
     res.querySelectorAll('.uni-hit').forEach((b) => b.onclick = () => { const f = findItem(b.dataset.id); close(); if (f) window.openDetail ? window.openDetail(f.item) : launchItem(f.item); });
   };
   inp.oninput = run;
@@ -1353,24 +1355,8 @@ function openSearch() {
 $('#searchBtn') && ($('#searchBtn').onclick = openSearch);
 document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); openSearch(); } });
 
-// 🎯 Backlog: games you put real time into but didn't finish and haven't touched in a while
-function openBacklog() {
-  if (document.getElementById('backlogOv')) return;
-  const DAY = 86400000, now = Date.now();
-  const games = allItems().filter((i) => { const p = findItem(i.id)?.page; return isGameItem(i, p) && !i.finished && !(data.missing || []).includes(i.id) && ((i.playtime || 0) >= 1200 || i.lastPlayed) && (!i.lastPlayed || now - i.lastPlayed > 14 * DAY); })
-    .sort((a, b) => (b.lastPlayed || 0) - (a.lastPlayed || 0));
-  const since = (t) => { if (!t) return 'ما لمستها'; const d = Math.floor((now - t) / DAY); return d < 1 ? 'اليوم' : d === 1 ? 'أمس' : d < 30 ? `من ${cnt(d, 'يوم')}` : `من ${Math.floor(d / 30)} شهر`; };
-  const ov = document.createElement('div'); ov.id = 'backlogOv';
-  ov.style.cssText = 'position:fixed;inset:0;z-index:300;background:#000a;backdrop-filter:blur(6px);display:flex;flex-direction:column;align-items:center;padding:8vh 16px';
-  const rows = games.map((i) => '<div class="bk-row" style="display:flex;gap:10px;align-items:center;padding:10px 12px;border-radius:10px;background:#1b1f28"><b dir="auto" style="flex:1">' + esc(i.name) + '</b><small style="opacity:.55;white-space:nowrap">' + esc((i.playtime ? fmtTime(Math.round(i.playtime / 60)) + ' • ' : '') + since(i.lastPlayed)) + '</small><button class="bk-play btn ghost sm" data-id="' + esc(i.id) + '">▶</button><button class="bk-done btn ghost sm" data-id="' + esc(i.id) + '" title="علّمها إني خلّصتها">✓</button></div>').join('');
-  ov.innerHTML = '<div style="width:100%;max-width:640px"><div style="display:flex;align-items:center;gap:8px;margin-bottom:12px"><b style="font-size:20px;flex:1">🎯 ألعاب ما كمّلتها</b><button id="bkClose" class="btn ghost sm">✕</button></div><div style="max-height:74vh;overflow:auto;display:flex;flex-direction:column;gap:6px">' + (rows || '<div style="opacity:.6;text-align:center;padding:24px">ما فيه ألعاب بالقائمة 🎉</div>') + '</div></div>';
-  document.body.appendChild(ov);
-  const close = () => ov.remove();
-  ov.onclick = (e) => { if (e.target === ov) close(); };
-  $('#bkClose').onclick = close;
-  ov.querySelectorAll('.bk-play').forEach((b) => b.onclick = (e) => { e.stopPropagation(); const f = findItem(b.dataset.id); close(); if (f) launchItem(f.item); });
-  ov.querySelectorAll('.bk-done').forEach((b) => b.onclick = (e) => { e.stopPropagation(); const f = findItem(b.dataset.id); if (f) { f.item.finished = true; save(); } b.closest('.bk-row')?.remove(); toast('✓ علّمتها إنك خلّصتها'); });
-}
+// games you started and didn't finish: online.js
+const openBacklog = () => window.Online.openBacklog();
 $('#backlogBtn') && ($('#backlogBtn').onclick = openBacklog);
 
 // ---------- Rating ----------
@@ -3159,7 +3145,7 @@ function drawSelection() {
 // ---------- Game genres: filled in by themselves (Steam / Wikipedia), and you can change them ----------
 const GENRES = ['أكشن', 'مغامرة', 'آر بي جي', 'منصات', 'قتال', 'تصويب', 'سباق', 'رياضة', 'ألغاز', 'استراتيجية', 'محاكاة', 'رعب', 'حفلات', 'عالم مفتوح', 'نجاة', 'تخفي', 'موسيقى', 'روغلايك', 'أونلاين', 'عائلية', 'خفيفة', 'مستقلة', 'كوميدي', 'قصة'];
 // What the page shows of them: a few kinds, each made of the ones that belong together ("مستقلة" says who made it, not what it is, so it's in none)
-const KINDS = { 'أكشن': ['أكشن', 'قتال', 'تصويب', 'تخفي'], 'مغامرات': ['مغامرة', 'منصات', 'عالم مفتوح', 'قصة'], 'خفيفة': ['خفيفة', 'كوميدي', 'موسيقى', 'عائلية'], 'محاكاة': ['محاكاة'], 'آر بي جي': ['آر بي جي', 'روغلايك'], 'استراتيجية وألغاز': ['استراتيجية', 'ألغاز'], 'رياضة وسباق': ['رياضة', 'سباق'], 'مع الأصحاب': ['أونلاين', 'حفلات'], 'رعب ونجاة': ['رعب', 'نجاة'] };
+const KINDS = { 'أكشن': ['أكشن', 'قتال', 'تصويب', 'تخفي'], 'مغامرات': ['مغامرة', 'منصات', 'عالم مفتوح', 'قصة'], 'خفيفة': ['خفيفة', 'كوميدي', 'موسيقى', 'عائلية'], 'محاكاة': ['محاكاة'], 'آر بي جي': ['آر بي جي', 'روغلايك'], 'استراتيجية وألغاز': ['استراتيجية', 'ألغاز'], 'رياضة وسباق': ['رياضة', 'سباق'], 'حفلات': ['حفلات'], 'رعب ونجاة': ['رعب', 'نجاة'] };
 const KIND_OF = Object.fromEntries(Object.entries(KINDS).flatMap(([k, l]) => l.map((g) => [g, k]))), PC_DEV = 'كمبيوتر', KINDS_SHOWN = 6;
 let gameDev = ''; // the device picked on the games page ('' = all of them)
 const devOf = (i) => i.platformLabel || PC_DEV;

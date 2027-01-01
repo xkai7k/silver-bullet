@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="watch.css">
   <link rel="stylesheet" href="theme-thumbs.css">
   <link rel="stylesheet" href="skins.css">
+  <link rel="stylesheet" href="ui.css">
 </head>
 <body data-theme="glass">
   <div id="scene"></div>
@@ -46,7 +47,7 @@
   <aside id="drawer" aria-hidden="true">
     <div class="drawer-head">
       <b class="brand"><span class="brand-mark"></span>Silver Bullet</b>
-      <button class="btn ghost icon round" id="drawerClose">✕</button>
+      <button class="btn ghost icon round" id="drawerClose" title="إغلاق"><i data-ico="x"></i></button>
     </div>
     <nav id="drawerNav"></nav>
   </aside>
@@ -202,17 +203,17 @@
 
   <dialog id="settings">
     <h2>الإعدادات</h2>
-    <button type="button" class="btn ghost icon round set-x" id="settingsClose" title="إغلاق (Esc)">✕</button>
+    <button type="button" class="btn ghost icon round set-x" id="settingsClose" title="إغلاق (Esc)"><i data-ico="x"></i></button>
     <div class="set-body">
     <nav class="tabs set-nav">
-      <button type="button" class="tab on" data-tab="general"><i>⚙️</i><span>عام</span></button>
-      <button type="button" class="tab" data-tab="look"><i>🎨</i><span>الشكل والخلفية</span></button>
-      <button type="button" class="tab" data-tab="controls"><i>🎮</i><span>اليد والماوس</span></button>
-      <button type="button" class="tab" data-tab="moods"><i>✨</i><span>قوائم المزاج</span></button>
-      <button type="button" class="tab" data-tab="phone"><i>📱</i><span>التحكم من الجوال</span></button>
-      <button type="button" class="tab" data-tab="keys"><i>🔑</i><span>ملفات المحاكيات</span></button>
-      <button type="button" class="tab" data-tab="plugins"><i>🔌</i><span>المزايا الاختيارية</span></button>
-      <button type="button" class="tab" data-tab="advanced"><i>🛠️</i><span>متقدم</span></button>
+      <button type="button" class="tab on" data-tab="general"><i data-ico="gear"></i><span>عام</span></button>
+      <button type="button" class="tab" data-tab="look"><i data-ico="palette"></i><span>الشكل والخلفية</span></button>
+      <button type="button" class="tab" data-tab="controls"><i data-ico="pad"></i><span>اليد والماوس</span></button>
+      <button type="button" class="tab" data-tab="moods"><i data-ico="spark"></i><span>قوائم المزاج</span></button>
+      <button type="button" class="tab" data-tab="phone"><i data-ico="phone"></i><span>التحكم من الجوال</span></button>
+      <button type="button" class="tab" data-tab="keys"><i data-ico="key"></i><span>ملفات المحاكيات</span></button>
+      <button type="button" class="tab" data-tab="plugins"><i data-ico="plug"></i><span>المزايا الاختيارية</span></button>
+      <button type="button" class="tab" data-tab="advanced"><i data-ico="tools"></i><span>متقدم</span></button>
     </nav>
     <div class="set-pane">
     <div id="setGeneral">
@@ -320,6 +321,7 @@
 
   <div id="ctx" class="ctx" hidden></div>
   <div id="toast"></div>
+  <script src="icons.js"></script>
   <script src="themes.js"></script>
   <script src="pause.js"></script>
   <script src="pop.js"></script>
@@ -330,6 +332,7 @@
   <script src="watch.js"></script>
   <script src="line.js"></script>
   <script src="app.js"></script>
+  <script src="online.js"></script>
   <script src="calendar.js"></script>
   <script src="covers.js"></script>
   <script src="solohost.js"></script>

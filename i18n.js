@@ -1288,6 +1288,12 @@
     if (loose) { let i = 0; return lead + loose[0].replace(/\{s\}/g, () => loose[1][i++] ?? '') + tail; }
     return null;
   }
+  // (1 Jan) the online list, what you didn't finish; and every line written with a picture sign in front, without it too (icons.js draws it)
+  Object.assign(D, { 'أونلاين': 'Online', 'ألعاب الأونلاين': 'Online games', 'تعاوني': 'Co-op', 'ضد بعض': 'Versus', 'على نفس الجهاز': 'Same device', 'نفس الجهاز': 'Same device', 'طريقة اللعب': 'How you play', 'ما كمّلتها': 'Unfinished', 'خلّصتها': 'Finished it', 'كمّل': 'Continue', 'شوفها': 'Show them',
+    'ألعاب الأونلاين اللي ما لها نهاية ما تنحسب هنا': "Online games with no ending aren't counted here", 'ما عندك لعبة واقفة': 'Nothing left unfinished', 'أي لعبة لها نهاية وتتركها أسبوعين تطلع هنا': 'A game with an ending shows up here after two weeks away', 'افتح صفحتها': 'Open its page',
+    'شيلها من «أونلاين»': 'Remove from "Online"', 'أضفها لـ «أونلاين»': 'Add to "Online"', 'أضفها لـ «ما كمّلتها»': 'Add to "Unfinished"', 'ما لها نهاية: شيلها من «ما كمّلتها»': 'No ending: remove from "Unfinished"', 'انشالت من أونلاين': 'Removed from Online', 'انضافت لأونلاين': 'Added to Online', 'انشالت من «ما كمّلتها»': 'Removed from "Unfinished"', 'انضافت لـ «ما كمّلتها»': 'Added to "Unfinished"',
+    'قبل شهر': 'a month ago', 'قبل شهرين': '2 months ago', 'قبل أكثر من سنة': 'over a year ago', 'قبل {n} يوم': '{n} days ago', 'قبل {n} شهور': '{n} months ago', 'قبل {n} شهر': '{n} months ago', 'حفلات': 'Party', 'دوّر في الألعاب والمشاهدة والتطبيقات': 'Search games, watching and apps', 'وقتي': 'My time', 'عروض': 'Deals', 'الأفضل': 'Top', 'ريترو': 'Retro', 'المثبّتة': 'Pinned', 'مثبتة على جهازك': 'Installed on this PC', 'الحسابات': 'Accounts', 'التورنت': 'Torrents', 'المساحة': 'Space' });
+  for (const k of Object.keys(D)) { const m = /^(?:\p{Extended_Pictographic}|[✕✖✓☰▦♪⤓⟳↻])\uFE0F?\s+/u.exec(k); if (m) { const b = k.slice(m[0].length); if (b && !(b in D)) D[b] = String(D[k]).replace(/^(?:\p{Extended_Pictographic}|[✕✖✓☰▦♪⤓⟳↻])\uFE0F?\s+/u, ''); } }
   let TPL = null;
   const tpl = () => TPL ||= Object.keys(D).filter((k) => k.includes('{s}')).sort((a, b) => b.length - a.length)
     .map((k) => [new RegExp('^' + k.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\{s\}/g, '(.+?)') + '$'), D[k]]);

@@ -145,6 +145,7 @@ contextBridge.exposeInMainWorld('api', {
   openDataDir: () => ipcRenderer.invoke('data:open'),
   trashFiles: (files) => ipcRenderer.invoke('file:trash', files),
   gameGenres: (name, appid) => ipcRenderer.invoke('game:genres', name, appid),
+  gameModes: (list) => ipcRenderer.invoke('game:modes', list),
   setVolume: (level, target) => ipcRenderer.invoke('media:volume', level, target),
   notify: (body) => ipcRenderer.invoke('notify', body),
   quitNow: () => ipcRenderer.invoke('app:quit'),

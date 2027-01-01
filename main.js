@@ -1242,6 +1242,43 @@ ipcMain.handle('game:genres', async (_e, name, appid) => {
   genreMemo.set(key, out);
   return out;
 });
+// How each game is played: alone, online, together, on one screen. Steam's catalogue answers for fifty at once; what isn't there is looked up
+// in the "modes" line of its Wikipedia infobox. { on, co, same, vs, solo, story, forever }, or { no: 1 } when nobody knows
+ipcMain.handle('game:modes', async (_e, list) => {
+  const out = {}, by = new Map(), same = (s) => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
+  const put = (appid, id) => { by.has(appid) ? by.get(appid).push(id) : by.set(appid, [id]); };
+  const flags = (cats, tags) => { const c = new Set(cats.map(Number)), t = new Set(tags.map(Number)), any = (...l) => l.some((x) => c.has(x)), m = {};
+    if (any(36, 38, 20, 27) || (any(1, 9, 49) && !any(24, 37, 39, 47, 48))) m.on = 1; if (any(9, 38, 39, 48)) m.co = 1; if (any(24, 37, 39, 47, 48)) m.same = 1; if (any(36, 37, 47, 49)) m.vs = 1; if (c.has(2)) m.solo = 1;
+    if (t.has(1742)) m.story = 1; if (c.has(20) || [128, 1754, 1718, 176981].some((x) => t.has(x))) { m.forever = 1; if (c.has(20)) delete m.story; } return m; };
+  async function steam(ids, deep) {
+    const later = new Map();
+    for (let k = 0; k < ids.length; k += 50) {
+      const q = { ids: ids.slice(k, k + 50).map((appid) => ({ appid: Number(appid) })), context: { language: 'english', country_code: 'US' }, data_request: { include_tag_count: 20 } };
+      const l = (await (await tfetch('https://api.steampowered.com/IStoreBrowseService/GetItems/v1?input_json=' + encodeURIComponent(JSON.stringify(q)))).json()).response?.store_items || [];
+      for (const i of l) { const mine = by.get(String(i.appid)); if (!mine || i.success !== 1) continue; const cats = Object.values(i.categories || {}).flat(), dad = i.related_items?.parent_appid;
+        if (!cats.length && dad && !deep) { for (const id of mine) put(String(dad), id); later.set(String(dad), 1); continue; }
+        if (cats.length) for (const id of mine) out[id] = flags(cats, i.tagids || (i.tags || []).map((t) => t.tagid)); }
+    }
+    if (later.size) await steam([...later.keys()], true);
+  }
+  for (const g of Array.isArray(list) ? list.slice(0, 200) : []) {
+    let id = /^\d+$/.test(g.appid || '') ? g.appid : '';
+    if (!id && g.pc) try { const j = await steamJson(`https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(coverClean(g.name))}&l=english&cc=us`); id = String((j.items || []).find((i) => same(i.name) === same(coverClean(g.name)))?.id || ''); } catch {}
+    if (id) put(id, g.id);
+  }
+  try { await steam([...by.keys()]); } catch (e) { log('game modes', e.message); if (by.size && !Object.keys(out).length) return null; } // no internet: asked again later
+  for (const g of list) {
+    if (out[g.id]) continue; out[g.id] = { no: 1 };
+    for (const t of [`${coverClean(g.name)} (video game)`, coverClean(g.name)]) try {
+      const w = (await (await tfetch(`https://en.wikipedia.org/w/api.php?action=parse&format=json&prop=wikitext&section=0&redirects=1&page=${encodeURIComponent(t)}`, { headers: { 'User-Agent': 'SilverBullet/1.0' } })).json()).parse?.wikitext?.['*'] || '', v = /\|\s*modes?\s*=\s*([^\n]+)/i.exec(w)?.[1];
+      if (!v || !/video game|developer\s*=/i.test(w)) continue;
+      const m = {}, multi = /multi-?player/i.test(v), co = /co-?op/i.test(v); if (/single/i.test(v)) m.solo = 1; if (co) m.co = 1;
+      if (multi || co) { if (/massively|online/i.test(v) || g.pc) m.on = 1; else m.same = 1; if (multi && !co) m.vs = 1; } if (/massively/i.test(v)) m.forever = 1;
+      out[g.id] = m; break;
+    } catch {}
+  }
+  return out;
+});
 ipcMain.handle('cover:find', async (_e, name, noSteam) => {
   const key = `${noSteam ? 1 : 0}|${name}`;
   if (!coverMemo.has(key)) coverMemo.set(key, (async () => {
@@ -1913,7 +1950,7 @@ ipcMain.handle('shots:scan', async (_e, games) => {
     [path.join(videos, 'Kairos'), 'Kairos'], [path.join(videos, 'Wand'), 'Wand'],
     // the capture sorter moves everything (Kairos, NVIDIA, Xbox…) into Videos/لقطات الألعاب/<Game>/صور|فيديوهات once a day;
     // without this root, every clip it moved vanished from the app and the phone
-    [path.join(videos, 'لقطات الألعاب'), 'Kairos'], [path.join(videos, 'SteelSeries Moments', 'Exported Clips'), 'SteelSeries'],
+    [path.join(videos, 'لقطات الألعاب'), 'Kairos'], [path.join(videos, 'لقطات الألعاب', 'صور'), 'Kairos'], [path.join(videos, 'لقطات الألعاب', 'فيديوهات'), 'Kairos'], [path.join(videos, 'SteelSeries Moments', 'Exported Clips'), 'SteelSeries'],
   ];
   // Razer Cortex captures are not shown (you removed them); SteelSeries stays, you use it
   for (const [root, src] of folderRoots) {
@@ -1950,7 +1987,7 @@ ipcMain.handle('photos:scan', async () => {
   const home = os.homedir(), pics = app.getPath('pictures'), vids = app.getPath('videos'), dl = app.getPath('downloads'), desk = app.getPath('desktop');
   const od = [process.env.OneDrive, process.env.OneDriveConsumer].filter(Boolean);
   const cats = {
-    screens: { name: 'لقطات الشاشة', dirs: [path.join(pics, 'Screenshots'), ...od.map((o) => path.join(o, 'Pictures', 'Screenshots')), ...od.map((o) => path.join(o, 'Screenshots'))] },
+    screens: { name: 'لقطات الشاشة', dirs: [path.join(pics, 'Screenshots'), path.join(vids, 'لقطات الألعاب', 'صور', 'لقطات الشاشة'), ...od.map((o) => path.join(o, 'Pictures', 'Screenshots')), ...od.map((o) => path.join(o, 'Screenshots'))] },
     camera: { name: 'الكاميرا والجوال', dirs: [path.join(pics, 'Camera Roll'), path.join(pics, 'Saved Pictures'), ...od.map((o) => path.join(o, 'Pictures', 'Camera Roll')), ...od.map((o) => path.join(o, 'Pictures', 'Samsung Gallery')), path.join(pics, 'iCloud Photos'), path.join(home, 'iCloudDrive'), path.join(pics, 'WhatsApp Images')] },
     games: { name: 'مقاطع وصور الألعاب', dirs: [path.join(vids, 'Captures'), path.join(vids, 'NVIDIA'), path.join(vids, 'Medal'), path.join(pics, 'Medal'), path.join(vids, 'Radeon ReLive'), path.join(vids, 'Overwolf'), path.join(pics, 'Preview Shots')] },
     walls: { name: 'خلفيات', dirs: [path.join(pics, 'Wallpapers'), path.join(pics, 'Wallpaper'), ...od.map((o) => path.join(o, 'Pictures', 'Wallpapers'))] },

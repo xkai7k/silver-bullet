@@ -1,0 +1,136 @@
+/* The last stylesheet: one measure for everything, whole pictures, and what makes each theme itself.
+   Nothing here moves by itself or blurs the screen: shapes, lines and colours only, so it costs the graphics card nothing. */
+
+/* ---------- whole pictures ---------- */
+/* Steam's covers are 2:3. The tiles were 3:4, so every cover lost its top and bottom. */
+:is(.tiles.portrait .tile, .recent, .mini:not(.app), .tl-item, .me-item) .cover:not(.icon-cover), #detail .d-cover, .mini.more, .hl-recent .recent .icon-cover, .pf-g, .pf-add { aspect-ratio: 2 / 3; }
+.tiles.portrait .tile .cover.icon-cover { aspect-ratio: 2 / 3; }
+#shelfInfo .mini-row:has(.mini.app) :is(.cover, .mini.more) { aspect-ratio: 1; }
+.cover.wide::before { filter: blur(14px) brightness(.6) saturate(1.15); inset: -18px; }
+.pin .cover.pin-cov.wide img.cov, .resume .cover.wide img.cov { object-fit: cover; object-position: 50% 20%; } /* a thumb: too small for a picture inside a picture */
+.resume .thumb img, .pin .cover.pin-cov img.cov { object-position: 50% 20%; }
+
+/* ---------- icons ---------- */
+.ti.ico { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; display: block; }
+:is(.seg button, .chip, .btn):has(> .ico) { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.chip > .ico { width: 16px; height: 16px; } .chip small { font-variant-numeric: tabular-nums; }
+.btn.sm > .ico { width: 15px; height: 15px; } .btn.round > .ico { width: 18px; height: 18px; }
+.group-title > .ico { width: 20px; height: 20px; opacity: .8; }
+.pg-search .ico { width: 18px; height: 18px; opacity: .65; }
+#drawerNav .dr-item .dr-ic .ico, #drawerNav .dr-end .ico { width: 20px; height: 20px; margin: auto; }
+#drawerNav .dr-end button span { display: inline-flex; }
+#settings .set-nav .tab .ico { width: 20px; height: 20px; }
+.set-x .ico, #drawerClose .ico { width: 18px; height: 18px; }
+/* the controller page's big icon (.pg-card) was styling every page's icon: in the cards it slid down over the name */
+.pg-ico:not(.pg-card > .pg-ico) { display: inline-grid; padding: 0; font-size: inherit; line-height: 1; text-align: inherit; }
+.shelf-card .icon .pg-ico { width: 100%; height: 100%; min-height: 0; } .shelf-card .icon { grid-template: 100% / 100%; }
+.shelf-card .shade { background: linear-gradient(180deg, rgba(0,0,0,.18), transparent 38%, rgba(0,0,0,.72)); }
+
+/* ---------- one measure ---------- */
+:root { --row: 44px; }
+.topbar :is(.btn, #spotifyBar) { min-height: var(--row); }
+.chips { gap: 8px; } .chips .chip { min-height: 36px; padding-block: 6px; }
+.on-subs { margin: -2px 0 16px; } .on-subs .chip { background: color-mix(in srgb, var(--card) 70%, transparent); }
+.on-subs .chip.on { background: color-mix(in srgb, var(--accent) 20%, var(--card)); color: var(--text); box-shadow: inset 0 0 0 1.5px var(--accent); clip-path: none; }
+.tile .label { margin-top: 10px; line-height: 1.35; } .tile .sub { margin-top: 2px; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.seg button { opacity: .82; } .seg button.on { color: var(--accent-text); }
+.section-title, .group-title { line-height: 1.5; }
+:is(button, a, input, select, [tabindex]):focus-visible { outline-color: var(--ring); }
+
+/* search everywhere, and what you didn't finish: the theme's own panel (both were a fixed dark blue) */
+#uniSearch { position: fixed; inset: 0; z-index: 300; background: rgba(0, 0, 0, .62); display: flex; flex-direction: column; align-items: center; padding: 9vh 16px; }
+.us-box { width: min(680px, 100%); max-height: 78vh; display: flex; flex-direction: column; background: var(--panel); color: var(--panel-text, var(--text)); border: 1px solid var(--border); border-radius: max(var(--radius), 4px); overflow: hidden; box-shadow: 0 24px 70px rgba(0, 0, 0, .45); }
+.us-in { display: flex; align-items: center; gap: 12px; padding: 0 18px; min-height: 60px; } .us-in .ico { width: 20px; height: 20px; opacity: .7; }
+.us-in input { flex: 1; min-width: 0; border: 0 !important; outline: 0 !important; background: none !important; box-shadow: none !important; color: inherit; font: inherit; font-size: 18px; padding: 0; }
+#uniSearchRes { overflow: auto; padding: 0 8px; display: flex; flex-direction: column; gap: 2px; } #uniSearchRes:not(:empty) { padding-block: 8px; border-top: 1px solid var(--border); }
+.uni-hit { display: flex; align-items: center; gap: 14px; text-align: start; padding: 6px 10px; border: 0; border-radius: min(var(--radius), 12px); background: none; color: inherit; font: inherit; cursor: pointer; }
+.uni-hit:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.uni-hit b { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .uni-hit small { display: inline-flex; align-items: center; gap: 6px; opacity: .72; } .uni-hit small .ico { width: 16px; height: 16px; }
+.us-none { padding: 28px; text-align: center; opacity: .75; }
+:is(.us-cov, .gl-cov).cover { position: relative; overflow: hidden; flex: none; width: 36px; height: 52px; aspect-ratio: auto !important; border-radius: min(var(--r-cover, var(--radius)), 6px); display: grid; place-items: center; background: color-mix(in srgb, var(--accent) 22%, var(--card)); font-size: 10px; }
+:is(.us-cov, .gl-cov) img.cov { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover !important; } :is(.us-cov, .gl-cov) .app-icon { width: 70%; height: auto; } :is(.us-cov, .gl-cov) .icon-glow, :is(.us-cov, .gl-cov).wide::before { display: none; }
+:is(.us-cov, .gl-cov) .initial b { font-size: 9px; line-height: 1.15; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+
+.gl-dlg { width: min(760px, 94vw); max-height: 84vh; padding: 0; overflow: hidden; } .gl-dlg[open] { display: flex; flex-direction: column; }
+.gl-head { display: flex; align-items: center; gap: 12px; padding: 18px 24px; border-bottom: 1px solid var(--border); } .gl-head h2 { margin: 0; font-size: 22px; } .gl-head small { opacity: .72; font-size: 14px; } .gl-head .spacer { flex: 1; }
+.gl-list { overflow: auto; padding: 8px 12px; display: flex; flex-direction: column; gap: 2px; }
+.gl-row { display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 8px; border-radius: min(var(--radius), 12px); } html[dir="ltr"] .gl-row { padding: 6px 8px 6px 12px; }
+.gl-row:is(:hover, :focus-within) { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.gl-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; padding: 0; } .gl-cov.cover { width: 44px; height: 64px; }
+.gl-tx { min-width: 0; display: grid; gap: 2px; } .gl-tx b { font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; } .gl-tx small { opacity: .74; font-size: 13.5px; }
+html[dir="rtl"] .gl-tx b { text-align: right; }
+.gl-row .btn.sm { margin: 0; min-height: 36px; padding-inline: 14px; } .gl-row.done .gl-open { opacity: .45; } .gl-row.done [data-go] { visibility: hidden; }
+.gl-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 24px; border-top: 1px solid var(--border); font-size: 14px; } .gl-foot span:first-child { opacity: .78; }
+.gl-none { display: grid; justify-items: center; gap: 6px; padding: 48px 20px; text-align: center; } .gl-none .ico { width: 40px; height: 40px; opacity: .6; margin-bottom: 6px; } .gl-none span { opacity: .74; }
+
+/* the menu opens under the theme's own painting, and its rows are calm */
+#drawer .drawer-head { min-height: 92px; align-items: flex-end; padding: 18px 20px 14px; margin-bottom: 6px; background: linear-gradient(180deg, transparent 20%, var(--panel) 98%), var(--pic, none) 50% 62% / cover no-repeat; flex: none; }
+#drawer .drawer-head #drawerClose { align-self: flex-start; background: color-mix(in srgb, var(--panel) 78%, transparent); color: var(--panel-text, var(--text)); }
+#drawer .brand { color: var(--panel-text, var(--text)); letter-spacing: 0; }
+#drawerNav .dr-item { min-height: 40px; padding-block: 3px; } #drawerNav .nav-sep { margin-top: 10px; } #drawerNav .dr-item .dr-ic { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--panel-text, var(--text)); border-radius: min(var(--radius), 10px); }
+#drawerNav .dr-item:is(:hover, :focus-visible) .dr-ic { background: var(--accent); color: var(--accent-text); }
+.nav-sep { letter-spacing: 0; font-size: 13px; }
+#settings .set-nav .tab.on { box-shadow: none; }
+
+/* ---------- each theme's own line and its own way to fill a bar ----------
+   --rule runs beside every heading; --fill is what "how far you got" is made of */
+:is(.section-title, .group-title)::after { content: ''; flex: 1; min-width: 20px; height: var(--rule-h, 1px); margin-inline-start: 8px; background: var(--rule, linear-gradient(var(--border) 0 0)); opacity: var(--rule-o, .8); pointer-events: none; }
+.group-title:has(.spacer, .btn)::after { display: none; } .w-page .group-title::after { margin-inline-start: 4px; }
+body.home #view .section-title { overflow: hidden; }
+:is(.rs-bar, .w-bar) { position: relative; overflow: hidden; height: var(--bar-h, 5px); border-radius: var(--bar-r, 5px); background: var(--bar-bg, color-mix(in srgb, var(--text) 20%, transparent)) !important; box-shadow: var(--bar-edge, none); }
+:is(.rs-bar, .w-bar)::before { content: ''; position: absolute; inset-block: 0; inset-inline-start: 0; width: var(--p); border-radius: inherit; background: var(--fill, var(--accent)); }
+
+body[data-theme="glass"] { --pic: var(--th-glass); --rule: linear-gradient(to var(--far), rgba(205,232,255,.5), transparent); --bar-h: 6px; --bar-bg: rgba(205,232,255,.14); --bar-edge: inset 0 1px 0 rgba(255,255,255,.22); --fill: linear-gradient(180deg, #e6f5ff, #8fccf2 50%, #6db4e2); }
+body[data-theme="aero"] { --pic: var(--th-aero); --rule: linear-gradient(to var(--far), #1b91d6, rgba(27,145,214,0)); --rule-h: 2px; --bar-h: 9px; --bar-bg: linear-gradient(180deg, #b9d7e6, #eef9ff); --bar-edge: inset 0 0 0 1px rgba(8,66,110,.35); --fill: linear-gradient(180deg, #b9f08a, #5cc52f 48%, #37a318 52%, #7fe04a); }
+body[data-theme="wood"] { --pic: var(--th-wood); --rule: linear-gradient(180deg, #f0cf92, #a8742f 60%, #5f3c14); --rule-h: 3px; --rule-o: .75; --bar-h: 7px; --bar-bg: #1f0f05; --bar-edge: inset 0 1px 2px #000; --fill: linear-gradient(180deg, #f8dea6, #c08a3e 55%, #8a5a20); }
+/* jazz: a line of piano keys */
+body[data-theme="jazz"] { --pic: var(--th-jazz); --rule: linear-gradient(#160a0c 0 0) 7px 0 / 28px 9px repeat-x, linear-gradient(#160a0c 0 0) 0 0 / 0 0; --rule-h: 14px; --rule-o: .8; --bar-h: 5px; --bar-bg: rgba(240,200,136,.18); --fill: linear-gradient(90deg, #a9762f, #f4d595); }
+body[data-theme="jazz"] :is(.section-title, .group-title)::after { flex: 0 1 168px; background: repeating-linear-gradient(90deg, transparent 0 9px, #160a0c 9px 14px, transparent 14px 23px, #160a0c 23px 28px, transparent 28px 42px, #160a0c 42px 47px, transparent 47px 56px) 0 0 / 100% 9px no-repeat, repeating-linear-gradient(90deg, #efe2c8 0 13px, #8a775a 13px 14px); border-radius: 0 0 2px 2px; }
+body[data-theme="neon"] { --pic: var(--th-neon); --rule: linear-gradient(to var(--far), #ff7ab8, #7a4bff 55%, transparent); --rule-h: 2px; --bar-h: 5px; --fill: linear-gradient(to var(--far), #ffb36b, #ff6fae 60%, #b46bff); }
+body[data-theme="calm"] { --pic: var(--th-calm); --rule: linear-gradient(to var(--far), rgba(59,111,112,.45), transparent); --bar-h: 4px; --fill: #3b6f70; }
+/* the old Windows: an etched line, and blue blocks that fill up */
+body[data-theme="classic"] { --pic: var(--th-classic); --rule: linear-gradient(#808080 50%, #fff 50%); --rule-h: 2px; --rule-o: 1; --bar-h: 14px; --bar-r: 0; --bar-bg: #fff; --bar-edge: inset 1px 1px #808080, inset -1px -1px #dfdfdf; --fill: repeating-linear-gradient(to var(--far), #000080 0 8px, transparent 8px 10px); }
+body[data-theme="classic"] :is(.rs-bar, .w-bar)::before { inset-block: 3px; inset-inline-start: 3px; max-width: calc(100% - 6px); }
+/* cyberpunk: warning tape */
+body[data-theme="cyber"] { --pic: var(--th-cyber); --rule: repeating-linear-gradient(-45deg, #f4e02c 0 6px, transparent 6px 12px); --rule-h: 6px; --rule-o: .5; --bar-h: 7px; --bar-r: 0; --bar-bg: rgba(92,206,200,.16); --fill: repeating-linear-gradient(-60deg, #f4e02c 0 7px, #cdbb12 7px 9px); }
+body[data-theme="cyber"] :is(.section-title, .group-title)::after { flex: 0 1 220px; }
+body[data-theme="miami"] { --pic: var(--th-miami); --rule: linear-gradient(to var(--far), #ffd08a, #ff8f6a 30%, #c65a9a 65%, transparent); --rule-h: 3px; --bar-h: 6px; --fill: linear-gradient(to var(--far), #ffe09a, #ff9a6a 50%, #e0619a); }
+/* the farm: a fence, and a bar like the energy one */
+body[data-theme="farm"] { --pic: var(--th-farm); --rule: linear-gradient(#8a5a2e 0 0) 0 4px / 100% 3px no-repeat, linear-gradient(#8a5a2e 0 0) 0 10px / 100% 3px no-repeat, repeating-linear-gradient(90deg, #a06a38 0 5px, transparent 5px 30px); --rule-h: 16px; --rule-o: .9; --bar-h: 10px; --bar-r: 0; --bar-bg: #e9cf96; --bar-edge: 0 0 0 2px #7a4a22; --fill: linear-gradient(180deg, #b6e05a 0 30%, #6fae2e 30%); }
+body[data-theme="farm"] :is(.section-title, .group-title)::after { flex: 0 1 240px; }
+body[data-theme="farm"] .resume .rs-bar { margin-block: 5px; width: calc(100% - 4px); margin-inline: 2px; }
+/* blocks: an experience bar in steps, and a strip of grass */
+body[data-theme="blocks"] { --pic: var(--th-blocks); --rule: repeating-linear-gradient(90deg, #67a83f 0 6px, #5a9636 6px 12px, #74b84a 12px 18px) 0 0 / 100% 5px no-repeat, repeating-linear-gradient(90deg, #67a83f 0 6px, #7d5a36 6px 18px, #8b6740 18px 24px) 0 5px / 100% 7px no-repeat; --rule-h: 12px; --rule-o: 1; --bar-h: 9px; --bar-r: 0; --bar-bg: #26331f; --bar-edge: inset 0 0 0 1px #0f160b; --fill: repeating-linear-gradient(to var(--far), #a4f04a 0 12px, #4f8a1c 12px 14px); }
+body[data-theme="blocks"] :is(.section-title, .group-title)::after { flex: 0 1 240px; }
+/* arcade: a line of lamps */
+body[data-theme="arcade"] { --pic: var(--th-arcade); --rule: radial-gradient(circle, #5fe3ff 0 2px, transparent 2.6px) 0 50% / 36px 8px repeat-x, radial-gradient(circle, #ff5fae 0 2px, transparent 2.6px) 12px 50% / 36px 8px repeat-x, radial-gradient(circle, #ffd15a 0 2px, transparent 2.6px) 24px 50% / 36px 8px repeat-x; --rule-h: 8px; --bar-h: 8px; --bar-r: 0; --bar-bg: rgba(95,227,255,.14); --fill: repeating-linear-gradient(to var(--far), #ff5fae 0 6px, transparent 6px 8px); }
+/* souls: a thin bronze line with a mark in the middle, and a bar like the one over a boss */
+body[data-theme="souls"] { --pic: var(--th-souls); --rule: linear-gradient(to var(--far), rgba(229,154,76,.75), rgba(229,154,76,.12) 70%, transparent); --bar-h: 6px; --bar-r: 0; --bar-bg: #0d0a08; --bar-edge: 0 0 0 1px rgba(196,156,98,.6); --fill: linear-gradient(180deg, #c4572f, #7c2416 60%, #54140d); }
+/* pirates: a rope */
+body[data-theme="pirate"] { --pic: var(--th-pirate); --rule: repeating-linear-gradient(-58deg, #e8cf9c 0 5px, #a9854c 5px 7px, #cfae72 7px 10px); --rule-h: 6px; --rule-o: .95; --bar-h: 7px; --bar-bg: rgba(2,28,46,.55); --fill: linear-gradient(180deg, #ffe3a0, #d99f38 60%, #b67c1e); }
+body[data-theme="pirate"] :is(.section-title, .group-title)::after { border-radius: 6px; flex: 0 1 260px; }
+/* najd: the triangles go on */
+body[data-theme="najdi"] { --pic: var(--th-najdi); --rule: linear-gradient(135deg, #f2b56b 25%, transparent 25.5%) 0 0 / 14px 14px, linear-gradient(225deg, #f2b56b 25%, transparent 25.5%) 0 0 / 14px 14px; --rule-h: 7px; --rule-o: .55; --bar-h: 8px; --bar-r: 0; --bar-bg: rgba(253,226,186,.16); --fill: linear-gradient(135deg, #7a2f1c 25%, transparent 25.5%) 0 0 / 10px 10px, linear-gradient(225deg, #7a2f1c 25%, transparent 25.5%) 0 0 / 10px 10px, #f2b56b; }
+/* vintage: grooves */
+body[data-theme="vintage"] { --pic: var(--th-vintage); --rule: repeating-linear-gradient(180deg, rgba(220,176,108,.65) 0 1px, transparent 1px 3px); --rule-h: 7px; --rule-o: .55; --bar-h: 5px; --bar-bg: #0e0906; --bar-edge: 0 0 0 1px rgba(214,174,112,.35); --fill: linear-gradient(90deg, #8d3a28, #c9654a); }
+/* the night shift: the tape of the camera */
+body[data-theme="night"] { --pic: var(--th-night); --rule: repeating-linear-gradient(90deg, rgba(190,216,194,.55) 0 1px, transparent 1px 12px) 0 100% / 100% 5px no-repeat, repeating-linear-gradient(90deg, rgba(190,216,194,.8) 0 1px, transparent 1px 60px) 0 100% / 100% 9px no-repeat, linear-gradient(rgba(190,216,194,.35) 0 0) 0 100% / 100% 1px no-repeat; --rule-h: 9px; --rule-o: .75; --bar-h: 4px; --bar-r: 0; }
+/* the school of magic: stars on a gold thread */
+body[data-theme="wizard"] { --pic: var(--th-wizard); --rule: conic-gradient(from 45deg at 50% 50%, transparent 0) 0 0, radial-gradient(circle, #f1cb7c 0 1.6px, transparent 2.2px) 0 50% / 46px 7px repeat-x, linear-gradient(to var(--far), rgba(241,203,124,.55), transparent) 0 50% / 100% 1px no-repeat; --rule-h: 7px; --bar-h: 6px; --bar-bg: rgba(241,203,124,.16); --fill: linear-gradient(to var(--far), #b98a34, #f7dd9e); }
+body[data-theme^="plain"] { --rule: linear-gradient(var(--border) 0 0); --bar-h: 5px; }
+body[data-theme^="plain"] #drawer .drawer-head { min-height: 0; background: none; align-items: center; }
+html { --far: left; } html[dir="ltr"] { --far: right; } body { --far: left; } html[dir="ltr"] body { --far: right; }
+body.home #view .section-title { --far: left; } html[dir="ltr"] body.home #view .section-title { --far: right; }
+@media (prefers-reduced-motion: reduce) { #drawer, .btn { transition: none; } }
+
+.gl-row [data-go] { color: color-mix(in srgb, var(--accent) 78%, var(--panel-text, var(--text))); } .gl-row:is(:hover, :focus-within) [data-go] { background: var(--accent); color: var(--accent-text); border-color: transparent; }
+:is(h2, h3):has(> .ico) { display: flex; align-items: center; gap: 10px; } :is(h2, h3) > .ico { width: 24px; height: 24px; opacity: .85; } .d-mods b:has(> .ico) { display: inline-flex; align-items: center; gap: 8px; }
+
+/* small words over a busy painting */
+body:is([data-theme="miami"], [data-theme="pirate"], [data-theme="neon"], [data-theme="arcade"], [data-theme="najdi"]) :is(.resume, .cal-mini) { background: color-mix(in srgb, var(--panel) 90%, transparent); }
+body.t2.home .recent .label { width: fit-content; max-width: 100%; margin-inline: auto; padding: 1px 8px; border-radius: min(8px, var(--r-btn, 8px)); background: color-mix(in srgb, var(--panel) 74%, transparent); color: var(--panel-text); text-shadow: none; }
+#spotifyBar .sp-play { background: var(--accent); color: var(--accent-text); }
+/* a heading over the painting: a soft shade behind the words, fading out */
+body.t2.home #view .section-title { background: linear-gradient(to var(--far), color-mix(in srgb, var(--panel) 78%, transparent), color-mix(in srgb, var(--panel) 40%, transparent) 190px, transparent 300px); color: var(--panel-text, var(--text)); text-shadow: none; padding: 2px 10px; margin-inline: 0; border-radius: min(var(--radius), 10px); }
+body.t2.home #view .section-title::before { margin-inline-start: 2px; }
+:is(.us-cov, .gl-cov) .initial.nm { padding: 2px !important; } :is(.us-cov, .gl-cov) .initial.nm b { font-size: 8.5px !important; line-height: 1.2; overflow-wrap: anywhere; } :is(.us-cov, .gl-cov) .initial.nm::after { display: none; }
