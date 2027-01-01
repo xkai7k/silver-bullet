@@ -676,7 +676,7 @@
     low.innerHTML = lyr ? `<div class="tn-lyr">${lyr.l.map((x, i) => `<button dir="auto" data-at="${x.at}" data-n="${i}">${esc(x.x) || '♪'}</button>`).join('')}</div>${trBtn}` : r?.text ? `<div class="tn-lyr plain" dir="auto">${esc(r.text)}</div>${trBtn}` : '<p class="tn-hint">ما لقيت كلمات لهالأغنية</p>'; low.scrollTop = 0; if (D().tr) translate();
   }
   function lyricNow(p) { if (!lyr) return; let i = -1; while (i + 1 < lyr.l.length && lyr.l[i + 1].at <= p + .5) i++; if (i === lyr.i) return; lyr.i = i; low.querySelectorAll('.tn-lyr .on').forEach((x) => x.classList.remove('on')); const el = low.querySelector(`[data-n="${i}"]`); if (el) { el.classList.add('on'); if (!low.matches(':hover')) low.scrollTo({ top: el.offsetTop - low.clientHeight / 2 + el.offsetHeight / 2, behavior: 'smooth' }); } }
-  setInterval(() => { if (root.isConnected && st.on && !root.ownerDocument.hidden) paintTime(); }, 300);
+  setInterval((window.restsAway || ((f) => f))(() => { if (root.isConnected && st.on && !root.ownerDocument.hidden) paintTime(); }), 300);
   setInterval(() => { if (st.on) keepQ(); }, 5000); window.addEventListener('pagehide', () => { if (cur()) keepQ(); });
 
   // ---------- Pressing things ----------

@@ -297,7 +297,8 @@ function createWindow() {
   win.on('blur', () => leftApp(win)); for (const ev of ['focus', 'restore', 'show']) win.on(ev, miniBack);
   for (const ev of ['restore', 'show', 'maximize', 'unmaximize']) win.on(ev, () => { away(false); fitSoon(); });
   win.on('resize', fitSoon); win.on('enter-full-screen', fitSoon); win.on('leave-full-screen', fitSoon);
-  win.webContents.on('did-finish-load', fit); win.webContents.once('did-finish-load', () => setTimeout(() => engine.opened(), 4000));
+  win.webContents.on('did-finish-load', fit); win.webContents.on('did-finish-load', () => setTimeout(() => { if (hiddenNow()) away(true); }, 30000)); // (opened by the clock, or minimised: it never heard that it's away)
+  win.webContents.once('did-finish-load', () => setTimeout(() => engine.opened(), 4000));
   hookDock(win);
   log('started, electron', process.versions.electron, 'src', SRC_DIR);
 }
@@ -2175,16 +2176,27 @@ ipcMain.handle('web:meta', async (_e, url) => {
 });
 
 // ---------- Now playing via Windows media controls (album art, position, seeking) ----------
-let mediaProc = null, mediaJobs = new Map(), mediaBuf = '', mediaSeq = 0;
+// The helper is a PowerShell of its own (about 65 MB), so it's there only while the program it listens to is open: sbwatch says if it is
+let mediaProc = null, mediaJobs = new Map(), mediaBuf = '', mediaSeq = 0; const upWait = []; // (answers come in the order they were asked, a late one too)
+const progUp = (names) => new Promise((res) => { // true when it can't be told: then everything goes on as if it were open
+  if (sbw?.stdin?.writable) { const w = { res, t: setTimeout(() => res(true), 1500) }; upWait.push(w); try { sbw.stdin.write('up ' + names + '\n'); } catch {} return; }
+  execFile('tasklist', ['/NH', '/FO', 'CSV'], { windowsHide: true, timeout: 5000, maxBuffer: 4e6 }, (err, out) => res(err || !out ? true : names.split(',').some((n) => String(out).toLowerCase().includes('"' + n + '.exe"'))));
+});
+const mediaSees = (cmd) => (cmd === 'spot' ? 'spotify' : musicCfg.match === 'Spotify' && /^get/.test(cmd) ? 'spotify,brave' : ''); // (Spotify's web player can play in Brave)
+async function mediaRest() { // nothing to listen to and the program is closed: the helper goes, and comes back when it opens
+  const p = mediaProc, web = musicCfg.kind === 'web'; if (!p || (!web && musicCfg.match !== 'Spotify') || mediaJobs.size || mediaRest.busy) return; mediaRest.busy = true;
+  const up = await progUp(web ? 'spotify' : 'spotify,brave'); mediaRest.busy = false; if (up || mediaProc !== p || mediaJobs.size) return;
+  mediaProc = null; mediaBuf = ''; try { p.stdin.end(); } catch {} setTimeout(() => { try { p.kill(); } catch {} }, 3000); log('media helper: put away, nothing to listen to');
+}
 function mediaHelper() {
   if (mediaProc || process.platform !== 'win32') return mediaProc;
   const script = path.join(__dirname, 'ps', 'media.ps1');
   if (!fs.existsSync(script)) return null;
-  mediaProc = spawn('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script], { windowsHide: true });
+  const me = mediaProc = spawn('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script], { windowsHide: true }); me.stdin.on('error', () => {});
   if (musicCfg.match !== 'Spotify') mediaProc.stdin.write(`0 use ${musicCfg.match}\n`);
   mediaProc.stdout.setEncoding('utf8');
   mediaProc.stdout.on('data', (d) => {
-    mediaBuf += d;
+    if (mediaProc !== me) return; mediaBuf += d;
     let i;
     while ((i = mediaBuf.indexOf('\n')) >= 0) {
       const line = mediaBuf.slice(0, i).trim(); mediaBuf = mediaBuf.slice(i + 1);
@@ -2195,7 +2207,7 @@ function mediaHelper() {
     }
   });
   mediaProc.stderr.on('data', (d) => log('media helper:', String(d).slice(0, 300)));
-  mediaProc.on('exit', () => { mediaProc = null; for (const j of mediaJobs.values()) j.resolve({ ok: false }); mediaJobs.clear(); });
+  mediaProc.on('exit', () => { if (mediaProc !== me) return; mediaProc = null; for (const j of mediaJobs.values()) j.resolve({ ok: false }); mediaJobs.clear(); });
   return mediaProc;
 }
 // What you listen with is your choice: Spotify, another program on the PC (Apple Music, Cider, TIDAL…) or a site that plays inside
@@ -2233,9 +2245,11 @@ async function mediaAsk(cmd, wait = 8000) {
 }
 // what Spotify's program is playing passes by here, whoever asked: its ads are silenced (spquiet.js)
 const spQuiet = require('./spquiet')({ log, file: path.join(app.getPath('userData'), 'spotify-hushed.txt'), ask: () => mediaAskPc('spot', 5000), hush: (n) => audioCmd('hush spotify ' + n) });
-function mediaAskPc(cmd, wait = 8000) {
+async function mediaAskPc(cmd, wait = 8000, sure) { // sure: the program is being opened right now, so it isn't asked first
+  const none = !mediaProc && !sure && process.platform === 'win32' && mediaSees(cmd) && !(await progUp(mediaSees(cmd)));
   return new Promise((done) => {
-    const resolve = (r) => { if (cmd === 'spot') spQuiet.hear(r); else if (/^get/.test(cmd) && musicCfg.match === 'Spotify' && r?.playing && !spLooked && !spQuiet.on) { spLooked = true; setTimeout(() => { spLooked = false; mediaAskPc('spot', 5000); }, 50); } done(r); };
+    const resolve = (r) => { if (cmd === 'spot') spQuiet.hear(r); else if (/^get/.test(cmd) && musicCfg.match === 'Spotify' && r?.playing && !spLooked && !spQuiet.on) { spLooked = true; setTimeout(() => { spLooked = false; mediaAskPc('spot', 5000); }, 50); } done(r); if (r?.none && mediaProc && mediaSees(cmd)) setTimeout(mediaRest, 200); };
+    if (none) return resolve({ ok: true, none: true });
     const p = mediaHelper();
     if (!p) return resolve({ ok: false });
     const id = String(++mediaSeq);
@@ -2250,7 +2264,7 @@ ipcMain.handle('media:now', (_e, withThumb) => mediaAsk(withThumb ? 'get thumb' 
 const spSame = (a, b) => { const f = (x) => String(x || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f\u064b-\u0652]/g, '').replace(/\(.*?\)|\[.*?\]|\s-\s.*$/g, '').replace(/[^\p{L}\p{N}]+/gu, ''); a = f(a); b = f(b); return !!a && !!b && (a === b || a.includes(b) || b.includes(a)); };
 let spTurn = 0, spLooked = false;
 ipcMain.handle('sp:real', async (_e, what, x = {}) => {
-  const get = () => mediaAskPc('get', 5000);
+  const get = () => mediaAskPc('get', 5000, true);
   if (what === 'get') return get();
   if (what === 'seek') return mediaAskPc(`seek ${Number(x) || 0}`, 5000);
   if (what === 'set') { const r = await get(); if (r?.ok && !r.none && !!r.playing !== !!x) await mediaAskPc('key playpause', 5000); return true; }
@@ -2793,7 +2807,7 @@ function helperExe(name = 'sbwatch') {
   fs.mkdirSync(dir, { recursive: true });
   const csc = ['Framework64', 'Framework'].map((f) => path.join(process.env.WINDIR || 'C:\\Windows', 'Microsoft.NET', f, 'v4.0.30319', 'csc.exe')).find((p) => fs.existsSync(p));
   if (!csc) return Promise.resolve(null);
-  return new Promise((res) => execFile(csc, ['/nologo', '/optimize+', '/target:exe', '/platform:anycpu', `/out:${exe}`, src], { windowsHide: true, timeout: 60000 }, (err, out) => { if (err) log('helper build failed', String(out || err.message).slice(0, 400)); res(err ? null : exe); }));
+  return new Promise((res) => execFile(csc, ['/nologo', '/optimize+', '/target:exe', '/platform:anycpu', `/out:${exe}`, src], { windowsHide: true, timeout: 60000 }, (err, out) => { if (err) log('helper build failed', String(out || err.message).slice(0, 400)); res(err && !fs.existsSync(exe) ? null : exe); }));
 }
 const SELF = /^(silver bullet|preview|electron|explorer|searchhost|startmenuexperiencehost|shellexperiencehost|textinputhost|lockapp|applicationframehost)\.exe$/i;
 const NOT_GAME = /^(chrome|msedge|brave|firefox|opera|discord|spotify|telegram|whatsapp|vlc|mpc-hc64|potplayermini64|code|notepad|explorer|taskmgr|obs64|steam|steamwebhelper|epicgameslauncher|eadesktop|battle\.net|nvidia app|powerpnt|winword|excel|claude|githubdesktop|retro project|playnite\.desktopapp|pickerhost|credentialuibroker|credentialenrollmentmanager|consent|git-credential-manager|ntfy|fpsrunner|razer[^\\/]*|sbinput|sbwatch|sbpad|lghub|lghub_agent|ds4windows|rockstarservice|launcher|upc|galaxyclient|riotclientservices|nvidia overlay|nvidia share|nvcontainer|overwolf|overwolfbrowser|gamebar|gamebarftserver|xboxgamebar|xboxpcappft|gameoverlayui|gameoverlayui64|rtss|msiafterburner|medal|outplayed|amdow|radeonsoftware|discordoverlayhost|textinputhost|shellexperiencehost|searchhost|startmenuexperiencehost|vscodium|cursor|devenv|idea64|pycharm64|rider64|webstorm64|clion64|studio64|sublime_text|notepad\+\+|windowsterminal|wt|powershell|pwsh|cmd|conhost|mstsc|zoom|teams|ms-teams|slack|figma|obsidian|notion|onenote|outlook|olk|acrobat|acrord32|sumatrapdf|foxitpdfreader|applicationframehost|microsoft\.photos|photos|wmplayer|video\.ui|mpv|plex|kodi|wwahost|steelseriesgg|steelseriesggclient|steelseriesengine|steelseriessonar|icue|armourycrate|armoury crate|nahimicsvc64|muarrib|anki|blender|photoshop|afterfx|adobe premiere pro|resolve|audacity|winrar|7zfm|everything|powertoys|powertoys\.[a-z]+|lockapp|screenclippinghost|snippingtool|kairos|kairosoverlay|kairos[^\\/]*|streamlabs[^\\/]*|obs32|nvidia broadcast|parsecd|parsec|sunshine|moonlight|anydesk|teamviewer|wallpaper32|wallpaper64|wallpaperengine|lively|rainmeter|translucenttb|windhawk|f\.lux|flux)\.exe$/i; // overlays and Windows' own full-screen layers are never a game
@@ -2831,13 +2845,14 @@ async function startWatcher() {
   const exe = await helperExe(); if (!exe) { log('helper: no C# compiler, pause follows launched games only'); return; }
   sbw = spawn(exe, [], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
   log('pause helper running', path.basename(exe));
-  sbw.on('exit', (c) => { log('pause helper stopped', c); sbw = null; });
+  sbw.on('exit', (c) => { log('pause helper stopped', c); sbw = null; for (const w of upWait.splice(0)) { clearTimeout(w.t); w.res(true); } });
   let buf = '';
   sbw.stdout.on('data', (d) => {
     buf += d; let i;
     while ((i = buf.indexOf('\n')) >= 0) {
       const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
       let m; try { m = JSON.parse(line); } catch { continue; }
+      if (m.up != null) { const w = upWait.shift(); if (w) { clearTimeout(w.t); w.res(!!m.up); } continue; }
       restState.fg = m.fg; restState.fs = m.fs;
       const fg = String(m.fg || '').toLowerCase();
       const ours = SELF.test(fg) || mainWin?.isFocused();
@@ -2939,23 +2954,25 @@ async function lhmTemps() {
     const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 2500);
     const j = await (await net.fetch('http://127.0.0.1:8085/data.json', { signal: ctl.signal })).json(); clearTimeout(t);
     const num = (v) => { const n = parseFloat(String(v || '').replace(',', '.')); return isFinite(n) ? n : null; };
-    let cpu = null, cpuCores = [], gpu = null;
-    const walk = (n, kind) => {
-      const img = String(n.ImageURL || ''); const k = /cpu/i.test(img) ? 'cpu' : /nvidia|ati|amd|gpu/i.test(img) ? 'gpu' : kind;
+    let cpu = null, cpuCores = [], gpu = null, nv = null;
+    const walk = (n, kind, isNv) => {
+      const img = String(n.ImageURL || ''); isNv ||= /nvidia/i.test(img); const k = /cpu/i.test(img) ? 'cpu' : /nvidia|ati|amd|gpu/i.test(img) ? 'gpu' : kind;
       if (/°C/.test(String(n.Value || '')) && !(n.Children || []).length) {
         const v = num(n.Value);
         if (k === 'cpu' && v != null) { if (/package|tctl|tdie/i.test(n.Text)) cpu = Math.max(cpu ?? 0, v); else if (/core/i.test(n.Text)) cpuCores.push(v); }
         if (k === 'gpu' && v != null && /core|gpu/i.test(n.Text) && !/hot ?spot|memory/i.test(n.Text)) gpu = Math.max(gpu ?? 0, v);
+        if (isNv && v > 0 && /^gpu core$/i.test(String(n.Text).trim())) nv = Math.max(nv ?? 0, v);
       }
-      for (const c of n.Children || []) walk(c, k);
+      for (const c of n.Children || []) walk(c, k, isNv);
     };
     walk(j, '');
     if (cpu == null && cpuCores.length) cpu = Math.max(...cpuCores);
-    return { cpu, gpu };
+    return { cpu, gpu, nv };
   } catch { return null; }
 }
 async function readTemps() {
-  const [g, l] = await Promise.all([gpuTemp(), lhmTemps()]);
+  // the same little page has the NVIDIA card's own number too: with it, NVIDIA's program isn't started again for every reading (once, for the card's name)
+  const l = await lhmTemps(), g = l?.nv != null && temps.gpuName ? l.nv : await gpuTemp();
   temps.gpu = g ?? l?.gpu ?? null; temps.cpu = l?.cpu ?? null; temps.lhm = !!l; temps.at = Date.now();
   for (const k of ['gpu', 'cpu']) {
     const v = temps[k];
@@ -4794,14 +4811,16 @@ app.whenReady().then(async () => {
   // Only requests to those networks are looked at: every other request (the video itself) goes straight through,
   // instead of every single video piece stopping by here first (that made videos and "watch with me" stutter).
   const AD_HOSTS = ['doubleclick.net', 'googlesyndication.com', 'googleadservices.com', 'popads.net', 'popcash.net', 'propellerads.com', 'exoclick.com', 'exosrv.com', 'juicyads.com', 'adsterra.com', 'a-ads.com', 'hilltopads.net', 'adcash.com', 'onclickads.net', 'clickadu.com', 'trafficjunky.net', 'mgid.com', 'revcontent.com', 'taboola.com', 'outbrain.com', 'adnxs.com', 'rubiconproject.com', 'pubmatic.com', 'criteo.com', 'zedo.com', 'yllix.com', 'monetag.com', 'highperformanceformat.com', 'bidgear.com'];
+  // hundreds of thousands of names, kept as one number each (53 bits, sorted) instead of as words: the same answers in a tenth of the memory
+  const hostSet = require('./hostset');
   try {
     const wses = session.fromPartition('persist:preview');
     // 🛡 an ad blocker like Brave's: the public ad-server lists (AdGuard's and Peter Lowe's, tens of thousands of
     // names), downloaded once a week and kept on disk. Only scripts, frames, pictures and pings are checked (that's how
     // ads arrive); the video itself never stops here, so nothing stutters.
     const blockFile = path.join(app.getPath('userData'), 'adblock-hosts.json');
-    let blockSet = new Set(AD_HOSTS), allowSet = new Set(), blockedN = 0, seenTypes = {}; const frameSaid = new Set();
-    const loadLists = (j) => { if (j?.block?.length > 1000) { blockSet = new Set([...AD_HOSTS, ...j.block]); allowSet = new Set(j.allow || []); log('ad blocker:', blockSet.size, 'ad servers,', allowSet.size, 'exceptions'); } };
+    let blockSet = hostSet(AD_HOSTS), allowSet = new Set(), blockedN = 0, seenTypes = {}; const frameSaid = new Set();
+    const loadLists = (j) => { if (j?.block?.length > 1000) { blockSet = hostSet(AD_HOSTS.concat(j.block)); allowSet = new Set(j.allow || []); log('ad blocker:', blockSet.size, 'ad servers,', allowSet.size, 'exceptions'); } };
     try { loadLists(JSON.parse(fs.readFileSync(blockFile, 'utf8'))); } catch {}
     const refreshLists = async () => {
       let old = {}; try { old = JSON.parse(fs.readFileSync(blockFile, 'utf8')); } catch {}
@@ -4856,7 +4875,7 @@ app.whenReady().then(async () => {
     ipcMain.handle('adblock:stats', () => global.__adStats());
     // 🛡 Brave's lists on top (adblock.js): the engine is asked about the same kinds of requests, and about the few "xhr" ones whose address looks like an ad's
     // (never the video's own pieces: each of those stopping by here made videos stutter)
-    const adb = adBlocker = require('./adblock')({ net, log, dir: path.join(app.getPath('userData'), 'adblock'), skip: (u) => isCheck(u) || CHECK_URL.test(u), ...(TEST_COPY && process.env.SB_LISTS ? JSON.parse(process.env.SB_LISTS) : {}) });
+    const adb = adBlocker = require('./adblock')({ net, log, seed: path.join(__dirname, 'adlists'), dir: path.join(app.getPath('userData'), 'adblock'), skip: (u) => isCheck(u) || CHECK_URL.test(u), ...(TEST_COPY && process.env.SB_LISTS ? JSON.parse(process.env.SB_LISTS) : {}) });
     const adbLook = () => { if (!restState.game && !gamesRunning && (!adb.on || Date.now() > adbNext)) { adbNext = Date.now() + 6 * 3600e3; adb.refresh().catch(() => {}); } }; let adbNext = Date.now() + 60000; setTimeout(adbLook, 1500); setInterval(adbLook, 5 * 60000); // (never while you play)
     const pre = (s) => { const f = path.join(__dirname, 'adpre.js'); if (s.registerPreloadScript) s.registerPreloadScript({ type: 'frame', id: 'sb-ads', filePath: f }); else s.setPreloads([...s.getPreloads(), f]); }; pre(wses);
     // the songs' player stays as it was until YouTube really puts an ad in it: from then on its page gets the lists' fixes too (only those: no request of its is stopped).

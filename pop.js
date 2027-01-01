@@ -6,7 +6,7 @@
   new MutationObserver(sync).observe(document.body, { attributes: true, attributeFilter: ['class', 'style', 'data-theme'] }); new MutationObserver(sync).observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class'] });
   new MutationObserver((l) => { for (const m of l) for (const s of m.addedNodes) if (/^(LINK|STYLE)$/.test(s.nodeName)) for (const p of wins.values()) { const c = p.win.document.importNode(s, true); if (c.href) c.href = s.href; p.win.document.head.append(c); } }).observe(document.head, { childList: true }); // (a font that loads later)
   const POP = window.POP = {
-    has: (n) => wins.has(n), win: (n) => wins.get(n)?.win, q: (s) => { for (const p of wins.values()) { const x = p.win.document.querySelector(s); if (x) return x; } return null; }, qa: (s) => [...wins.values()].flatMap((p) => [...p.win.document.querySelectorAll(s)]),
+    has: (n) => wins.has(n), any: () => wins.size > 0, win: (n) => wins.get(n)?.win, q: (s) => { for (const p of wins.values()) { const x = p.win.document.querySelector(s); if (x) return x; } return null; }, qa: (s) => [...wins.values()].flatMap((p) => [...p.win.document.querySelectorAll(s)]),
     // the document a click came from, or the window in front: menus and messages show there
     doc: (e) => e?.target?.ownerDocument || [...wins.values()].find((p) => p.win.document.hasFocus())?.win.document || document,
     open(name, el, o = {}) {

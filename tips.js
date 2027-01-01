@@ -49,5 +49,5 @@ const BTN_TIP = {
     }, 450);
   };
   const seen = new WeakSet(), hook = (D) => { if (!D || seen.has(D)) return; seen.add(D); D.addEventListener('pointerover', on, { passive: true }); for (const k of ['pointerdown', 'wheel', 'contextmenu']) D.addEventListener(k, off, { capture: true, passive: true }); D.addEventListener('pointerleave', off); D.addEventListener('keydown', off, true); };
-  hook(document); setInterval(() => hook(window.POP?.win?.('songs')?.document), 1500);
+  hook(document); setInterval(window.restsAway(() => hook(window.POP?.win?.('songs')?.document)), 1500);
 }

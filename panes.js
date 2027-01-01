@@ -30,7 +30,7 @@
   const tn = () => document.querySelector('.tn') || window.POP?.q('.tn');
   { let seen = null, ro = null, q = 0; const later = () => { if (q || drag) return; q = requestAnimationFrame(() => { q = 0; tnFit(tn()); }); };
     // (the look, the window or its size changed; its own column widths are not watched, so it never answers itself)
-    let key = ''; setInterval(() => { if (!ready()) return; const t = tn(); if (!t) return; const k = [tnKey(t), t.offsetWidth, t.matches('.side'), t.matches('.big'), t.isConnected].join(); if (t !== seen || k !== key) { seen = t; key = k; later(); } }, 400);
+    let key = ''; const rests = window.restsAway || ((f) => f); setInterval(rests(() => { if (!ready()) return; const t = tn(); if (!t) return; const k = [tnKey(t), t.offsetWidth, t.matches('.side'), t.matches('.big'), t.isConnected].join(); if (t !== seen || k !== key) { seen = t; key = k; later(); } }), 400);
     window.addEventListener('resize', later); }
 
   // ---- everything else: a value on the page, read by the few lines of CSS at the end of style.css ----
@@ -82,7 +82,7 @@
     const h = soon; wait = 0; soon = null; if (!h || drag || !h.box.isConnected || covered(h.D)) return; hot = h; place(h);
     if (!told && h.kind !== 'tile' && !S().told) { told = true; S().told = 1; save(); toast('اسحب الحد عشان تكبّر أو تصغّر، وضغطتين ترجّعه زي أول', 6000); }
   }
-  document.addEventListener('pointermove', over, { passive: true }); const pops = new WeakSet(); setInterval(() => { const w = window.POP?.win('songs'); if (w && !pops.has(w.document)) { pops.add(w.document); w.document.addEventListener('pointermove', over, { passive: true }); } }, 1000);
+  document.addEventListener('pointermove', over, { passive: true }); const pops = new WeakSet(); setInterval((window.restsAway || ((f) => f))(() => { const w = window.POP?.win('songs'); if (w && !pops.has(w.document)) { pops.add(w.document); w.document.addEventListener('pointermove', over, { passive: true }); } }), 1000);
 
   function start(e) {
     if (e.button || drag) return; e.preventDefault(); e.stopPropagation(); const h = e.currentTarget.of; if (!h) return; if (!h.box.isConnected) return hide(); // (the page was drawn again under it)

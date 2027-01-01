@@ -14,8 +14,15 @@ window.DTF = (loc, opts) => { const c = {}; return { format: (d) => { const l = 
   // ---- every repeating timer skips its turn while a game is on (the few that must keep going are marked keepAwake) ----
   const _setInterval = window.setInterval.bind(window);
   window.setInterval = (fn, ms, ...a) => (typeof fn !== 'function' ? _setInterval(fn, ms, ...a)
-    : _setInterval(() => { if (mode === 'game' && !fn.keepAwake) return; fn(...a); }, ms));
+    : _setInterval(() => { if (mode === 'game' && !fn.keepAwake) return; if (fn.rests && asleep()) { missed.add(fn); return; } fn(...a); }, ms));
   window.keepAwake = (fn) => { fn.keepAwake = true; return fn; };
+  // ---- minimised, or by the clock: the timers that only tidy what you see (marked restsAway) wait, and take their turn the moment the window is back.
+  // Songs, reminders, the phone, downloads and the looking for new games aren't marked: they go on. A video open here, "watch with me" or a part out in
+  // its own window: nothing waits
+  const missed = new Set(), asleep = () => !!document.body?.classList.contains('win-away') && !seeing && mode !== 'watch' && !window.Party?.on && !window.wvOff && !window.POP?.any?.() && document.getElementById('webWrap')?.hidden !== false;
+  window.restsAway = (fn) => { fn.rests = true; return fn; };
+  const back = () => { if (!missed.size || asleep() || mode === 'game') return; const l = [...missed]; missed.clear(); for (const f of l) try { f(); } catch {} };
+  window.addEventListener('DOMContentLoaded', () => new MutationObserver(back).observe(document.body, { attributes: true, attributeFilter: ['class'] }));
 
   // ---- the curtain you see if you open the app during a game ----
   let veil = null;

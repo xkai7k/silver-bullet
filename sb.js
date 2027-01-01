@@ -316,18 +316,18 @@
   ['focus', 'pageshow'].forEach((ev) => window.addEventListener(ev, () => setTimeout(ownCheck, 400)));
   document.addEventListener('visibilitychange', () => setTimeout(ownCheck, 400));
   new MutationObserver(ownCheck).observe(document.body, { attributes: true, attributeFilter: ['class'] });
-  setInterval(ownCheck, 8000); setTimeout(ownCheck, 3000);
+  setInterval(window.restsAway(() => ownCheck()), 8000); setTimeout(ownCheck, 3000);
 
   // ---------- Idle: after 15 minutes the menus fade and only the moving background stays ----------
   let lastInput = Date.now(), padSig = '';
   const wake = () => { lastInput = Date.now(); if (document.body.classList.contains('afk')) document.body.classList.remove('afk'); };
   ['mousemove', 'mousedown', 'keydown', 'wheel', 'touchstart'].forEach((ev) => window.addEventListener(ev, wake, { passive: true, capture: true }));
-  setInterval(() => {
+  setInterval(window.restsAway(() => {
     const p = [...(navigator.getGamepads?.() || [])].filter(Boolean)[0];
     if (p) { const sig = p.buttons.map((b) => (b.pressed ? 1 : 0)).join('') + p.axes.map((a) => Math.round(a * 4)).join(','); if (sig !== padSig) { padSig = sig; wake(); } }
     const idle = Date.now() - lastInput > 15 * 60 * 1000;
     if (idle && data?.settings?.afk !== false && !document.querySelector('dialog[open]') && $('#webWrap').hidden && !document.body.classList.contains('afk')) document.body.classList.add('afk');
-  }, 1000);
+  }), 1000);
 
   // Hooks used by app.js
   SB.drawTop = () => { SB.drawPins(); SB.drawMoods(); SB.applyLook(); };

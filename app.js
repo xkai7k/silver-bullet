@@ -2866,7 +2866,7 @@ function hideDrop() { dragDepth = 0; if (dz()) dz().hidden = true; }
 window.addEventListener('dragenter', (e) => { if (!hasFiles(e)) return; e.preventDefault(); dragDepth++; lastOver = Date.now(); showDrop(); });
 window.addEventListener('dragover', (e) => { if (hasFiles(e)) { e.preventDefault(); lastOver = Date.now(); } });
 window.addEventListener('dragleave', (e) => { if (--dragDepth <= 0 || !e.relatedTarget) hideDrop(); });
-setInterval(() => { if (dz() && !dz().hidden && Date.now() - lastOver > 400) hideDrop(); }, 1000); // a cancelled drag sends no "leave": this catches it
+setInterval(window.restsAway(() => { if (dz() && !dz().hidden && Date.now() - lastOver > 400) hideDrop(); }), 1000); // a cancelled drag sends no "leave": this catches it
 ['mousemove', 'keydown', 'blur', 'mouseup'].forEach((ev) => window.addEventListener(ev, () => { if (dz() && !dz().hidden && Date.now() - lastOver > 150) hideDrop(); }, true));
 // ---------- freeze finder: anything that blocks the screen for long gets written in the log, with what you did just before ----------
 try {
@@ -3278,7 +3278,7 @@ function musPlace() { // the site sits exactly over its place on the music page
   const b = area.getBoundingClientRect();
   Object.assign(musHost.style, { left: b.left + 'px', top: b.top + 'px', width: b.width + 'px', height: b.height + 'px' });
 }
-window.addEventListener('resize', () => musPlace()); setInterval(musPlace, 500);
+window.addEventListener('resize', () => musPlace()); setInterval(window.restsAway(() => musPlace()), 500);
 async function pickMusic(m) {
   const was = musicNow();
   data.settings.music = MUSIC.some((x) => x.id === m.id) ? { id: m.id, ...(m.app ? { app: m.app } : {}) } : m;
@@ -3413,7 +3413,7 @@ async function spDockSync(force) {
     area.querySelector('.spd-msg small').textContent = res.notInstalled ? 'ثبّته من متجر مايكروسوفت، وبعدها يفتح هنا داخل البرنامج' : 'ارجع لهالصفحة وجرب مرة ثانية';
   }
 }
-setInterval(() => { if (!window.SB_PAUSED?.()) spDockSync(false); }, 1000);
+setInterval(window.restsAway(() => { if (!window.SB_PAUSED?.()) spDockSync(false); }), 1000);
 
 // ---------- Hover card: album art + seek bar ----------
 const spPop = document.createElement('div');

@@ -175,7 +175,7 @@
     v.querySelectorAll('.cd[data-ev]').forEach((el) => { el.onclick = () => openEvent(events().find((e) => e.id === el.dataset.ev)); });
     v.onwheel = (e) => { if (!e.target.closest('.cal-grid')) return; e.preventDefault(); const now = Date.now(); if (now - (v._wheelAt || 0) < 350) return; v._wheelAt = now; shiftMonth(e.deltaY > 0 ? 1 : -1); };
     updateCountdowns();
-    clearInterval(tick); tick = setInterval(updateCountdowns, 1000);
+    clearInterval(tick); tick = setInterval(window.restsAway(updateCountdowns), 1000);
   }
   function updateCountdowns() {
     const els = document.querySelectorAll('.cd-time[data-at]');

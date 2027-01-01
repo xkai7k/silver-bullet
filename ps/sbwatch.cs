@@ -4,6 +4,7 @@
 // fg = the program in front, idle = minutes since the last key/mouse touch
 // alive = is the game we were told about still running (1 / 0), or -1 when no game is being watched.
 // Silver Bullet tells it which game to watch by writing a line on its input: "watch game.exe" (or "watch" to stop).
+// "up name,name" on its input: it answers {"up":1} when one of them is open.
 // It quits by itself when Silver Bullet closes (its input closes).
 using System;
 using System.Diagnostics;
@@ -27,6 +28,14 @@ class SbWatch {
             string n = l.Substring(5).Trim();
             if (n.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) n = n.Substring(0, n.Length - 4);
             watchName = n;
+          }
+          else if (l.StartsWith("up ", StringComparison.OrdinalIgnoreCase)) { // "up spotify,brave": is one of them open? Looked at only when asked
+            int up = 0;
+            foreach (string n in l.Substring(3).Split(',')) {
+              if (n.Trim().Length == 0) continue;
+              try { var ps = Process.GetProcessesByName(n.Trim()); if (ps.Length > 0) up = 1; foreach (var x in ps) x.Dispose(); } catch { up = 1; }
+            }
+            Console.Out.WriteLine("{\"up\":" + up + "}"); Console.Out.Flush();
           }
         }
       } catch { }
