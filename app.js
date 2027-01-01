@@ -4245,6 +4245,22 @@ window.addEventListener('unhandledrejection', (e) => { if (/ERR_ABORTED|\(-3\)/.
     }
   }
   window.__artPass = artPass;
+  // Pictures that came out wrong, put right once: Steam addresses that don't answer any more, wide store banners where the tall cover exists,
+  // bare logos, and Store apps with no icon. A picture you chose yourself stays
+  if (inElectron && !data.coversV2) setTimeout(async () => {
+    const pic = (i) => i.image || '', sid = (i) => (/^steam:\/\/(?:rungameid|install)\/(\d+)/.exec(i.target || '') || /steam\/apps\/(\d+)\//.exec(pic(i)))?.[1], /* (a game from elsewhere with Steam's picture: the same) */ its = allItems().filter((i) => !i.noArt), put = (i, a) => { if (!a?.image || a.image === i.image) return 0; i.image = a.image; if (a.hero) i.hero = a.hero; delete i.imgBad; delete i.artTried; delete i.artTried2; return 1; };
+    const St = its.filter((i) => sid(i) && (!pic(i) || /steamstatic|steampowered|wikimedia|wikipedia/.test(pic(i)))), got = await pv.steamPics(St.map(sid)).catch(() => null); if (!got || (St.length && !Object.keys(got).length)) return; /* no internet: next time */ let n = 0;
+    await Promise.all(St.map(async (i) => { const g = got[sid(i)], auto = !pic(i) || /store_item_assets\/.*\/header\.jpg\?t=|wikimedia|wikipedia/.test(pic(i)), dead = !auto && !(await pv.checkImage(pic(i)).catch(() => true)); if (!auto && !dead) return;
+      const a = g?.image ? g : dead || !pic(i) ? (g?.header ? { image: g.header, hero: g.hero } : await pv.findCover(i.name).catch(() => null)) : null; n += put(i, a); }));
+    for (const i of its.filter((x) => !sid(x) && /wikimedia/.test(pic(x)) && !/logo/i.test(pic(x)))) { const a = await pv.findCover(i.name).catch(() => null); if (/steamstatic/.test(a?.image || '')) n += put(i, a); } // (a small one from Wikipedia, and it's on Steam after all)
+    for (const i of its.filter((x) => !sid(x) && /wikimedia.*logo/i.test(pic(x)))) n += put(i, await pv.findCover(i.name, true).then((a) => (/logo/i.test(a?.image || '') ? null : a)).catch(() => null));
+    for (const i of page('games')?.items || []) if (!i.noArt && (!i.image || (/libretro-thumbnails/.test(i.image) && !(await pv.checkImage(i.image).catch(() => true)))) && !i.icon && !i.store && !sid(i) && !/^[\d\s._-]+$/.test(i.name || '')) {
+      const sys = { 'sony playstation': 'Sony - PlayStation', 'sony playstation 2': 'Sony - PlayStation 2', 'sony playstation 3': 'Sony - PlayStation 3', 'sony playstation portable': 'Sony - PlayStation Portable' }[/retro project[\\/]([^\\/]+)[\\/]/i.exec(i.target || '')?.[1]?.toLowerCase()];
+      const u = sys && await pv.consoleArt(sys, i.name).catch(() => null); n += put(i, u ? { image: u } : await pv.findCover(i.name).catch(() => null)); }
+    for (const i of page('watch')?.items || []) if (!i.noArt && !itemPic(i) && !i.icon && /^https?:/.test(i.target || '')) n += put(i, await pv.showCover?.(i.name).catch(() => null)); // (a show you pinned)
+    for (const i of its) if (!i.icon && !i.image && /^shell:AppsFolder/i.test(i.target || '')) { const u = await pv.storeIcon(i.target).catch(() => ''); if (u) { i.icon = u; n++; } }
+    data.coversV2 = true; save(); pv.log(`art: ${n} pictures put right`); if (n) { if (currentPageId) renderPage(); else render(); }
+  }, 9000);
   // Retro Project's cover numbers aren't its folder numbers: the pictures taken by number were other games' covers.
   // Drop them (a cover you dragged in yourself stays) and look again by name; a name read wrongly ("PokÃ©mon") is fixed too.
   if (!data.retroArtV1) {

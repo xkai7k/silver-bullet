@@ -1253,7 +1253,7 @@ body.afk::after { content: attr(data-clock); }
 .cover .initial.nm b { font-size: clamp(13px, 1.25vw, 22px); line-height: 1.25; font-weight: 800; color: #fff; text-shadow: 0 2px 10px rgba(0,0,0,.6); word-break: break-word; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; letter-spacing: .3px; }
 .cover .initial.nm::after { content: ''; position: absolute; inset: 8px; border: 1px solid rgba(255,255,255,.14); border-radius: 8px; pointer-events: none; }
 .mini .cover .initial.nm b, .tl-item .cover .initial.nm b, .pin .initial.nm b { font-size: 10px; -webkit-line-clamp: 3; }
-.tile[data-item] .cover:has(.cov) .initial.nm { opacity: 0; }
+.cover:has(img.cov) .initial.nm { opacity: 0; } /* (everywhere: a see-through logo had the name showing behind it) */
 .cover .initial.nm b { word-break: normal; overflow-wrap: break-word; }
 .mini .cover .initial.nm, .tl-item .cover .initial.nm { padding: 6%; } .mini .cover .initial.nm b, .tl-item .cover .initial.nm b { font-size: 9px; }
 .mini .cover .initial.nm::after, .tl-item .cover .initial.nm::after { inset: 4px; }

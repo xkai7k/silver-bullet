@@ -1159,6 +1159,39 @@ function steamJson(url) {
   return job;
 }
 const coverMemo = new Map();
+// Where Steam keeps a game's pictures now: the newer ones have an address of their own each, that only Steam's catalogue knows (the old fixed
+// address answers "not found"). Asked for many games at once; a demo or an edition without its own takes the whole game's
+const PIC_AT = 'https://shared.akamai.steamstatic.com/store_item_assets/';
+async function steamPics(ids, deep) {
+  const out = {}; ids = [...new Set(ids.map(Number).filter((n) => n > 0))]; const later = {};
+  for (let k = 0; k < ids.length; k += 50) {
+    const q = { ids: ids.slice(k, k + 50).map((appid) => ({ appid })), context: { language: 'english', country_code: 'US' }, data_request: { include_assets: true } };
+    let l = []; try { l = (await (await tfetch('https://api.steampowered.com/IStoreBrowseService/GetItems/v1?input_json=' + encodeURIComponent(JSON.stringify(q)))).json()).response?.store_items || []; } catch (e) { log('steam pictures', e.message); }
+    for (const i of l) { if (i.success !== 1 || !i.appid) continue; const a = i.assets || {}, at = (f) => (f && a.asset_url_format ? PIC_AT + a.asset_url_format.replace('${FILENAME}', f) : '');
+      out[i.appid] = { name: i.name || '', image: at(a.library_capsule_2x || a.library_capsule), header: at(a.header), hero: at(a.library_hero_2x || a.library_hero || a.page_background) };
+      if (!a.library_capsule && i.related_items?.parent_appid) later[i.appid] = i.related_items.parent_appid; }
+  }
+  if (!deep && Object.keys(later).length) { const p = await steamPics(Object.values(later), true); for (const [id, dad] of Object.entries(later)) if (p[dad]?.image) Object.assign(out[id], { image: p[dad].image, hero: out[id].hero || p[dad].hero }); }
+  return out;
+}
+ipcMain.handle('cover:steamPics', (_e, ids) => steamPics(Array.isArray(ids) ? ids.slice(0, 2000) : []));
+// Microsoft's store: the box art of games that aren't on Steam (Roblox, Fortnite, Minecraft…), and the icon of a Store app
+const MS = 'https://displaycatalog.mp.microsoft.com/v7.0/', MS_Q = 'market=US&languages=en-US', msPic = (i) => (i?.Uri ? i.Uri.replace(/^\/\//, 'https://') : ''), MS_KNOWN = { roblox: '9NBLGGGZM6WM' };
+async function msCover(name) {
+  const norm = (s) => String(s).toLowerCase().replace(/\(.*?\)|[™®©]/g, '').replace(/[^a-z0-9]/g, '');
+  for (const term of [...new Set([name.replace(/[™®©]/g, '').trim(), coverClean(name)])]) {
+    const n = norm(term); if (n.length < 3) continue; let id = MS_KNOWN[n];
+    if (!id) { const j = await (await tfetch(`${MS}productFamilies/autosuggest?${MS_Q}&query=${encodeURIComponent(term)}&productFamilyNames=Games,Apps`)).json(); id = (j.Results || []).flatMap((r) => r.Products || []).find((p) => norm(p.Title) === n)?.ProductId; }
+    if (!id) continue; const p = (await (await tfetch(`${MS}products?bigIds=${id}&${MS_Q}`)).json()).Products?.[0]?.LocalizedProperties?.[0], im = (k) => msPic(p?.Images?.find((x) => x.ImagePurpose === k));
+    const image = im('Poster') || im('BoxArt'); if (image) return { image: image + '?w=600', hero: im('SuperHeroArt') ? im('SuperHeroArt') + '?w=1920' : '', matched: p.ProductTitle };
+  }
+  return null;
+}
+ipcMain.handle('cover:storeIcon', async (_e, target) => { // "shell:AppsFolder\<family>!<app>"
+  const fam = /^shell:AppsFolder\\([\w.-]+_[a-z0-9]{13})!/i.exec(String(target || ''))?.[1]; if (!fam) return '';
+  try { const l = (await (await tfetch(`${MS}products/lookup?${MS_Q}&alternateId=PackageFamilyName&value=${encodeURIComponent(fam)}`)).json()).Products?.[0]?.LocalizedProperties?.[0]?.Images || [];
+    return msPic(l.find((x) => /^(Tile|Logo)$/.test(x.ImagePurpose) && x.Width === x.Height && x.Width >= 300 && x.Width <= 620)); } catch (e) { log('store icon', fam, e.message); return ''; }
+});
 // ---------- Auto cover art: Steam store -> Wikipedia -> web image search ----------
 const coverClean = (name) => String(name).replace(/[™®©*]/g, '').replace(/\s*[([].*?[)\]]/g, '').replace(/\b(launcher|demo|playtest|beta|early access)\b/gi, '').replace(/\s+(pc|pc edition|windows edition)$/i, '').replace(/\s+/g, ' ').trim();
 async function steamCover(name) {
@@ -1168,8 +1201,9 @@ async function steamCover(name) {
     const j = await steamJson(`https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(term)}&l=english&cc=us`);
     const items = j.items || [], n = norm(term);
     // only the same game: same name, or the store name is the game name plus a subtitle ("Overwatch" -> "Overwatch 2")
-    const hit = items.find((i) => norm(i.name) === n) || items.find((i) => { const m = norm(i.name); return m && n.length >= 4 && (m.startsWith(n) && n.length >= m.length * 0.6 || n.startsWith(m) && m.length >= n.length * 0.7); });
-    if (hit) { const cdn = `https://cdn.cloudflare.steamstatic.com/steam/apps/${hit.id}`; return { image: `${cdn}/library_600x900.jpg`, hero: `${cdn}/library_hero.jpg`, matched: hit.name }; }
+    const hit = items.find((i) => norm(i.name) === n) || items.find((i) => { const m = norm(i.name); return m && n.length >= 4 && (m.startsWith(n) && n.length >= m.length * 0.6 || n.startsWith(m) && m.length >= n.length * 0.7); })
+      || (n.length >= 6 && ((l) => (l.length === 1 ? l[0] : null))(items.filter((i) => norm(i.name.split(/[:–—]| - /)[0]) === n))); // ("Restory" → "ReStory: Chill Electronics Repairs", when it's the only one that starts so)
+    if (hit) { const now = (await steamPics([hit.id]))[hit.id]; if (now?.image || now?.header) return { image: now.image || now.header, hero: now.hero, matched: hit.name }; const cdn = `https://cdn.cloudflare.steamstatic.com/steam/apps/${hit.id}`; return { image: `${cdn}/library_600x900.jpg`, hero: `${cdn}/library_hero.jpg`, matched: hit.name }; }
   }
   return null;
 }
@@ -1212,7 +1246,9 @@ ipcMain.handle('cover:find', async (_e, name, noSteam) => {
   const key = `${noSteam ? 1 : 0}|${name}`;
   if (!coverMemo.has(key)) coverMemo.set(key, (async () => {
     // no general picture search: a wrong picture is worse than just the name
-    for (const f of [steamCover, wikiCover]) { try { const r = await f(name); if (r?.image) return r; } catch (e) { log('cover', f.name, name, e.message); } }
+    for (const f of noSteam ? [msCover, wikiCover] : [steamCover, msCover, wikiCover]) { try { const r = await f(name); if (r?.image) return r; } catch (e) { log('cover', f.name, name, e.message); } }
+    const plain = name.replace(/[\s:–-]*\b(game of the year|goty|definitive|complete|deluxe|ultimate|remastered collection)\b( edition)?\s*$/i, '').trim(); // the same game, without the words of its edition
+    if (plain.length > 3 && plain !== name) for (const f of [steamCover, wikiCover]) { try { const r = await f(plain); if (r?.image) return r; } catch {} }
     return null;
   })());
   return coverMemo.get(key);
@@ -1354,6 +1390,7 @@ ipcMain.handle('art:console', async (_e, system, name) => {
 
 // Newer Steam games keep their art at hashed addresses; the store API knows them.
 ipcMain.handle('cover:steamApp', async (_e, appid) => {
+  try { const p = (await steamPics([appid]))[appid]; if (p?.image || p?.header) return { name: p.name, image: p.image || p.header, hero: p.hero || null }; } catch {}
   try {
     const d = (await steamJson(`https://store.steampowered.com/api/appdetails?appids=${appid}&filters=basic`))?.[appid]?.data;
     if (!d) return null;

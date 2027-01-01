@@ -45,6 +45,7 @@ contextBridge.exposeInMainWorld('api', {
   findCover: (name, noSteam) => ipcRenderer.invoke('cover:find', name, !!noSteam),
   showCover: (q) => ipcRenderer.invoke('cover:show', q),
   webMeta: (url) => ipcRenderer.invoke('web:meta', url),
+  steamPics: (ids) => ipcRenderer.invoke('cover:steamPics', ids), storeIcon: (t) => ipcRenderer.invoke('cover:storeIcon', t),
   steamApp: (id) => ipcRenderer.invoke('cover:steamApp', id),
   consoleArt: (system, name) => ipcRenderer.invoke('art:console', system, name),
   checkImage: (u) => ipcRenderer.invoke('cover:check', u),
