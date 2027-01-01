@@ -25,9 +25,10 @@ const hook = function () {
   // ads: they're listed inside the answer that describes the song. The list is taken out before the player reads it
   const AD = ['adPlacements', 'playerAds', 'adSlots', 'adBreakHeartbeatParams'];
   const clean = (o) => { try { if (o && typeof o === 'object') for (const y of Array.isArray(o) ? o.slice(0, 20) : [o]) if (y && typeof y === 'object') for (const x of [y, y.playerResponse, y.response, y.response?.playerResponse]) if (x && typeof x === 'object') for (const k of AD) if (k in x) delete x[k]; } catch {} return o; };
-  const parse = JSON.parse; JSON.parse = function () { return clean(parse.apply(this, arguments)); };
-  const rj = Response.prototype.json; Response.prototype.json = function () { return rj.apply(this, arguments).then(clean); };
-  let first; try { Object.defineProperty(window, 'ytInitialPlayerResponse', { configurable: true, get: () => first, set: (v) => { first = clean(v); } }); } catch {}
+  const ADS = /"(?:adPlacements|playerAds|adSlots|adBreakHeartbeatParams)"/, deep = (o, n = 0) => { if (o && typeof o === 'object' && n < 40) { if (!Array.isArray(o)) for (const k of AD) if (k in o) delete o[k]; for (const k in o) deep(o[k], n + 1); } return o; }; // (wherever in the answer it is; only looked for when the answer mentions it)
+  const parse = JSON.parse; JSON.parse = function (t) { const o = parse.apply(this, arguments); try { return typeof t === 'string' && ADS.test(t) ? deep(o) : o; } catch { return o; } };
+  const rj = Response.prototype.json; Response.prototype.json = function () { return rj.apply(this, arguments).then((o) => { try { return deep(o); } catch { return clean(o); } }); };
+  let first; try { Object.defineProperty(window, 'ytInitialPlayerResponse', { configurable: true, get: () => first, set: (v) => { first = deep(v); } }); } catch {}
   const ms = navigator.mediaSession, set = ms && ms.setActionHandler.bind(ms), say = (o) => window.postMessage({ __sbTune: o }, '*');
   if (ms) ms.setActionHandler = () => {}; // the keyboard's media keys go to the app's queue
   let cur = null, want = false, rate = 1, ab = null, fade = false, mult = 1, at = 0, over = false, since = 0, vol = 70, clip = false, cover = false, nudges = 0, rose = 0, lastSay = '', hooked = null, moved = 0, was = '';
@@ -36,17 +37,18 @@ const hook = function () {
   const isAd = (p) => p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting');
   const skip = () => document.querySelector('.ytp-skip-ad-button, .ytp-ad-skip-button-modern, .ytp-ad-skip-button');
   const quality = (p) => { try { p.setPlaybackQualityRange(clip ? 'hd1080' : 'small', clip ? 'hd1080' : 'small'); } catch {} };
-  const loud = (p) => { try { p.unMute(); p.setVolume(Math.round(vol * mult * low)); } catch {} };
-  // an ad that still gets through: silent, and over at once, also while the song waits for its turn. (cur.d is the song's own length: when that's what is on, it's never jumped)
-  let adOn = 0;
+  const loud = (p) => { try { if (!isAd(p)) p.unMute(); p.setVolume(Math.round(vol * mult * low)); } catch {} };
+  // an ad that still gets through: silent, and over at once, also while the song waits for its turn. (cur.d is the song's own length: when that's what is on, it isn't jumped right away)
+  let adOn = 0, adEye = null, adSrc = '', adAt = 0;
   const noAd = () => {
-    const p = mp(); if (!p) return; const v = p.querySelector('video'); if (!v) return;
+    const p = mp(); if (!p) return; if (adEye !== p) { adEye = p; if (p.nodeType) new MutationObserver(noAd).observe(p, { attributes: true, attributeFilter: ['class'] }); } // (told the moment the player says "ad", before any of it is heard)
+    const v = p.querySelector('video'); if (!v) return;
     if (isAd(p)) {
-      if (!adOn) adOn = Date.now(); if (!v.muted) v.muted = true; skip()?.click(); const d = v.duration; if (!(d > 0) || !isFinite(d) || v.paused || (cur?.d && Math.abs(d - cur.d) <= 2)) return;
+      if (!adOn) adOn = Date.now(); if (!v.muted) v.muted = true; skip()?.click(); const d = v.duration, k = v.currentSrc + d; if (k !== adSrc) { adSrc = k; adAt = Date.now(); } if (!(d > 0) || !isFinite(d) || v.paused || (cur?.d && Math.abs(d - cur.d) <= 2 && Date.now() - adAt < 1500)) return; // (as long as the song: a moment first, it may be the song itself taking over)
       if (v.playbackRate !== 16) try { v.playbackRate = 16; } catch {} if (cur?.d && d < 400 && d - v.currentTime > .4) v.currentTime = d - .1;
-    } else if (adOn) { say({ e: 'ad', v: cur?.v, ms: Date.now() - adOn }); adOn = 0; v.muted = false; try { v.playbackRate = rate; } catch {} loud(p); }
+    } else if (adOn) { say({ e: 'ad', v: cur?.v, ms: Date.now() - adOn }); adOn = 0; adSrc = ''; v.muted = false; try { v.playbackRate = rate; } catch {} loud(p); }
   };
-  setInterval(noAd, 100);
+  setInterval(noAd, 100); for (const e of ['loadstart', 'play', 'playing']) document.addEventListener(e, noAd, true);
   // somebody is talking: the song steps back quickly, and comes back slowly when they're done
   let low = 1, lowTo = 1; setInterval(() => { if (low === lowTo) return; low = lowTo < low ? Math.max(lowTo, low - .16) : Math.min(lowTo, low + .045); const p = mp(); if (p) loud(p); }, 50);
   // a soft change from song to song: down over the last seconds, up over the first one

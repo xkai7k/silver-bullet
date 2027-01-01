@@ -49,6 +49,7 @@ function log(...parts) {
   } catch {}
 }
 process.on('uncaughtException', (err) => log('main error:', err.stack || err));
+require('./guard')({ app, ipcMain, log, dirs: [__dirname, SRC_DIR] }); // (first: every question after this line goes through it)
 ipcMain.on('log', (_e, msg) => log('ui:', msg));
 ipcMain.handle('app:version', () => 15);
 
@@ -4746,7 +4747,7 @@ app.on('web-contents-created', (_e, contents) => {
   contents.on('context-menu', (_ev, p) => {
     const { Menu, clipboard } = require('electron');
     const t = [];
-    if (p.linkURL) t.push({ label: '🔗 انسخ الرابط', click: () => clipboard.writeText(p.linkURL) }, { label: '🌐 افتح الرابط بالمتصفح', click: () => shell.openExternal(p.linkURL) });
+    if (p.linkURL) t.push({ label: '🔗 انسخ الرابط', click: () => clipboard.writeText(p.linkURL) }, { label: '🌐 افتح الرابط بالمتصفح', click: () => { if (/^(https?|mailto):/i.test(p.linkURL)) shell.openExternal(p.linkURL); } });
     if (p.selectionText) t.push({ label: '📋 نسخ', click: () => clipboard.writeText(p.selectionText) });
     if (p.isEditable) t.push({ label: '📥 لصق', click: () => contents.paste() });
     if (p.mediaType === 'image' && p.srcURL) t.push({ label: '🖼 انسخ رابط الصورة', click: () => clipboard.writeText(p.srcURL) });
@@ -4762,7 +4763,7 @@ ipcMain.handle('web:openExternal', (_e, url) => { try { if (/^https?:\/\//i.test
 // Only one Preview window: opening it again just brings the existing one to the front.
 const gotLock = !isSecondCopy;
 if (!gotLock) app.quit();
-const MAIN_FILES = ['main.js', 'spquiet.js', 'noads.js', 'adblock.js', 'adengine.js', 'adpre.js', 'engine.js', 'engineswap.js', 'preload.js', 'roms.js', 'retronames.js', 'modkit.js', 'bioskit.js', 'boot.js', 'remote.js', 'line.js', 'torrent.js', 'deals.js', 'webfix.js', 'quality.js', 'songs.js', 'songsrc.js', 'discord.js', 'keep.js'];
+const MAIN_FILES = ['main.js', 'guard.js', 'spquiet.js', 'noads.js', 'adblock.js', 'adengine.js', 'adpre.js', 'engine.js', 'engineswap.js', 'preload.js', 'roms.js', 'retronames.js', 'modkit.js', 'bioskit.js', 'boot.js', 'remote.js', 'line.js', 'torrent.js', 'deals.js', 'webfix.js', 'quality.js', 'songs.js', 'songsrc.js', 'discord.js', 'keep.js'];
 const codeStamp = () => MAIN_FILES.map((f) => { try { return fs.statSync(path.join(SRC_DIR, f)).size + ':' + Math.round(fs.statSync(path.join(SRC_DIR, f)).mtimeMs / 1000); } catch { return 0; } }).join();
 function copyPageFiles() { // html / css / js / ps from the project folder into the running app
   if (path.resolve(SRC_DIR) === path.resolve(__dirname)) return;
@@ -4991,6 +4992,7 @@ app.whenReady().then(async () => {
     const may = (wc, p, u) => (p === 'openExternal' ? Date.now() - (lastTap.get(wc?.id) || 0) < 4000 : !ASK.test(p) || CHAT.test(hostName(u)));
     wses.setPermissionRequestHandler((wc, p, cb, d) => { const u = d?.requestingUrl || wc?.getURL() || '', ok = may(wc, p, u); if (!ok) log('web: refused', p, hostName(u)); cb(ok); });
     wses.setPermissionCheckHandler((wc, p, origin) => may(wc, p, origin || wc?.getURL() || ''));
+    sses.setPermissionRequestHandler((_wc, p, cb) => cb(p !== 'openExternal' && !ASK.test(p))); sses.setPermissionCheckHandler((_wc, p) => p !== 'openExternal' && !ASK.test(p)); // (the songs' pages: never the microphone, the clipboard or where you are)
   } catch (e) { log('web tab setup failed', e.message); }
   if (installDone) {} else installApp().finally(() => { installDone = true; });
   // Downloads from sites opened inside the app go straight to the Downloads folder (with progress),

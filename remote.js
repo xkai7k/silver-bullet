@@ -11,8 +11,8 @@ const crypto = require('crypto');
 module.exports = function setupRemote({ ipcMain, app, net, log, wakeHelper, webResolve, webMedia, getWin, mediaAsk, mediaKey, setVolume, torAdd, lanAddress, qrSvgOf, pcAction, pcInfo, steamInstall, steamDl, steamClear, steamAct, shareFile, sharedList, sharedDel, phoneVersion, phoneSmall, phoneClip, clipMeta, videoFrame, steamUpdates, steamUpdateNow, pcInput, mixer, deckGet, deckSet, screenFrame, playInfo, setPlayLimit }) {
   const PORT = 8766;
   const cfgFile = path.join(app.getPath('userData'), 'remote.json');
-  let cfg = {}; try { cfg = JSON.parse(fs.readFileSync(cfgFile, 'utf8').replace(/^\uFEFF/, '')); } catch {}
-  const saveCfg = () => { try { fs.writeFileSync(cfgFile, JSON.stringify(cfg)); } catch {} };
+  const box = require('./guard').vault(cfgFile, log); let cfg = box.read(); // (the link's key, the PIN, your YouTube key: locked on the disk)
+  const saveCfg = () => box.write(cfg);
   const newKey = () => crypto.randomBytes(16).toString('hex');
   // 30 Dec: the old key could be read by anyone on the same Wi-Fi (manifest.json gave it), so every PC gets a new one, once
   const oldKey = cfg.key && cfg.keyV !== 2;
@@ -100,25 +100,29 @@ module.exports = function setupRemote({ ipcMain, app, net, log, wakeHelper, webR
   const SENSITIVE = new Set(['pc', 'input', 'screen', 'pinCheck', 'clipGet', 'clipSet', 'deckPress', 'deckSave']);
   // ١٢٣٤ (Arabic keyboard) and 1234 are the same PIN
   const pinNorm = (pin) => String(pin || '').replace(/[\u0660-\u0669]/g, (d) => d.charCodeAt(0) - 0x660).replace(/[\u06F0-\u06F9]/g, (d) => d.charCodeAt(0) - 0x6F0).replace(/\s+/g, '');
-  const pinHash = (pin) => crypto.createHash('sha256').update((cfg.pinSalt || '') + ':' + pinNorm(pin)).digest('hex');
-  let pinFails = 0, pinLockUntil = 0;
+  // (slow on purpose: a few digits are found in a moment with a quick one. A PIN from before is made again the first time it's right)
+  const pinHash = (pin, v = 2) => (v === 2 ? crypto.scryptSync(pinNorm(pin), String(cfg.pinSalt || ''), 32, { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 }).toString('hex') : crypto.createHash('sha256').update((cfg.pinSalt || '') + ':' + pinNorm(pin)).digest('hex'));
+  const pinSet = (pin) => { cfg.pinSalt = crypto.randomBytes(16).toString('hex'); cfg.pinV = 2; cfg.pinHash = pinHash(pin); pinSeen = ''; saveCfg(); };
+  const pinQuick = crypto.randomBytes(32), quick = (pin) => crypto.createHmac('sha256', pinQuick).update(pinNorm(pin)).digest('hex'); // (the right one, once it was right, isn't worked out again for every move of the mouse; only in memory)
+  let pinFails = 0, pinLockUntil = 0, pinLocks = 0, pinSeen = '';
+  const pinRight = (pin) => { if (pinSeen && quick(pin) === pinSeen) return true; const a = Buffer.from(pinHash(pin, cfg.pinV === 2 ? 2 : 1), 'hex'), b = Buffer.from(String(cfg.pinHash), 'hex'); if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return false; if (cfg.pinV !== 2) pinSet(pin); pinSeen = quick(pin); return true; };
   function pinOk(pin) {
     if (!cfg.pinHash) return { ok: false, needPin: 'unset', msg: '🔒 حط رمز للتحكم من الكمبيوتر أول (الإعدادات ← التحكم من الجوال)' };
     if (Date.now() < pinLockUntil) return { ok: false, needPin: 'locked', msg: `🔒 غلطت كثير، جرّب بعد ${Math.ceil((pinLockUntil - Date.now()) / 60000)} دقيقة` };
     if (!pinNorm(pin)) return { ok: false, needPin: 'ask', msg: '🔒 اكتب رمز التحكم' }; // not a wrong try: the phone just hasn't got it yet
-    if (pinHash(pin) !== cfg.pinHash) {
-      if (++pinFails >= 5) { pinFails = 0; pinLockUntil = Date.now() + 3 * 60e3; log('phone PIN: locked after wrong tries'); notifyPhone('🔒 محاولات غلط', 'أحد كتب رمز التحكم غلط ٥ مرات، وقفته ٣ دقايق'); }
+    if (!pinRight(pin)) {
+      if (++pinFails >= 5) { const m = Math.min(60, 3 * 2 ** pinLocks++); pinFails = 0; pinLockUntil = Date.now() + m * 60e3; log('phone PIN: locked after wrong tries,', m, 'min'); notifyPhone('🔒 محاولات غلط', `أحد كتب رمز التحكم غلط ٥ مرات، وقفته ${m} دقيقة`); return { ok: false, needPin: 'locked', msg: `🔒 غلطت كثير، جرّب بعد ${m} دقيقة` }; }
       else log('phone PIN: wrong (' + pinFails + '/5)');
       return { ok: false, needPin: 'wrong', msg: `🔒 الرمز غلط (باقي ${5 - pinFails} محاولات)` };
     }
-    pinFails = 0; return null;
+    pinFails = pinLocks = 0; return null;
   }
   ipcMain.handle('remote:pin', (_e, pin) => {
     pin = String(pin || '').trim();
-    if (!pin) { delete cfg.pinHash; saveCfg(); log('phone PIN removed'); return info(); }
+    if (!pin) { delete cfg.pinHash; pinSeen = ''; saveCfg(); log('phone PIN removed'); return info(); }
     pin = pinNorm(pin);
     if (!/^\d{4,8}$/.test(pin)) return { ...info(), error: 'الرمز لازم ٤ إلى ٨ أرقام' };
-    cfg.pinSalt = crypto.randomBytes(8).toString('hex'); cfg.pinHash = pinHash(pin); pinFails = 0; pinLockUntil = 0; saveCfg(); log('phone PIN set'); return info();
+    pinSet(pin); pinFails = pinLocks = 0; pinLockUntil = 0; log('phone PIN set'); return info();
   });
 
   // 🌙 night downloads: with it on, what you start from the phone waits until the night hours (until 8 in the morning)

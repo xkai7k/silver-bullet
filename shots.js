@@ -99,12 +99,7 @@
   const shareDlg = document.createElement('dialog');
   shareDlg.id = 'shareDlg';
   document.body.appendChild(shareDlg);
-  let qrLib = null;
-  async function qrSvg(text) {
-    if (!qrLib) qrLib = new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js'; sc.onload = () => res(window.qrcode); sc.onerror = rej; document.head.appendChild(sc); });
-    try { const q = (await qrLib)(0, 'M'); q.addData(text); q.make(); return q.createSvgTag({ cellSize: 6, margin: 2, scalable: true }); }
-    catch { return ''; }
-  }
+  const qrSvg = (text) => pv.qrSvg(text).catch(() => ''); // (made here, no script from the internet)
   async function sendToPhone(groups, label) {
     if (!inElectron) return toast('النقل للجوال يشتغل داخل البرنامج');
     shareDlg.innerHTML = '<h2>📲 انقل للجوال</h2><p class="hint">أجهّز…</p>';
