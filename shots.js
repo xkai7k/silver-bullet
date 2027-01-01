@@ -214,7 +214,7 @@
       const l = shots[item.id] || [];
       if (!l.length) { box.innerHTML = `<div class="d-shots-empty">ما فيه لقطات لهذي اللعبة للحين.</div>`; return; }
       const imgs = l.filter((s) => !s.video).length, vids = l.length - imgs;
-      box.innerHTML = `<div class="d-shots-head">📸 لقطاتك <small>${imgs} صورة${vids ? ` • ${vids} مقطع` : ''}</small> <button class="btn ghost sm" data-phone>📲 انقلها للجوال</button></div>
+      box.innerHTML = `<div class="d-shots-head">📸 لقطاتك <small>${imgs} لقطة${vids ? ` • ${vids} مقطع` : ''}</small> <button class="btn ghost sm" data-phone>📲 انقلها للجوال</button></div>
         <div class="d-shots-row">${l.slice(0, 14).map(thumb).join('')}${l.length > 14 ? `<button class="shot more" data-i="14">+${l.length - 14}</button>` : ''}</div>`;
       lazyVideos(box); wireLocks(box, l, item.name);
       box.querySelectorAll('.shot').forEach((b) => b.onclick = (e) => { e.stopPropagation(); open(l, Number(b.dataset.i), item.name); });
@@ -226,8 +226,8 @@
       const tab = window._galTab || 'games', look = window._galView || 'grid', sort = window._galSort || 'new', kind = window._galKind || 'all'; let only = window._galOnly || '';
       const again = () => this.renderGallery(viewEl);
       const seg = (k, cur, list) => `<div class="seg" role="group">${list.map(([v, l]) => `<button data-${k}="${v}" class="${cur === v ? 'on' : ''}" aria-pressed="${cur === v}">${l}</button>`).join('')}</div>`;
-      const top = (groups) => `<div class="cap-head">${seg('g', tab, [['games', 'لقطات الألعاب'], ['all', 'كل صوري ومقاطعي']])}<span class="spacer"></span>${groups?.length ? `<button class="btn ghost" id="capBig">${DISK} وفّر مساحة</button><button class="btn ghost" id="phoneAll">${PHONE} للجوال</button>` : ''}</div>
-        <div class="cap-tools">${seg('k', kind, [['all', 'الكل'], ['vid', 'مقاطع'], ['img', 'صور']])}${seg('s', sort, [['new', 'الأحدث'], ['old', 'الأقدم'], ['big', 'الأكبر']])}${seg('v', look, [['grid', 'شبكة'], ['list', 'قائمة']])}${groups?.length > 1 || only ? `<select id="capOnly" aria-label="لعبة أو برنامج"><option value="">${tab === 'all' ? 'كل الأنواع' : 'كل الألعاب والبرامج'}</option>${(groups || []).map((g) => `<option value="${esc(g.id)}" ${g.id === only ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select>` : ''}</div>`;
+      const top = (groups) => `<div class="cap-head">${seg('g', tab, [['games', 'لقطات الألعاب'], ['all', 'كل لقطاتي ومقاطعي']])}<span class="spacer"></span>${groups?.length ? `<button class="btn ghost" id="capBig">${DISK} وفّر مساحة</button><button class="btn ghost" id="phoneAll">${PHONE} للجوال</button>` : ''}</div>
+        <div class="cap-tools">${seg('k', kind, [['all', 'الكل'], ['vid', 'مقاطع'], ['img', 'لقطات']])}${seg('s', sort, [['new', 'الأحدث'], ['old', 'الأقدم'], ['big', 'الأكبر']])}${seg('v', look, [['grid', 'شبكة'], ['list', 'قائمة']])}${groups?.length > 1 || only ? `<select id="capOnly" aria-label="لعبة أو برنامج"><option value="">${tab === 'all' ? 'كل الأنواع' : 'كل الألعاب والبرامج'}</option>${[...(groups || [])].sort((a, b) => byName(a.name, b.name)).map((g) => `<option value="${esc(g.id)}" ${g.id === only ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select>` : ''}</div>`;
       const wireTop = (groups) => {
         for (const [k, name] of [['g', '_galTab'], ['v', '_galView'], ['s', '_galSort'], ['k', '_galKind']]) viewEl.querySelectorAll(`.seg [data-${k}]`).forEach((b) => b.onclick = () => { window[name] = b.dataset[k]; if (k === 'g') window._galOnly = ''; again(); });
         const on = viewEl.querySelector('#capOnly'); if (on) on.onchange = () => { window._galOnly = on.value; again(); };
@@ -237,7 +237,7 @@
       const pick = (l) => l.filter((x) => kind === 'all' || (kind === 'vid' ? x.video : !x.video));
       const order = (l) => pick(l).slice().sort((a, b) => sort === 'old' ? a.t - b.t : sort === 'big' ? (b.s || 0) - (a.s || 0) : b.t - a.t);
       const when = (t) => new Date(t).toLocaleDateString(LOC('ar-SA-u-ca-gregory-nu-latn'), { day: 'numeric', month: 'short', year: 'numeric' });
-      if (!viewEl.querySelector('.cap-head')) { viewEl.innerHTML = top() + `<div class="empty">${tab === 'all' ? 'أجمع صورك من الجهاز…' : 'أجمع لقطاتك…'}</div>`; wireTop([]); }
+      if (!viewEl.querySelector('.cap-head')) { viewEl.innerHTML = top() + `<div class="empty">${tab === 'all' ? 'أجمع لقطاتك من الجهاز…' : 'أجمع لقطاتك…'}</div>`; wireTop([]); }
       let raw; // groups: [{ id, name, files }]
       await scan(); if (stale()) return;
       if (tab === 'all') { const c = await pv.photosScan(); if (stale()) return; cats = c; raw = cats.map((c) => ({ id: 'cat:' + c.id, name: c.name, files: c.files })); }
@@ -248,13 +248,13 @@
       keptMemo = null; if (only && !raw.some((g) => g.id === only)) only = window._galOnly = '';
       const groups = raw.filter((g) => !only || g.id === only).map((g) => ({ ...g, files: order(g.files) })).filter((g) => g.files.length);
       if (!groups.length) {
-        viewEl.innerHTML = top(raw) + `<div class="empty">${raw.length ? 'ما فيه شي بهالاختيار.' : tab === 'all' ? 'ما لقيت صور في مجلداتك المعتادة.' : 'ما لقيت لقطات ألعاب للحين. البرنامج يجمعها من ستيم وNVIDIA وMedal وXbox Game Bar تلقائياً حسب اللعبة.'}</div>`; wireTop(raw);
+        viewEl.innerHTML = top(raw) + `<div class="empty">${raw.length ? 'ما فيه شي بهالاختيار.' : tab === 'all' ? 'ما لقيت لقطات في مجلداتك المعتادة.' : 'ما لقيت لقطات ألعاب للحين. البرنامج يجمعها من ستيم وNVIDIA وMedal وXbox Game Bar تلقائياً حسب اللعبة.'}</div>`; wireTop(raw);
         return;
       }
       const all = groups.flatMap((g) => g.files.map((f) => ({ ...f, game: g.name })));
       const val = (g) => sort === 'big' ? -sum(g.files) : sort === 'old' ? g.files[0].t : -g.files[0].t; groups.sort((a, b) => val(a) - val(b));
       const nV = all.filter((x) => x.video).length, nI = all.length - nV;
-      const head = `<p class="cap-sum"><b>${size(sum(all))}</b> ${[nV && cnt(nV, 'مقطع'), nI && cnt(nI, 'صورة')].filter(Boolean).join(' • ')}</p>`;
+      const head = `<p class="cap-sum"><b>${size(sum(all))}</b> ${[nV && cnt(nV, 'مقطع'), nI && cnt(nI, 'لقطة')].filter(Boolean).join(' • ')}</p>`;
 
       if (look === 'list') { // every file in one list, like the Space tab: see the biggest, delete from here
         const flat = order(all), shown = flat.slice(0, 400);

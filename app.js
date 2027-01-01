@@ -106,7 +106,7 @@ if (window.api?.torAdd) { const raw = pv.torAdd; pv.torAdd = async (w, opts = {}
 const uid = () => Math.random().toString(36).slice(2, 10);
 // what a page's card says under its name
 function pageCount(p, long) {
-  if (p.type === 'gallery') { const n = window.Shots?.total?.(); return n ? `${cnt(n, 'لقطة')}` : 'صورك ومقاطعك'; }
+  if (p.type === 'gallery') { const n = window.Shots?.total?.(); return n ? `${cnt(n, 'لقطة')}` : 'لقطاتك'; }
   if (p.type === 'calendar') { const n = (data.events || []).length; return n ? `${cnt(n, 'موعد')}` : (long ? 'هجري وميلادي، مع تذكير وعد تنازلي' : 'ما فيه مواعيد'); }
   if (p.type === 'mods') { const n = (data.modsLog || []).length; const on = (data.modsLog || []).filter((m) => m.ok && !m.off).length; return n ? `${cnt(on, 'مود')}` : 'اسحب المود هنا'; }
   return p.items.length ? `${cnt(p.items.length, 'عنصر')}` : 'فاضية';
@@ -255,7 +255,7 @@ const DEFAULT_DATA = () => ({
     { id: 'music', name: 'الموسيقى', icon: '🎵', items: [] },
     { id: 'apps', type: 'apps', name: 'تطبيقات', icon: '🧰', items: [] },
     { id: 'mods', type: 'mods', name: 'مودات وتعريبات', icon: '🧩', items: [] },
-    { id: 'gallery', type: 'gallery', name: 'الصور', icon: '📸', items: [] },
+    { id: 'gallery', type: 'gallery', name: 'اللقطات', icon: '📸', items: [] },
   ],
 });
 
@@ -266,6 +266,7 @@ function migrate(d) {
   if (d.settings.spWeb && !d.settings.spWebAsked) d.settings.spWeb = false; // asked: Spotify plays in the app, not Brave (can still re-enable in settings)
   d.settings.spWebAsked = true;
   { const m = d.pages.find((p) => p.id === 'music'); if (m && /^(سبوتيفاي|spotify)$/i.test(m.name || '')) m.name = 'الموسيقى'; } // (any program now, not only Spotify)
+  { const g = d.pages.find((p) => p.id === 'gallery'); if (g?.name === 'الصور') g.name = 'اللقطات'; } // (a name you typed yourself stays)
   if (!d.settings.music && d.spLists?.length) d.settings.music = { id: 'spotify' }; // already uses it
   // asked (26 Dec): songs are picked and played inside the app, with nothing opening behind it. Once; any other program is still a press away
   if (!d.tunesV1) { d.tunesV1 = true; if (!d.settings.music || d.settings.music.id === 'spotify') { d.settings.music = { id: 'sb' }; d.settings.spWeb = false; if (d.pages && !d.pages.some((p) => p.id === 'music') && !(d.removedPages || []).includes('music')) d.pages.push({ id: 'music', name: 'الموسيقى', icon: '🎵', items: [] }); } }
@@ -282,6 +283,8 @@ function migrate(d) {
   return d;
 }
 
+// Names in order: the Arabic ones first, then the English ones (numbers and the rest go with the English)
+const byName = (a, b) => /^[^\p{L}\p{N}]*\p{Script=Arabic}/u.test(b) - /^[^\p{L}\p{N}]*\p{Script=Arabic}/u.test(a) || String(a).localeCompare(String(b), 'ar', { numeric: true, sensitivity: 'base' });
 const avgRating = (i) => {
   const v = Object.values(i.ratings || {}).filter((n) => typeof n === 'number');
   return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
@@ -779,7 +782,7 @@ function setHomeFocus(n, instant = false) {
   const p = data.pages[n]; window.Covers?.live(cards[n], p);
   const a = p.noAutoArt ? null : pageArt(p);
   setBackground(p.cover ? toImageUrl(p.cover) : a ? toImageUrl(a.hero || a.image) : '');
-  const preview = (['games', 'apps', 'emu', 'mods'].includes(p.type) ? [...p.items].filter((i) => !i.owned && !i.store).sort((x, y) => String(x.name).localeCompare(String(y.name), 'ar', { numeric: true, sensitivity: 'base' })) : p.items).slice(0, Math.max(7, Math.round($('#shelfTrack').clientWidth / 112) - 1)); // as many as fill the row
+  const preview = (['games', 'apps', 'emu', 'mods'].includes(p.type) ? [...p.items].filter((i) => !i.owned && !i.store).sort((x, y) => byName(x.name, y.name)) : p.items).slice(0, Math.max(7, Math.round($('#shelfTrack').clientWidth / 112) - 1)); // as many as fill the row
   const info = $('#shelfInfo');
   info.classList.remove('swap'); void info.offsetWidth; info.classList.add('swap');
   info.innerHTML = `
@@ -834,7 +837,7 @@ function drawPage() {
     return;
   }
   const isGames = p.type === 'games', gc = isGames ? gameKinds(p) : null; // games: a few kinds, and the device on its own button
-  const cats = isGames ? gc.all : [...new Set(p.items.flatMap((i) => i.categories || []))];
+  const cats = isGames ? gc.all : [...new Set(p.items.flatMap((i) => i.categories || []))].sort(byName);
   const hasRetro = p.type === 'games' && p.items.some(fromRetro);
   if (currentFilter !== 'all' && currentFilter !== '__top' && !(isGames && currentFilter === '__online') && !(currentFilter === '__retro' && hasRetro) && !cats.includes(currentFilter)) currentFilter = 'all';
   const showTop = p.items.length && p.type !== 'apps' && p.type !== 'mods';
@@ -860,14 +863,14 @@ function drawPage() {
   } else {
     let items = currentFilter === 'all' ? p.items : currentFilter === '__retro' ? p.items.filter(fromRetro) : isGames && currentFilter === '__online' ? Online.list(p.items) : p.items.filter((i) => (isGames ? kindsOf(i).includes(currentFilter) : (i.categories || []).includes(currentFilter)));
     if (isGames && gameDev) items = items.filter((i) => !i.store && devOf(i) === gameDev);
-    if (['games', 'apps', 'emu', 'mods'].includes(p.type)) items = [...items].sort((a, b) => (b.emuId ? 1 : 0) - (a.emuId ? 1 : 0) || String(a.name).localeCompare(String(b.name), 'ar', { numeric: true, sensitivity: 'base' }));
+    if (['games', 'apps', 'emu', 'mods'].includes(p.type)) items = [...items].sort((a, b) => (b.emuId ? 1 : 0) - (a.emuId ? 1 : 0) || byName(a.name, b.name));
     // 📍 pinned ones first, in the order you pinned them
     items = [...items.filter((i) => i.pinTop).sort((a, b) => a.pinTop - b.pinTop), ...items.filter((i) => !i.pinTop)];
     let body;
     if (p.type === 'emu' && currentFilter === 'all' && items.length) {
       const groups = new Map();
       for (const i of items) { const g = i.platformLabel || (i.emuId ? 'المحاكيات' : 'أخرى'); /* emulators have no label: they used to land in "أخرى" */ if (!groups.has(g)) groups.set(g, []); groups.get(g).push(i); }
-      body = [...groups].map(([g, list]) => `
+      body = [...groups].sort(([a], [b]) => (b === 'المحاكيات') - (a === 'المحاكيات') || byName(a, b)).map(([g, list]) => `
         <div class="group-title">${esc(g)} <small>${list.length}</small></div>
         <div class="tiles ${g === 'المحاكيات' || list.every((i) => i.emuId) ? 'square' : 'portrait'}">${list.map((i) => tileHtml(i, p)).join('')}</div>`).join('') + `<div class="tiles portrait" style="margin-top:22px">${addTile}</div>`;
     } else if (isGames) {
@@ -2667,7 +2670,7 @@ const CAT_PRESETS = {
 function drawCatChips() {
   const p = editingId ? findItem(editingId)?.page : page();
   const chosen = form.categories.value.split(/[,،]/).map((x) => x.trim()).filter(Boolean);
-  const pool = [...new Set([...(CAT_PRESETS[p?.type] || CAT_PRESETS[p?.id] || CAT_PRESETS.games), ...(p?.items || []).flatMap((i) => i.categories || []), ...chosen])];
+  const pool = [...new Set([...(CAT_PRESETS[p?.type] || CAT_PRESETS[p?.id] || CAT_PRESETS.games), ...(p?.items || []).flatMap((i) => i.categories || []), ...chosen])].sort(byName);
   $('#catChips').innerHTML = pool.map((c) => `<button type="button" class="chip ${chosen.includes(c) ? 'on' : ''}" data-c="${esc(c)}">${esc(c)}</button>`).join('')
     + `<button type="button" class="chip add" data-new>＋ جديد</button>`;
   $('#catChips').querySelectorAll('[data-c]').forEach((b) => { b.onclick = () => {
@@ -3186,8 +3189,8 @@ const kindsOf = (i) => [...new Set([...(i.genres || []), ...(i.categories || [])
 function gameKinds(p) {
   const games = p.items.filter((i) => !i.store), devs = new Map(), n = new Map(); for (const i of games) devs.set(devOf(i), (devs.get(devOf(i)) || 0) + 1); if (gameDev && !devs.has(gameDev)) gameDev = '';
   for (const i of games) { const here = !gameDev || devOf(i) === gameDev; for (const k of kindsOf(i)) n.set(k, (n.get(k) || 0) + (here ? 1 : 0)); }
-  const all = [...n.keys()], list = all.filter((k) => n.get(k) || k === currentFilter).sort((a, b) => (b in KINDS ? 0 : 1) - (a in KINDS ? 0 : 1) || n.get(b) - n.get(a)); // (your own first, then the biggest)
-  const front = list.slice(0, KINDS_SHOWN + (list.length === KINDS_SHOWN + 1 ? 1 : 0)), rest = list.slice(front.length); return { all, n, front, rest, devs: [...devs].sort((a, b) => (b[0] === PC_DEV) - (a[0] === PC_DEV) || b[1] - a[1]) };
+  const all = [...n.keys()], list = all.filter((k) => n.get(k) || k === currentFilter).sort(byName);
+  const front = list.slice(0, KINDS_SHOWN + (list.length === KINDS_SHOWN + 1 ? 1 : 0)), rest = list.slice(front.length); return { all, n, front, rest, devs: [...devs].sort((a, b) => (b[0] === PC_DEV) - (a[0] === PC_DEV) || byName(a[0], b[0])) };
 }
 const gameKindsHtml = (g) => { const more = g.rest.includes(currentFilter) ? currentFilter : ''; return `<i class="chip-line"></i>${g.front.map((k) => `<button class="chip ${currentFilter === k ? 'on' : ''}" data-cat="${esc(k)}">${esc(k)}<small>${g.n.get(k)}</small></button>`).join('')}
       ${g.rest.length ? `<button class="chip pick ${more ? 'on' : ''}" data-morekinds aria-haspopup="menu">${esc(more || 'أنواع ثانية')}</button>` : ''}
@@ -4830,7 +4833,7 @@ function renderHours(seg) {
   const byTime = (a, b) => b.m - a.m; all.sort(byTime); all.forEach((x, n) => { x.n = n + 1; });
   const max = all[0]?.m || 1, total = all.reduce((t, x) => t + x.m, 0);
   if (hours.by === 'last') all.sort((a, b) => (b.i.lastPlayed || 0) - (a.i.lastPlayed || 0) || byTime(a, b));
-  if (hours.by === 'name') all.sort((a, b) => niceName(a.i.name).localeCompare(niceName(b.i.name), 'ar', { numeric: true, sensitivity: 'base' }));
+  if (hours.by === 'name') all.sort((a, b) => byName(niceName(a.i.name), niceName(b.i.name)));
   const when = (t) => !t ? '' : new Date(t).toLocaleDateString(LOC('ar-SA-u-ca-gregory-nu-latn'), { day: 'numeric', month: 'short', year: 'numeric' });
   view.innerHTML = seg + `<div class="sp-head"><button class="btn ghost sm" id="hrBack">→ رجوع لوقتي</button><div><b>كل ساعات لعبي</b><small>${cnt(all.length, 'لعبة')} • <bdi>${fmtTime(total)}</bdi></small></div><span class="spacer"></span>
       <label class="pg-search"><span>🔍</span><input id="hrQ" type="search" autocomplete="off" placeholder="دوّر على لعبة…" value="${esc(hours.q)}"></label></div>
