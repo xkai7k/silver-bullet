@@ -1350,13 +1350,13 @@ function setupRoms(ctx) {
     }, 10000);
   }
   // Windows drops these notices when a big game unpacks thousands of files at once (it then sends one without a name): one
-  // look at the list of folders finds the new PC game. Otherwise a look every 6 hours, no more (his choice)
+  // look at the list of folders finds the new PC game. Otherwise a look once a day, no more (his choice)
   let retroLook = () => {};
   const pcDirs = () => RETRO_ROOTS.flatMap((r) => { const d = path.join(r, 'PC Game'); try { return fs.readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => path.join(d, e.name)); } catch { return []; } });
   if (RETRO_ROOTS.length) {
     let seen = new Set(pcDirs());
     retroLook = () => { const now = pcDirs(); for (const d of now) if (!seen.has(d) && !retroWait.has(d)) retroNews(d); seen = new Set(now); };
-    setInterval(retroLook, 6 * 60 * 60 * 1000);
+    setInterval(retroLook, 24 * 60 * 60 * 1000);
   }
   let lookT = null;
   for (const root of RETRO_ROOTS) {

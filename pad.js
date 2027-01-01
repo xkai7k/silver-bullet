@@ -112,11 +112,15 @@
       ${(h.drives || []).map((x) => { const low = x.root === 'C:' ? x.free < 20 || x.pct < 8 : x.free < 15 || x.pct < 5; return row('💾', `القرص ${x.root}`, `باقي ${x.free} من ${x.total} GB`, bar(100 - x.pct, low), low); }).join('')}
       ${(h.disks || []).map((x) => { const ok = /^healthy$/i.test(x.health || ''); return row(ok ? '✅' : '🚨', esc(x.name), ok ? 'سليم' : /warning/i.test(x.health) ? 'تحذير' : 'مو سليم', `<small class="hp-sub">${esc(x.type || '')} • ${x.size} GB</small>`, !ok); }).join('')}
       ${row('🔄', 'من آخر تشغيل', h.uptimeDays ? `${cnt(h.uptimeDays, 'يوم')}` : 'أقل من يوم', '', h.uptimeDays >= 8)}
+      <section class="hp-use"></section>
       <p class="hint" style="margin-top:14px">أراقب هالأشياء لحالي، وإذا قرب شي يصير مشكلة يجيك تنبيه هنا وفوق اللعبة وعلى الجوال.</p>
       <div class="actions"><button class="btn primary" data-x="close">تمام</button></div>`;
-    document.body.appendChild(d); d.showModal();
+    document.body.appendChild(d); d.showModal(); pv.tempsNow?.();
     d.addEventListener('close', () => d.remove());
     d.querySelector('[data-x="close"]').onclick = () => d.close();
+    // what the app itself takes, each part under its own name. Counted only while this window is open
+    const use = d.querySelector('.hp-use'), paint = async () => { if (!d.isConnected) return; const u = await pv.usage?.().catch(() => null); if (!u || !d.isConnected) return; const all = u.reduce((a, x) => a + x.mb, 0), max = Math.max(1, ...u.map((x) => x.mb));
+      use.innerHTML = `<h3>استهلاك البرنامج</h3>` + u.map((x) => `<div class="hp-row"><span class="hp-ico">${{ app: '🏠', watching: '🎬', music: '🎵' }[x.id]}</span><b dir="ltr">${x.name}</b><span class="hp-val">${x.on ? `<bdi dir="ltr">${x.mb >= 1000 ? (x.mb / 1024).toFixed(1) + ' GB' : x.mb + ' MB'}</bdi> · <bdi dir="ltr">${x.cpu}%</bdi>` : 'مو شغّال'}</span>${x.on ? bar((x.mb / max) * 100) : ''}</div>`).join('') + `<p class="hint">المجموع <bdi dir="ltr">${(all / 1024).toFixed(1)} GB</bdi>. الرقم الأول الذاكرة والثاني المعالج.</p>`; setTimeout(paint, 2000); }; if (use && inElectron) paint();
     const s = d.querySelector('[data-x="setup"]'); if (s) s.onclick = () => { d.close(); cpuSetup(); };
   }
   function cpuSetup() {
@@ -194,7 +198,7 @@
       }
     }
   }
-  // asked every minute (every 5 minutes during a game, for the low-battery note only), and right away
+  // asked now and then (every 10 minutes during a game, for the low-battery note only), and right away
   // when something is switched on: a controller connects, a headset shows up as a sound device, a USB / HID device appears
   let batT = null, batBusy = false, lastAsk = 0;
   async function refreshBattery(force) {
@@ -211,7 +215,7 @@
   function batteryLoop() {
     clearTimeout(batT);
     const paused = window.SB_PAUSED?.() === 'game';
-    batT = setTimeout(async () => { await refreshBattery(false); batteryLoop(); }, paused ? 5 * 60e3 : btList.length ? 120e3 : 60e3); // every 2 minutes is plenty: a battery doesn't drop faster than that
+    batT = setTimeout(async () => { await refreshBattery(false); batteryLoop(); }, paused ? 10 * 60e3 : !document.hasFocus() ? 15 * 60e3 : 3 * 60e3); // (each look starts a PowerShell: every 3 minutes while you're in the app, rarely when you aren't. Coming back to it asks at once, and so does a device you switch on)
   }
   // a device was just switched on / off: ask now, and again a bit later (Windows takes a few seconds to know its battery)
   let soonT = [];

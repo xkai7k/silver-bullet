@@ -24,7 +24,8 @@ const copyPicture = async (img) => { const { clipboard, ClipboardItem } = requir
 const SRC_DIR = process.env.PREVIEW_SRC || __dirname; // editable folder on the desktop
 
 // Small log file next to the project, so problems can be diagnosed later.
-const LOG_FILE = path.join(SRC_DIR, 'preview-log.txt');
+// (Not in that folder any more: OneDrive sent it up again after every line.) The word "log" in snap-request.txt brings a copy of it there
+const LOG_FILE = path.join(app.getPath('appData'), process.env.SB_TEST === '1' ? 'Silver Bullet (test copy)' : 'preview', 'preview-log.txt'); try { fs.mkdirSync(path.dirname(LOG_FILE), { recursive: true }); } catch {}
 // "What I downloaded" list for the Logs window: picked out of the normal log as things happen
 const HIST_RULES = [
   [/^torrent done$/, 'تورنت خلص', 1], [/^download$/, 'تحميل', 2], [/^fast download$/, 'تحميل سريع بدأ', 1], [/^emu installed$/, 'محاكي انضاف', 1],
@@ -169,7 +170,7 @@ function soloPlace() {
 }
 ipcMain.handle('solo:open', (_e, d) => {
   if (solo && !solo.isDestroyed()) { if (solo.isMinimized()) solo.restore(); solo.show(); solo.focus(); return true; }
-  soloData = d || {}; soloState = null; const w = solo = new BrowserWindow({ ...soloPlace(), minWidth: 560, minHeight: 480, show: false, frame: true, titleBarStyle: 'hidden', titleBarOverlay: { color: '#12151c', symbolColor: '#e9edf5', height: 46 }, autoHideMenuBar: true, backgroundColor: '#0b0d12', title: 'Silver Bullet', icon: path.join(__dirname, 'assets', 'icon.png'),
+  soloData = d || {}; soloState = null; const w = solo = new BrowserWindow({ ...soloPlace(), minWidth: 560, minHeight: 480, show: false, frame: true, titleBarStyle: 'hidden', titleBarOverlay: { color: '#12151c', symbolColor: '#e9edf5', height: 46 }, autoHideMenuBar: true, backgroundColor: '#0b0d12', title: 'Silver Bullet Music', icon: path.join(__dirname, 'assets', 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), webviewTag: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
   popWins.set('songs', w); w.setMenu(null); songsScale(w); w.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); w.once('ready-to-show', () => { w.show(); });
   w.webContents.on('console-message', (...a) => { const { level, message, line, src } = said(a); if (level >= 2) log('songs window:', message, `(${String(src).split('/').pop()}:${line})`); });
@@ -2394,7 +2395,7 @@ async function checkUpdate(manual, quick) { // quick: the app is waiting to open
   } catch (e) { log('update failed', e.message); return { ok: false, reason: e.message }; } finally { updBusy = false; }
 }
 for (const t of [4, 60, 600]) setTimeout(() => checkUpdate(), t * 1000); // (asked again: the network may not be up yet when Windows starts)
-setInterval(() => checkUpdate(), 30 * 60 * 1000);
+setInterval(() => checkUpdate(), 60 * 60 * 1000);
 // The update goes in by itself, nothing to press: right after the app opens, before you've started anything, or later when you
 // aren't using it (nothing playing, no game, no download, no phone on it, and nobody at the keyboard). The app comes back as it
 // was: same page, and still minimised if it was. Whatever happens, it's there the next time the app opens.
@@ -2425,14 +2426,14 @@ const engineLook = async () => { if (gamesRunning || restState.game || !engine.n
 setTimeout(() => { if (engine.ready()) updReady ||= Date.now(); }, 3000); setTimeout(engineLook, 3 * 60000); setInterval(engineLook, 30 * 60000);
 // a folder someone works on (no updates from GitHub there): new files in it count as an update once they've stopped changing
 const srcStamp = () => { let out = ''; for (const d of [SRC_DIR, path.join(SRC_DIR, 'ps')]) { try { for (const f of fs.readdirSync(d).sort()) if (/\.(js|css|html|ps1|cs)$/i.test(f)) { const st = fs.statSync(path.join(d, f)); out += f + st.size + ':' + Math.round(st.mtimeMs / 1000) + ' '; } } catch {} } return out; };
-let srcFirst = '', srcLast = '', srcAt = 0, srcLook = 0;
+let srcFirst = '', srcLast = '', srcAt = 0, srcLook = 0, srcDirty = Date.now(), srcWatched = true; // (Windows says when something in the folder changed: it's read only then)
 const relaunchArgs = (...more) => { const args = more.filter(Boolean); return fs.existsSync(INSTALLED_EXE) && !TEST_COPY ? { execPath: INSTALLED_EXE, args } : { args: process.argv.slice(1).filter((a) => !/^--sb-/.test(a)).concat(args) }; };
 async function applyWhenFree() {
   if (applying || byeSaid || !mainWin || mainWin.isDestroyed()) return;
   if (gamesRunning || restState.game) return;
-  if ((process.env.SB_INSTALLED || TEST_COPY) && Date.now() - srcLook > (TEST_COPY ? 4000 : 30000)) {
+  if ((process.env.SB_INSTALLED || TEST_COPY) && Date.now() - srcLook > (TEST_COPY ? 4000 : 30000) && (!srcFirst || !srcWatched || srcDirty)) {
     srcLook = Date.now();
-    const now = srcStamp(); if (now !== srcLast) { srcLast = now; srcAt = Date.now(); } srcFirst ||= now;
+    const now = srcStamp(); if (now !== srcLast) { srcLast = now; srcAt = Date.now(); } else if (Date.now() - Math.max(srcAt, srcDirty) > 4 * 60000) srcDirty = 0; srcFirst ||= now;
     if (!updReady && now !== srcFirst && Date.now() - srcAt > (TEST_COPY ? 5000 : 3 * 60000)) { updReady = Date.now(); log('new files in the project folder'); }
   }
   if (!updReady || emuInstalling || capWin) return;
@@ -2771,9 +2772,9 @@ setInterval(() => {
 }, 60000);
 function setPlayLimit(min) { play.limit = Math.max(0, Math.min(24 * 60, Math.round(Number(min) || 0))); play.warnedAt = 0; savePlay(); log('play limit set', play.limit); return playInfo(); }
 ipcMain.handle('play:info', () => playInfo());
-// the lines to the phone and to friends must say "I'm here" every few seconds or the server drops them; a hidden window's
+// the lines to the phone and to friends must say "I'm here" now and then or the server drops them (after a minute); a hidden window's
 // own timers slow down (and stop during a game), so the beat comes from here
-setInterval(() => { try { if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('net:beat'); } catch {} }, 10000);
+setInterval(() => { try { if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('net:beat'); } catch {} }, 20000);
 ipcMain.on('party:sharing', (_e, on) => { try { mainWin?.webContents.setBackgroundThrottling(!on); log('watch with me: sharing', on ? 'on (window kept at full speed)' : 'off'); } catch {} });
 ipcMain.handle('play:limit', (_e, min) => setPlayLimit(min));
 
@@ -2795,7 +2796,7 @@ function helperExe(name = 'sbwatch') {
   return new Promise((res) => execFile(csc, ['/nologo', '/optimize+', '/target:exe', '/platform:anycpu', `/out:${exe}`, src], { windowsHide: true, timeout: 60000 }, (err, out) => { if (err) log('helper build failed', String(out || err.message).slice(0, 400)); res(err ? null : exe); }));
 }
 const SELF = /^(silver bullet|preview|electron|explorer|searchhost|startmenuexperiencehost|shellexperiencehost|textinputhost|lockapp|applicationframehost)\.exe$/i;
-const NOT_GAME = /^(chrome|msedge|brave|firefox|opera|discord|spotify|telegram|whatsapp|vlc|mpc-hc64|potplayermini64|code|notepad|explorer|taskmgr|obs64|steam|steamwebhelper|epicgameslauncher|eadesktop|battle\.net|nvidia app|powerpnt|winword|excel|claude|githubdesktop|pickerhost|credentialuibroker|credentialenrollmentmanager|consent|git-credential-manager|ntfy|fpsrunner|razer[^\\/]*|sbinput|sbwatch|sbpad|lghub|lghub_agent|ds4windows|rockstarservice|launcher|upc|galaxyclient|riotclientservices|nvidia overlay|nvidia share|nvcontainer|overwolf|overwolfbrowser|gamebar|gamebarftserver|xboxgamebar|xboxpcappft|gameoverlayui|gameoverlayui64|rtss|msiafterburner|medal|outplayed|amdow|radeonsoftware|discordoverlayhost|textinputhost|shellexperiencehost|searchhost|startmenuexperiencehost|vscodium|cursor|devenv|idea64|pycharm64|rider64|webstorm64|clion64|studio64|sublime_text|notepad\+\+|windowsterminal|wt|powershell|pwsh|cmd|conhost|mstsc|zoom|teams|ms-teams|slack|figma|obsidian|notion|onenote|outlook|olk|acrobat|acrord32|sumatrapdf|foxitpdfreader|applicationframehost|microsoft\.photos|photos|wmplayer|video\.ui|mpv|plex|kodi|wwahost|steelseriesgg|steelseriesggclient|steelseriesengine|steelseriessonar|icue|armourycrate|armoury crate|nahimicsvc64|muarrib|anki|blender|photoshop|afterfx|adobe premiere pro|resolve|audacity|winrar|7zfm|everything|powertoys|powertoys\.[a-z]+|lockapp|screenclippinghost|snippingtool|kairos|kairosoverlay|kairos[^\\/]*|streamlabs[^\\/]*|obs32|nvidia broadcast|parsecd|parsec|sunshine|moonlight|anydesk|teamviewer|wallpaper32|wallpaper64|wallpaperengine|lively|rainmeter|translucenttb|windhawk|f\.lux|flux)\.exe$/i; // overlays and Windows' own full-screen layers are never a game
+const NOT_GAME = /^(chrome|msedge|brave|firefox|opera|discord|spotify|telegram|whatsapp|vlc|mpc-hc64|potplayermini64|code|notepad|explorer|taskmgr|obs64|steam|steamwebhelper|epicgameslauncher|eadesktop|battle\.net|nvidia app|powerpnt|winword|excel|claude|githubdesktop|retro project|playnite\.desktopapp|pickerhost|credentialuibroker|credentialenrollmentmanager|consent|git-credential-manager|ntfy|fpsrunner|razer[^\\/]*|sbinput|sbwatch|sbpad|lghub|lghub_agent|ds4windows|rockstarservice|launcher|upc|galaxyclient|riotclientservices|nvidia overlay|nvidia share|nvcontainer|overwolf|overwolfbrowser|gamebar|gamebarftserver|xboxgamebar|xboxpcappft|gameoverlayui|gameoverlayui64|rtss|msiafterburner|medal|outplayed|amdow|radeonsoftware|discordoverlayhost|textinputhost|shellexperiencehost|searchhost|startmenuexperiencehost|vscodium|cursor|devenv|idea64|pycharm64|rider64|webstorm64|clion64|studio64|sublime_text|notepad\+\+|windowsterminal|wt|powershell|pwsh|cmd|conhost|mstsc|zoom|teams|ms-teams|slack|figma|obsidian|notion|onenote|outlook|olk|acrobat|acrord32|sumatrapdf|foxitpdfreader|applicationframehost|microsoft\.photos|photos|wmplayer|video\.ui|mpv|plex|kodi|wwahost|steelseriesgg|steelseriesggclient|steelseriesengine|steelseriessonar|icue|armourycrate|armoury crate|nahimicsvc64|muarrib|anki|blender|photoshop|afterfx|adobe premiere pro|resolve|audacity|winrar|7zfm|everything|powertoys|powertoys\.[a-z]+|lockapp|screenclippinghost|snippingtool|kairos|kairosoverlay|kairos[^\\/]*|streamlabs[^\\/]*|obs32|nvidia broadcast|parsecd|parsec|sunshine|moonlight|anydesk|teamviewer|wallpaper32|wallpaper64|wallpaperengine|lively|rainmeter|translucenttb|windhawk|f\.lux|flux)\.exe$/i; // overlays and Windows' own full-screen layers are never a game
 // the app's own processes go to "below normal" while paused, so the game always comes first
 function appPriority(low) {
   try {
@@ -3020,11 +3021,11 @@ function healthTick() {
   h.ramTotalGB = Math.round(os.totalmem() / GB * 10) / 10; h.ramUsedGB = Math.round((os.totalmem() - os.freemem()) / GB * 10) / 10;
   h.ram = Math.round(100 * (1 - os.freemem() / os.totalmem()));
   h.uptimeDays = Math.floor(os.uptime() / 86400);
-  ramHigh = h.ram >= 92 ? ramHigh + 1 : 0;
-  cpuHigh = h.cpu != null && h.cpu >= 95 && !restState.game ? cpuHigh + 1 : 0; // in a game a busy processor is normal
+  ramHigh = h.ram >= 92 ? ramHigh || Date.now() : 0; const since = (t, ms) => t && Date.now() - t >= ms; // (since when: the looks aren't evenly spaced)
+  cpuHigh = h.cpu != null && h.cpu >= 95 && !restState.game ? cpuHigh || Date.now() : 0; // in a game a busy processor is normal
   if (h.ram >= 92) warn.push('ram');
-  if (ramHigh >= 3) topProcs('ram').then((top) => sayOnce('ram', 30 * 60000, '🧠', `الذاكرة شبه مليانة: ${h.ram}%`, top ? `أكثر شي ياكلها: ${top}` : 'سكّر البرامج اللي ما تحتاجها'));
-  if (cpuHigh >= 8) topProcs('cpu').then((top) => sayOnce('cpu', 30 * 60000, '⚙️', `المعالج مضغوط ${h.cpu}% وأنت ما تلعب`, top ? `اللي شاغله: ${top}` : 'فيه برنامج شاغله بالخلفية'));
+  if (since(ramHigh, 60000)) topProcs('ram').then((top) => sayOnce('ram', 30 * 60000, '🧠', `الذاكرة شبه مليانة: ${h.ram}%`, top ? `أكثر شي ياكلها: ${top}` : 'سكّر البرامج اللي ما تحتاجها'));
+  if (since(cpuHigh, 4 * 60000)) topProcs('cpu').then((top) => sayOnce('cpu', 30 * 60000, '⚙️', `المعالج مضغوط ${h.cpu}% وأنت ما تلعب`, top ? `اللي شاغله: ${top}` : 'فيه برنامج شاغله بالخلفية'));
   if (temps.gpu != null && temps.gpu >= TEMP_LIMIT.gpu) warn.push('gpu'); if (temps.cpu != null && temps.cpu >= TEMP_LIMIT.cpu) warn.push('cpu');
   // free space (every 10 minutes)
   if (Date.now() - drivesAt > 10 * 60000) {
@@ -3053,11 +3054,11 @@ function healthTick() {
   if (h.uptimeDays >= 8) warn.push('uptime');
   h.warn = [...new Set(warn)];
 }
-let tempT = null;
+let tempT = null, tempAt = 0; app.on('browser-window-focus', (_e, w) => { if (w === mainWin && Date.now() - tempAt > 10000) tempLoop(); });
 function tempLoop() {
   clearTimeout(tempT);
-  if (cfgTempsOff()) return;
-  readTemps().catch(() => {}).finally(() => { tempT = setTimeout(tempLoop, restState.game ? 20000 : mainWin?.isVisible() && !mainWin.isMinimized() ? 8000 : 30000); });
+  if (cfgTempsOff()) return; tempAt = Date.now();
+  readTemps().catch(() => {}).finally(() => { tempT = setTimeout(tempLoop, restState.game ? 30000 : mainWin?.isFocused() && !restState.see ? 10000 : 120000); }); // (they're on screen only when you're in the app. It asks again the moment you come back)
 }
 const cfgTempsOff = () => { try { return JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'temps-off'), 'utf8')) === true; } catch { return false; } };
 ipcMain.handle('temps:get', () => temps);
@@ -3077,6 +3078,7 @@ app.whenReady().then(() => setTimeout(tempLoop, 20000));
 ipcMain.handle('rest:wake', () => { const g = restState.exe || ''; setRest(false, 'esc held'); if (g) { restState.skip = g; watchGame(g); } return true; });
 ipcMain.handle('win:throttle', (_e, on) => { try { mainWin?.webContents.setBackgroundThrottling(!!on); } catch {} return true; });
 // a video is playing in the app while you play (second screen): the app keeps its normal priority so the video stays smooth
+ipcMain.on('temps:now', () => tempLoop()); ipcMain.on('rest:see', (_e, on) => { restState.see = !!on; if (!on) tempLoop(); }); // (something is being watched: the temperatures aren't on screen)
 ipcMain.handle('rest:web', (_e, on) => { restState.web = !!on; appPriority(restState.game && !restState.web); try { mainWin?.webContents.setBackgroundThrottling(!on); } catch {} return true; });
 ipcMain.handle('rest:get', () => (restState.game ? 'game' : ''));
 // memory, measured: logged now and then so a heavy part shows up
@@ -3088,6 +3090,13 @@ function memLog(tag) {
   } catch {}
 }
 app.whenReady().then(() => { setTimeout(() => memLog('start'), 90000); setInterval(() => memLog('now'), 30 * 60 * 1000); });
+// what each part of the app takes: the app itself (with what they all share: drawing, network, sound), what you watch, and the songs
+ipcMain.handle('usage:get', () => {
+  const pid = { watching: new Set(), music: new Set(songsPids()) }, ss = session.fromPartition('persist:songs'); let own = 0; try { own = mainWin.webContents.getOSProcessId(); } catch {}
+  for (const w of webContents.getAllWebContents()) { try { if (w.getType() !== 'webview') continue; const k = w.session === ss || w.id === musicWcId ? 'music' : 'watching'; for (const f of w.mainFrame.framesInSubtree) if (f.osProcessId && f.osProcessId !== own) pid[k].add(f.osProcessId); } catch {} }
+  const out = { app: [0, 0], watching: [0, 0], music: [0, 0] }, n = require('os').cpus().length; for (const m of app.getAppMetrics()) { const k = pid.music.has(m.pid) ? 'music' : pid.watching.has(m.pid) ? 'watching' : 'app'; out[k][0] += (m.memory?.privateBytes || m.memory?.workingSetSize || 0) / 1024; out[k][1] += m.cpu?.percentCPUUsage || 0; }
+  return [['app', 'Silver Bullet'], ['watching', 'Silver Bullet Watching'], ['music', 'Silver Bullet Music']].map(([id, name]) => ({ id, name, on: id === 'app' || pid[id].size > 0, mb: Math.round(out[id][0]), cpu: Math.round(out[id][1] * 10) / 10 }));
+});
 ipcMain.handle('mem:log', (_e, tag) => memLog(tag || 'asked'));
 
 // Photos / clips list → delete: goes to the Recycle Bin (you can bring it back)
@@ -4047,7 +4056,7 @@ ipcMain.handle('steam:installed', () => { try { steamDlScan(); } catch {} return
 let steamScanN = 0;
 setInterval(() => {
   const busy = [...steamTracked.values()].some((t) => !t.doneAt) || steamDlList.some((x) => x.st !== 'done' && x.st !== 'paused');
-  if (!busy && (!remoteApi || isPaused() || ++steamScanN % 6)) return;
+  if (!busy && (!remoteApi || isPaused() || Date.now() - remoteApi.lastUse() > 120000 || ++steamScanN % 6)) return; // (nobody on the phone page: nothing to look for)
   try { steamDlScan(); } catch (e) { log('steam scan', e.message); }
 }, 10000);
 
@@ -4676,7 +4685,7 @@ app.on('second-instance', () => {
 let roms = null, remoteApi = null;
 function watchSnapRequests() {
   const req = path.join(SRC_DIR, 'snap-request.txt');
-  setInterval(async () => {
+  const look = async () => {
     if (!mainWin || !fs.existsSync(req)) return;
     let cmd = '';
     try { cmd = fs.readFileSync(req, 'utf8').trim(); fs.unlinkSync(req); } catch { return; }
@@ -4688,6 +4697,7 @@ function watchSnapRequests() {
           for (const f of MAIN_FILES) { try { fs.copyFileSync(path.join(SRC_DIR, f), path.join(__dirname, f)); } catch {} }
         }
         app.relaunch(fs.existsSync(INSTALLED_EXE) ? { execPath: INSTALLED_EXE, args: [] } : undefined); app.exit(0); return; }
+      if (/^log\b/.test(cmd)) { fs.copyFileSync(LOG_FILE, path.join(SRC_DIR, 'preview-log.txt')); return; }
       if (/^adstats\b/.test(cmd)) { log('adstats', JSON.stringify(global.__adStats?.() || null)); cmd = ''; }
       if (/^wvfix\b/.test(cmd)) { (async () => { const out = []; for (const w of webContents.getAllWebContents()) { if (w.getType() !== 'webview') continue; for (const f of w.mainFrame.framesInSubtree) { if (f === w.mainFrame) continue; try { const r = await f.executeJavaScript(`JSON.stringify({ fix: window.__sbPlayerFix || null, vids: document.querySelectorAll('video').length, layers: [...document.querySelectorAll('iframe')].map((x) => x.getAttribute('data-sb-hid') ? 'hid' : (getComputedStyle(x).display + ' ' + Math.round(x.getBoundingClientRect().width))) })`, false); out.push((f.url || '').slice(0, 45) + ' ' + r); } catch (e) { out.push((f.url || '').slice(0, 45) + ' err ' + e.message.slice(0, 50)); } } } log('wvfix ' + out.join(' || ')); })(); cmd = ''; }
       if (/^bwtest\b/.test(cmd)) { (async () => { // (diagnostics) the same player in a plain window: smooth there = the embedded <webview> is the slow part
@@ -4741,7 +4751,8 @@ function watchSnapRequests() {
       fs.writeFileSync(path.join(SRC_DIR, 'preview-snap.png'), img.toPNG());
       log('snap saved', cmd);
     } catch (e) { log('snap failed', e.message); }
-  }, 2000);
+  };
+  let t = 0; try { fs.watch(SRC_DIR, (_e, f) => { if (f === 'snap-request.txt') { clearTimeout(t); t = setTimeout(look, 400); } else if (/\.(js|css|html)$/i.test(f || '')) srcDirty = Date.now(); }); fs.watch(path.join(SRC_DIR, 'ps'), () => { srcDirty = Date.now(); }); } catch { srcWatched = false; } setInterval(look, srcWatched ? 60000 : 5000); look();
 }
 
 app.whenReady().then(async () => {

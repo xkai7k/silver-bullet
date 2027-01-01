@@ -207,9 +207,9 @@ module.exports = function setupRemote({ ipcMain, app, net, log, wakeHelper, webR
       default: return { ok: false };
     }
   }
-  let lastUse = 0; // the phone page asks every few seconds while it's open
+  let toldUse = 0, lastUse = 0; // the phone page asks every few seconds while it's open
   async function api(kind, c = {}, via = 'net', ip = '') {
-    lastUse = Date.now(); seen(c?.dev, via, ip);
+    lastUse = Date.now(); if (lastUse - toldUse > 30000) { toldUse = lastUse; send({ type: 'phoneHere' }); } seen(c?.dev, via, ip);
     if (kind === 'state') {
       const shared = (sharedList?.() || []).map((x) => { const id = hid(x.file); sharedIds.set(id, { file: x.file, shared: true }); return { id, name: x.name, size: x.size, video: x.video, up: x.up }; });
       return { ...state, deckV: deckGet?.()?.v || 0, shared, host: host(), port: PORT, pc: pcInfo?.() || {}, steam: steamDl?.() || [], updates: steamUpdates?.() || [], play: playInfo?.() || {}, devices: devList().map((d) => ({ name: d.name, last: d.last, via: d.via, me: d.id === c?.dev?.id })), night: { to: 8, ...(cfg.night || { on: false, from: 0 }), q: (cfg.nightQ || []).map((x) => x.name) }, page: pageSha }; // music isn't on the phone page any more: no Spotify lookup on every refresh
@@ -482,9 +482,9 @@ module.exports = function setupRemote({ ipcMain, app, net, log, wakeHelper, webR
   let pageSha = cfg.pageSha || 'main';
   const refreshSha = () => net.fetch('https://api.github.com/repos/xkai7k/silver-bullet/commits?path=docs/remote.html&per_page=1', { headers: { 'User-Agent': 'SilverBullet' } })
     .then((r) => r.json()).then((j) => { const sha = j?.[0]?.sha; if (/^[0-9a-f]{40}$/.test(sha || '') && sha !== pageSha) { pageSha = cfg.pageSha = sha; saveCfg(); log('phone remote page', sha.slice(0, 7)); } }).catch(() => {});
-  setTimeout(refreshSha, 15000); setTimeout(refreshSha, 3 * 60 * 1000); setInterval(refreshSha, 5 * 60 * 1000); // a new page reaches the phone within minutes of a push
+  let shaAt = 0; const shaLook = (old) => { if (Date.now() - shaAt > old) { shaAt = Date.now(); refreshSha(); } }; setTimeout(() => shaLook(0), 15000); setInterval(() => shaLook(0), 12 * 3600e3); // (and when you open the link's window: see info)
   const netUrl = () => `https://raw.githack.com/xkai7k/silver-bullet/${pageSha}/docs/remote.html#k=${cfg.key}`;
-  const info = () => ({ on: !!cfg.on, url: url(), fixed: `http://${host()}:${PORT}/?k=${cfg.key}`, qr: cfg.on ? qrSvgOf(url()) : '', net: !!cfg.net, ntfyOn: !!cfg.ntfyOn, ntfy: cfg.ntfy || '', pinSet: !!cfg.pinHash, ytKeySet: !!cfg.ytKey, devices: devList(), key: cfg.key, netUrl: netUrl(), netQr: cfg.on && cfg.net ? qrSvgOf(netUrl()) : '' });
+  const info = () => (cfg.on && shaLook(5 * 60000), { on: !!cfg.on, url: url(), fixed: `http://${host()}:${PORT}/?k=${cfg.key}`, qr: cfg.on ? qrSvgOf(url()) : '', net: !!cfg.net, ntfyOn: !!cfg.ntfyOn, ntfy: cfg.ntfy || '', pinSet: !!cfg.pinHash, ytKeySet: !!cfg.ytKey, devices: devList(), key: cfg.key, netUrl: netUrl(), netQr: cfg.on && cfg.net ? qrSvgOf(netUrl()) : '' });
 
   ipcMain.handle('deck:test', (_e, id) => deckPress({ id }).catch((e) => ({ ok: false, msg: e.message }))); // ▶ try a button from the editor on the PC
   ipcMain.handle('remote:bytes', (_e, c) => (cfg.on && cfg.net ? wvBytes(c || {}) : { ok: false }));

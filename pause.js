@@ -8,8 +8,8 @@ window.DTF = (loc, opts) => { const c = {}; return { format: (d) => { const l = 
 //    for 3 seconds inside the app.
 //  - watch: a video full screen inside the app: only the rest of the app rests (the video's own timers keep going).
 (() => {
-  let mode = '';
-  window.SB_PAUSED = () => mode;
+  let mode = '', seeing = false; // (seeing: something is open to watch, in its usual place: nothing looks different, but what isn't seen rests)
+  window.SB_PAUSED = () => mode || (seeing ? 'watch' : '');
 
   // ---- every repeating timer skips its turn while a game is on (the few that must keep going are marked keepAwake) ----
   const _setInterval = window.setInterval.bind(window);
@@ -31,13 +31,16 @@ window.DTF = (loc, opts) => { const c = {}; return { format: (d) => { const l = 
         <button type="button" class="pv-songs"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l10-2v12"/><circle cx="6.500" cy="18" r="2.500"/><circle cx="16.500" cy="16" r="2.500"/></svg><span><b>الأغاني</b><small dir="auto"></small></span></button>`;
       // your songs, in their own window (a process of its own): the app stays stopped and the game keeps the PC
       veil.querySelector('.pv-songs').onclick = () => { pv.log?.('songs opened from the pause screen'); document.getElementById('soloBtn')?.click(); };
+      // the last things you watched: they play here (on your other screen, say) and the rest of the app stays stopped
+      const late = document.createElement('div'); late.className = 'pv-late'; late.hidden = true; veil.querySelector('.pv-card').after(late); window.Lately?.wire(late, () => pv.log?.('watching opened from the pause screen'));
       document.body.appendChild(veil);
     }
-    if (veil) { veil.hidden = !on; if (on) songName(); }
+    if (veil) { veil.hidden = !on; if (on) { songName(); lateNow(); } }
   }
+  const lateNow = () => { const box = veil?.querySelector('.pv-late'); if (!box) return; const l = window.Lately?.list() || [], h = l.length ? '<b>كمّل متابعة</b><div>' + window.Lately.html(l) + '</div>' : ''; if (box._h === h) return; box._h = h; box.innerHTML = h; box.hidden = !h; if (h) window.wireImages?.(box); };
   const bar = () => veil?.querySelector('.pv-bar i');
   const songName = () => { const s = veil?.querySelector('.pv-songs small'); if (!s) return; let c = null; try { c = window.Tunes?.state?.()?.cur; } catch {} const t = c ? [c.t, c.a].filter(Boolean).join(' · ') : 'تفتح قوائمك والبرنامج يبقى موقّف'; if (s.textContent !== t) s.textContent = t; };
-  setInterval(window.keepAwake(() => { if (veil && !veil.hidden && !document.hidden) songName(); }), 2000);
+  setInterval(window.keepAwake(() => { if (veil && !veil.hidden && !document.hidden) { songName(); lateNow(); } }), 2000);
 
   // ---- videos on the page (your own background video…) stop, and start again after ----
   const stopped = new Set();
@@ -87,12 +90,12 @@ window.DTF = (loc, opts) => { const c = {}; return { format: (d) => { const l = 
       (window.requestIdleCallback || setTimeout)(redraw, { timeout: 800 });
     }
   }
-  window.Rest = { set: apply, get: () => mode };
+  let gameOn = false;
+  window.Rest = { set: apply, get: () => mode, game: () => gameOn };
   window.addEventListener('DOMContentLoaded', () => {
     // A game started while you watch something here (on a second screen): the video keeps playing at full speed and only
     // the rest of the app rests. Close the video and the full pause takes over.
-    const webOpen = () => { const w = document.getElementById('webWrap') || window.POP?.q('#webWrap'); return !!w && (!w.hidden || w.classList.contains('wv-off')); }; // (wv-off: the video is out in its own small window)
-    let gameOn = false;
+    const webOpen = () => { const w = document.getElementById('webWrap') || window.POP?.q('#webWrap'); return (!!w && (!w.hidden || w.classList.contains('wv-off'))) || !!window.Series?.isOpen?.(); }; // (wv-off: the video is out in its own small window)
     const settle = (why) => {
       if (gameOn && webOpen()) { pv.restWeb?.(true); apply('watch', why || 'game + video'); }
       else if (gameOn) { pv.restWeb?.(false); apply('game', why); }
@@ -102,7 +105,12 @@ window.DTF = (loc, opts) => { const c = {}; return { format: (d) => { const l = 
     const ww = document.getElementById('webWrap');
     // a site open in the app: everything behind it (moving scenery, blur, animations) stops drawing, so moving the mouse
     // over the video or its bar (which makes the player redraw) doesn't make it stutter
-    const webOn = () => document.body.classList.toggle('web-on', !!ww && !ww.hidden);
+    const pl = document.getElementById('player'); let seeT = 0;
+    const webOn = () => { // (and a file from this PC: the same)
+      const on = (!!ww && !ww.hidden) || (!!pl && !pl.hidden); document.body.classList.toggle('web-on', on); clearTimeout(seeT);
+      if (!on) { if (seeing) { seeing = false; pv.restSee?.(false); } return; }
+      if (!seeing) seeT = setTimeout(() => { seeing = true; pv.restSee?.(true); pv.freeMemory?.(); }, 6000); };
+    if (pl) new MutationObserver(() => { webOn(); if (gameOn) settle('video ' + (webOpen() ? 'opened' : 'closed')); }).observe(pl, { attributes: true, attributeFilter: ['hidden'] });
     if (ww) { new MutationObserver(webOn).observe(ww, { attributes: true, attributeFilter: ['hidden'] }); webOn(); }
     if (ww) new MutationObserver(() => { if (gameOn) settle('video ' + (webOpen() ? 'opened' : 'closed')); }).observe(ww, { attributes: true, attributeFilter: ['hidden', 'class'] });
     pv.restGet?.().then((m) => { if (m) { gameOn = true; settle('already on'); } }).catch(() => {});

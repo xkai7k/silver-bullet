@@ -2082,10 +2082,10 @@ let videoPoll = null, eyePoll = null, introPoll = null, wvKeep = null, wvFill = 
 let vqGame = false, vqPc = null, vqBusy = false; const VQ = { 0: 'بدون تحسين', 4: 'ألوان أوضح', 1: 'تحسين خفيف', 2: 'تحسين قوي', 3: 'تحسين فائق' }, VQ_IC = { 0: '🚫', 4: '🎨', 1: '✨', 2: '💎', 3: '🚀' }, VQ_PART = { 4: 1, 1: 2, 2: 2, 3: 3 };
 const vqRead = async () => { vqPc = await pv.lookInfo?.().catch(() => null) || vqPc; }; vqRead();
 const vqFits = (n) => { const m = vqPc ? vqPc.max[VQ_PART[n]] : 1e9; return !n || m >= vqPc?.px * .98 || !vqPc ? 2 : m > 3e5 ? 1 : 0; }; // 2 over the whole screen, 1 only in a window, 0 not at all
-const vqAuto = () => (vqPc?.tried && vqFits(2) === 2 ? 2 : vqFits(1) ? 1 : vqFits(4) ? 4 : 0), vqLevel = () => { const n = data.settings.vq ?? 'auto'; return n === 'auto' || !vqFits(n) ? vqAuto() : n; }, vqLook = () => (vqGame || vqBusy ? 0 : vqLevel());
+const vqAuto = () => (vqPc?.tried && vqFits(2) === 2 ? 2 : vqFits(1) ? 1 : vqFits(4) ? 4 : 0), vqLevel = () => { const n = data.settings.vq ?? 'auto'; return n === 'auto' || !vqFits(n) ? vqAuto() : n; }, vqLook = () => (vqGame || vqBusy || data.settings.vlight ? 0 : vqLevel());
 const vqTry = async () => { vqBusy = true; if (openItem) await wvLook(); const r = await pv.lookTry?.().catch(() => null); vqBusy = false; await vqRead(); if (openItem) wvLook(); return !!r; };
 const wvTab = () => { try { return $('#wvHost webview').getWebContentsId(); } catch { return 0; } }; // (0: nothing open)
-const wvLook = () => { const id = wvTab(); $('#wvLook').classList.toggle('on', vqLevel() > 0); return id ? pv.videoLook(id, vqLook(), data.settings.vbest !== false).catch(() => null) : null; };
+const wvLook = () => { const id = wvTab(); const light = !!data.settings.vlight; $('#wvLook').classList.toggle('on', !light && vqLevel() > 0); return id ? pv.videoLook(id, vqLook(), light ? 2 : data.settings.vbest !== false).catch(() => null) : null; };
 async function vqMenu(e, now, apply, site) {
   await vqRead(); if (vqPc && !vqPc.tried && !vqPc.safe && !vqGame) { toast('أقيس قوة جهازك عشان أعرض لك اللي يناسبه، ثواني…', 8000); await vqTry(); toast('خلص القياس ✓', 1500); }
   const cur = data.settings.vq ?? 'auto', best = data.settings.vbest !== false, set = (k, v) => () => { data.settings[k] = v; save(); apply(); };
@@ -2093,7 +2093,7 @@ async function vqMenu(e, now, apply, site) {
   showCtx(e, [
     { ic: cur === 'auto' ? '✅' : '🖥️', label: `تلقائي حسب جهازك: ${VQ[vqAuto()]}`, run: set('vq', 'auto') }, '-',
     ...[0, ...fit].map((n) => ({ ic: cur === n ? '✅' : VQ_IC[n], label: VQ[n] + (vqFits(n) === 1 ? ' (بالنافذة بس)' : ''), run: set('vq', n) })),
-    ...(site ? ['-', { ic: best ? '✅' : '⬆️', label: 'أعلى جودة لحالها', run: set('vbest', !best) }] : []), ...(now ? ['-', { ic: '📺', label: `الجودة الحين ${now}p`, run: () => {} }] : []),
+    ...(site ? ['-', { ic: best && !data.settings.vlight ? '✅' : '⬆️', label: 'أعلى جودة لحالها', run: () => { data.settings.vlight = false; set('vbest', !best)(); } }, { ic: data.settings.vlight ? '✅' : '🪶', label: 'متابعة خفيفة: 720p وبدون تحسين', run: set('vlight', !data.settings.vlight) }] : []), ...(now ? ['-', { ic: '📺', label: `الجودة الحين ${now}p`, run: () => {} }] : []),
     ...(vqPc?.tried ? ['-', { ic: '💪', label: full ? `بملء الشاشة: ${VQ[full]}` : fit.length ? 'التحسين عندك بالنافذة بس' : 'جهازك ما يتحمّل تحسين الصورة', run: () => {} }, { ic: '📏', label: 'قِس قوة جهازي من جديد', run: async () => { toast('أقيس قوة جهازك، ثواني…', 8000); const ok = await vqTry(); apply(); toast(ok ? `خلص القياس، والمناسب لجهازك: ${VQ[vqAuto()]}` : 'ما قدرت أقيس الحين، جرّب بعد شوي'); } }] : [])]);
 }
 setTimeout(async function go() { // by itself the first time, when nothing else is going on (after the drawing speed below is known)
@@ -2148,7 +2148,7 @@ const wvFullOn = (on) => { if (wvPop()) return window.POP.full('watch', on); wvB
 // out as a window of its own: the page moves over and opens again at the same minute. Another thing you open to watch goes into the same window
 function popWatch() {
   if (!openItem || !inElectron) return null; if (window.wvOff) attachWatch(); const item = openItem; lastVideoState(); clearInterval(videoPoll); save(); wvFullOn(false); document.body.classList.remove('wv-full'); const w = $('#webWrap');
-  if (!window.POP.open('watch', w, { title: item.name, closed: (byX) => { window.wvOff = ''; w.classList.remove('wv-off', 'wv-pop', 'wv-clean', 'wv-peek'); $('#wvOffPill').hidden = true; if (!byX) return; clearInterval(videoPoll); clearWatchSleep(); save(); $('#wvHost').innerHTML = ''; w.hidden = true; const n = openItem?.name; openItem = null; window.Music?.resumeIfPaused(); render(); pushRemote(); if (n) toast(`وقفت "${n}" ومكانك محفوظ`); },
+  if (!window.POP.open('watch', w, { title: item.name + ' · Silver Bullet Watching', closed: (byX) => { window.wvOff = ''; w.classList.remove('wv-off', 'wv-pop', 'wv-clean', 'wv-peek'); $('#wvOffPill').hidden = true; if (!byX) return; clearInterval(videoPoll); clearWatchSleep(); save(); $('#wvHost').innerHTML = ''; w.hidden = true; const n = openItem?.name; openItem = null; window.Music?.resumeIfPaused(); render(); pushRemote(); if (n) toast(`وقفت "${n}" ومكانك محفوظ`); },
     key: (e) => { if (e.key === 'F11') { e.preventDefault(); wvFill?.(); } else if (e.key === 'Escape' && wvBody().classList.contains('wv-full')) wvFill?.(false); } })) return null;
   window.wvOff = 'win'; openWeb(item); render(); return 'watch';
 }
@@ -2167,7 +2167,7 @@ async function detachWatch() {
 function attachWatch(gone) { if (!window.wvOff) return; if (window.wvOff === 'win') { const item = openItem; lastVideoState(); clearInterval(videoPoll); window.POP.done('watch'); if (item) openWeb(item); return; } const id = wvId(), was = window.wvOff; wvOffEnd(); $('#webWrap').hidden = false; closeDrawer(); if (was === 'mini') pv.videoFill(id, false).catch(() => {}); else if (!gone) pv.videoPip(id, false).catch(() => {}); }
 const openPageAt = (u) => { let h = u; try { h = new URL(u).hostname.replace(/^www\./, ''); } catch {} openWeb({ id: uid(), name: h, target: u }); }; // one page of a site, without keeping it as a card
 function openWeb(item, go) { // go: starts playing by itself
-  if (window.wvOff === 'win') { lastVideoState(); window.POP.win('watch').document.title = item.name; if (openItem !== item) pv.popFocus('watch'); } else if (window.wvOff) { lastVideoState(); wvOffEnd(); }
+  if (window.wvOff === 'win') { lastVideoState(); window.POP.win('watch').document.title = item.name + ' · Silver Bullet Watching'; if (openItem !== item) pv.popFocus('watch'); } else if (window.wvOff) { lastVideoState(); wvOffEnd(); }
   wvFill?.leave(); // (the phone opened another show over one that filled the screen: the app stayed stuck without its bar)
   openItem = item; item._openAt = Date.now(); item._away = false;
   const host = $('#wvHost');
@@ -4201,12 +4201,12 @@ window.addEventListener('unhandledrejection', (e) => { if (/ERR_ABORTED|\(-3\)/.
   }
   if (!data.artV9) { const g = page('games'); if (g) g.items = g.items.filter((i) => !(i.owned && /\b(playtest|demo|beta)\b/i.test(i.name))); allItems().forEach((i) => { delete i.artTried; delete i.artTried2; }); data.artV9 = true; save(); }
   if (!data.artV10) { allItems().forEach((i) => { delete i.artTried; delete i.artTried2; if (/linecad\.com|Shrimp_Jesus/i.test(i.image || '') || (/^(steam|com\.epicgames)/.test(i.target || '') && /^https?:/.test(i.image || '') && !/steamstatic|steampowered|akamaihd|wikimedia|epicgames|unrealengine/.test(i.image))) i.image = ''; }); data.artV10 = true; save(); }
-  // Retro Project on this PC: its downloaded PC games come in by themselves, at start and every 6 hours (its console games
+  // Retro Project on this PC: its downloaded PC games come in by themselves, at start and once a day (its console games
   // already come in through the Retro folder watch). A game you deleted stays deleted.
   if (inElectron) {
     const retroRun = async () => { const g = page('games'); if (!g) return; const n = await runImport('retro', g, true).catch(() => 0); if (n) pv.retroPrepare?.(); if (n) { pv.log('retro auto import added ' + n); toast(`🎮 انضافت ${cnt(n, 'لعبة')} من Retro Project`); pushRemote(); } };
     let retroQ = Promise.resolve(); const autoRetro = () => (retroQ = retroQ.then(retroRun).catch(() => {})); // one at a time: two together could add a game twice
-    setTimeout(autoRetro, 40000); setInterval(autoRetro, 6 * 60 * 60 * 1000);
+    setTimeout(autoRetro, 40000); setInterval(autoRetro, 24 * 60 * 60 * 1000);
     // a download there just finished: it comes in now, not at the next round
     pv.onRetroNew?.(async (dir) => {
       const m = /[\\/]PC Game[\\/]([^\\/]+)$/i.exec(dir);
@@ -4333,7 +4333,7 @@ const trayTell = () => { // (main.js draws it: the song's name and buttons are i
   if (!data?.settings) return; const T = window.Tunes?.on() ? window.Tunes.state() : null, S = data.settings, o = { on: T ? !!T.on : !!spState.playing, any: T ? !!T.cur : !!(spState.running && spState.track), t: (T ? T.cur?.t : spState.track) || '', a: (T ? T.cur?.a : spState.artist) || '', en: S.lang === 'en', close: S.onClose || '', peek: S.songPeek !== false };
   const k = JSON.stringify(o); if (k !== trayTell.k) { trayTell.k = k; pv.trayState?.(o); }
 };
-if (inElectron) setInterval(keepAwake(trayTell), 1500);
+if (inElectron) setInterval(keepAwake(trayTell), 3000);
 pv.onAskClose?.(() => {
   pv.closeAnswer('asked'); document.querySelector('.close-ask')?.remove(); let how = ''; const d = document.createElement('dialog'); d.className = 'tn-ask close-ask';
   d.innerHTML = '<h2>تقفله نهائي؟</h2><p class="hint">تقدر تخليه شغال جنب الساعة تحت يمين: الأغاني تكمل، وتضغط الشعار ويرجع لك. وتغيّر اختيارك من الإعدادات ← متقدم.</p><div class="actions"><button class="btn ghost" data-h="quit">اقفله</button><button class="btn primary" data-h="tray">خله تحت يمين</button></div>';
@@ -4482,32 +4482,29 @@ async function rtcAnswer(body) {
 }
 // "from anywhere": the phone talks through a free relay; the app here answers it (same key as the Wi-Fi link)
 let rnet = null;
-pv.onBeat?.(() => rnet?.beat()); setInterval(keepAwake(() => rnet?.beat()), 5000); // (during a game too: this used to stop, and the phone lost the PC every minute and a half)
+pv.onBeat?.(() => rnet?.beat()); // (main.js says when: every 20 s, during a game too. The server lets go of a line that's silent for a minute)
 function remoteNet(on, key) {
   if (!on || !key) { rnet?.close(); rnet = null; return; }
   if (rnet && rnet.key === key) return;
   rnet?.close();
-  const o = { key, ws: null, closed: false, heard: 0, probed: 0, close() { this.closed = true; try { this.ws?.close(); } catch {} } };
+  const o = { key, ws: null, closed: false, tries: 0, up: 0, close() { this.closed = true; try { this.ws?.close(); } catch {} } };
   rnet = o;
   let me = '', lock = null; const took = new Map(); // (questions already answered: the same one sent again by someone in the middle is dropped)
   const say = (dst, sb) => o.ws?.readyState === 1 && o.ws.send(JSON.stringify({ type: 'CANDIDATE', dst, payload: { type: 'data', candidate: { candidate: '', sdpMid: '0', sdpMLineIndex: 0 }, sb, connectionId: 'sb' } }));
-  // every few seconds: "I'm here"; every half a minute a note to ourselves through the server: when it doesn't come
-  // back the line is dead even if it looks open (the PC slept, the network changed), so it's opened again
+  // "I'm here", now and then: all it takes for the phone to find the PC. (A note to ourselves used to go through the server too, to see that the line is
+  // alive. The server throws out whoever does that now: the line broke and opened again every 40 seconds.) Words that don't leave the PC mean a dead line
   o.beat = () => {
     const ws = o.ws; if (o.closed || ws?.readyState !== 1) return;
+    o.stuck = ws.bufferedAmount > 0 ? (o.stuck || 0) + 1 : 0; if (o.stuck > 2) { o.stuck = 0; pv.log('phone remote: the line went quiet, opening it again'); try { ws.close(); } catch {} ws.onclose?.(); return; }
     try { ws.send('{"type":"HEARTBEAT"}'); } catch {}
-    const now = Date.now();
-    if (o.probed && now - o.probed > 15000 && o.heard < o.probed) { o.probed = 0; pv.log('phone remote: the line went quiet, opening it again'); try { ws.close(); } catch {} ws.onclose?.(); return; }
-    if (now - o.probed > 30000) { o.probed = now; say(me, { t: 'me' }); }
   };
   const connect = () => {
     if (o.closed) return;
     const ws = new WebSocket(`wss://0.peerjs.com/peerjs?key=peerjs&id=${me}&token=${Math.random().toString(36).slice(2, 12)}&version=1.5.4`);
-    o.ws = ws; o.probed = 0;
+    o.ws = ws; o.stuck = 0;
     ws.onmessage = async (e) => {
       let m; try { m = JSON.parse(e.data); } catch { return; }
-      o.heard = Date.now();
-      if (m.type === 'OPEN') pv.log('phone remote: reachable from anywhere');
+      if (m.type === 'OPEN') { o.up = Date.now(); if (Date.now() - (remoteNet.told || 0) > 3600e3) { remoteNet.told = Date.now(); pv.log('phone remote: reachable from anywhere'); } }
       else if (m.type === 'ID-TAKEN') { ws.onclose = null; ws.close(); setTimeout(connect, 8000); }
       else if (m.type === 'CANDIDATE' && m.payload?.sb?.t === 'api') {
         const b = m.payload.sb, id = String(b.id); let q; try { q = await lock.open(b.e, 'q' + id); } catch { return; } // not locked with our key: not from your phone
@@ -4518,7 +4515,7 @@ function remoteNet(on, key) {
         for (let i = 0; i < n; i++) say(m.src, { t: 'res', id, i, n, d: txt.slice(i * size, (i + 1) * size) }); // on the line that is open now (it may have been reopened while the PC was working on the answer)
       }
     };
-    ws.onclose = () => { ws.onclose = null; if (!o.closed) setTimeout(connect, 3000); };
+    ws.onclose = () => { ws.onclose = null; if (o.closed) return; o.tries = o.up && Date.now() - o.up > 120000 ? 0 : o.tries + 1; o.up = 0; setTimeout(connect, Math.min(120000, 3000 * 2 ** Math.min(6, o.tries))); }; // (it breaks at once, again and again: asked less and less often)
   };
   SBLine(key).then((l) => { lock = l; me = l.id; connect(); }).catch((e) => pv.log('phone remote: ' + e.message));
 }
@@ -4576,7 +4573,8 @@ async function pushRemote() {
   const spl = (data.spLists || []).map((x) => ({ name: x.name, icon: x.icon || '🎵', uri: String(x.uri || ''), url: String(x.uri || '').replace(/^spotify:collection:tracks$/, 'https://open.spotify.com/collection/tracks').replace(/^spotify:(playlist|album|artist|track|show|episode):(\w+).*$/, 'https://open.spotify.com/$1/$2') })).filter((x) => /^https:/.test(x.url));
   pv.remoteState({ acc: getComputedStyle(document.body).getPropertyValue('--accent').trim(), games, lib, watch, shows, shots, torrents, bat, spl, spWeb: !!data.settings.spWeb, musicApp: musicNow()?.id || 'spotify', ytl: (data.ytLists || []).map((l) => (l.tracks.some((x) => /^\w\w:/.test(x.v)) ? { ...l, tracks: l.tracks.map((x) => (/^\w\w:/.test(x.v) ? { ...x, v: '' } : x)) } : l)), ytStats: ytLite(), /* (the phone plays from YouTube only) */ name: data.user?.name || '', lang: data.settings.lang || 'ar' });
 }
-setInterval(() => pushRemote(), 15000); setTimeout(pushRemote, 4000); setTimeout(() => { if (data?.settings?.ytKey) pv.remoteYtKey?.(data.settings.ytKey); }, 2500);
+let phoneAt = 0; setInterval(() => { if (Date.now() - phoneAt < 90000) pushRemote(); }, 15000); setInterval(() => pushRemote(), 10 * 60000); setTimeout(pushRemote, 4000); // (the phone's page is open: kept fresh. It isn't: what changes is sent when it changes, and that's all)
+ setTimeout(() => { if (data?.settings?.ytKey) pv.remoteYtKey?.(data.settings.ytKey); }, 2500);
 // keep each stored track tiny
 // listening stats, for a year-end recap — counts only what plays inside Silver Bullet
 function ytLite() {
@@ -4611,6 +4609,7 @@ pv.onRemote((c) => {
   if (c.type === 'spDel') { const x = (data.spLists || [])[c.i]; if (x) { data.spLists.splice(c.i, 1); save(); window.drawSpLists?.(); toast(`📱 🗑 شلت "${x.name}"`); } pushRemote(); return; }
   if (c.type === 'spMove') { const L = data.spLists || []; if (L[c.from] && c.to >= 0 && c.to < L.length) { const [x] = L.splice(c.from, 1); L.splice(c.to, 0, x); save(); window.drawSpLists?.(); pushRemote(); } return; }
   // ---- YouTube music library (the phone plays; the PC just stores the lists and keeps the listening stats) ----
+  if (c.type === 'phoneHere') { const was = phoneAt; phoneAt = Date.now(); if (phoneAt - was > 30000) pushRemote(); return; }
   if (c.type === 'ytAdd') { (data.ytLists ||= []).push({ name: c.name || 'قائمة', tracks: (c.tracks || []).map(ytTrim), cover: (c.tracks || [])[0]?.th || '' }); save(); window.Tunes?.sentLists?.(); toast(`📱 🎵 انضافت "${c.name}" (${(c.tracks || []).length} أغنية)`); pushRemote(); return; }
   if (c.type === 'ytAddTracks') { const L = (data.ytLists || [])[c.i]; if (L) { L.tracks.push(...(c.tracks || []).map(ytTrim)); if (!L.cover) L.cover = L.tracks[0]?.th || ''; save(); window.Tunes?.sentLists?.(); toast(`📱 ➕ ${(c.tracks || []).length} أغنية`); pushRemote(); } return; }
   if (c.type === 'ytRmTrack') { const L = (data.ytLists || [])[c.i]; if (L && L.tracks[c.ti]) { L.tracks.splice(c.ti, 1); save(); window.Tunes?.sentLists?.(); pushRemote(); } return; }

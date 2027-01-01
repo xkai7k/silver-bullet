@@ -131,7 +131,7 @@
     if (Q.key !== p.key) { Q = { key: p.key, i: null, at: 0, steps: 0 }; lost = []; waitAt = 0; }
     if (Q.over) return;
     const set = (x) => { Q.i = x.i; Q.h = x.h; Q.at = Date.now(); Q.seen = false; lost = []; waitAt = 0; try { p.set(x.i); } catch { Q.over = 1; } };
-    if (Q.i === null) { const c = cap(); return set(l.find((x) => x.h <= c) || l[l.length - 1]); }
+    if (Q.i === null) { const c = best === 2 ? Math.min(720, cap()) : cap(); return set(l.find((x) => x.h <= c) || l[l.length - 1]); }
     if (p.now) { let c; try { c = p.now(); } catch {} if (c === Q.i) Q.seen = true; else if (Q.seen) { Q.over = 1; return; } } // you chose another one: it's yours now
     // too heavy for the line: more than 7 seconds of waiting in the last minute, or it never starts
     const now = Date.now(); lost = lost.filter(([t]) => now - t < 60000);
@@ -153,7 +153,7 @@
   const loop = () => { try { if (Date.now() - (window.__sbMv || 0) > 500) tick(); } catch {} if (look || best) later(loop, 2000); else on = false; }; // (not while the mouse is on the player's bar)
   let on = false;
   window.__sbQ = (a, b, o, c) => {
-    const was = look + '|' + budget; look = Number(a) || 0; best = b ? 1 : 0; if (o !== undefined) only = o; if (Array.isArray(c)) budget = c.slice(0, 4);
+    const was = look + '|' + budget; look = Number(a) || 0; { const n = Number(b) || 0; if (n !== best && best) Q = {}; best = n; } if (o !== undefined) only = o; if (Array.isArray(c)) budget = c.slice(0, 4);
     if (was !== look + '|' + budget) { try { tick(); } catch {} }
     if (!on && (look || best)) { on = true; loop(); }
     const v = videos().filter(long)[0]; return { h: v ? Math.min(v.videoHeight, v.videoWidth) : 0, best: Q.h || 0 };
