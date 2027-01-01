@@ -24,6 +24,7 @@
 
   const ic = (d) => `<svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
   const LOCK = ic('M6.500 11h11A1.500 1.500 0 0 1 19 12.500v6A1.500 1.500 0 0 1 17.500 20h-11A1.500 1.500 0 0 1 5 18.500v-6A1.500 1.500 0 0 1 6.500 11zM8 11V8a4 4 0 0 1 8 0v3'), OPENED = ic('M6.500 11h11A1.500 1.500 0 0 1 19 12.500v6A1.500 1.500 0 0 1 17.500 20h-11A1.500 1.500 0 0 1 5 18.500v-6A1.500 1.500 0 0 1 6.500 11zM8 11V8a4 4 0 0 1 7.700-1.500');
+  const DISK = ic('M6 5h12l2.500 8v5A1.500 1.500 0 0 1 19 19.500H5A1.500 1.500 0 0 1 3.500 18v-5zM3.500 13h17M16.500 16.300h.5');
   const BIN = ic('M5 7h14M10 7V4.500h4V7M7 7l.8 12.500h8.400L17 7M10.500 10.500v5.500M13.500 10.500v5.500'), PHONE = ic('M8 3h8a1.800 1.800 0 0 1 1.800 1.800v14.400A1.800 1.800 0 0 1 16 21H8a1.800 1.800 0 0 1-1.800-1.800V4.800A1.800 1.800 0 0 1 8 3zM11 18h2');
   const PLAY = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M8 5.200v13.600L19 12z"/></svg>'; // (the letter ▶ comes out as a blue emoji on Windows)
   // kept left-to-right inside Arabic text, or "20.73 GB" shows up as "GB 20.73"
@@ -71,7 +72,7 @@
       const top = bigDlg.querySelector('.bc-list')?.scrollTop || 0;
       const fit = vids.filter((x) => x.s >= min && (where === 'all' || x.gid === where)).sort((a, b) => b.s - a.s), go = fit.filter((x) => !isKept(x)), held = fit.length - go.length, shown = fit.slice(0, 200);
       const count = (v) => vids.filter((x) => x.s >= v && (where === 'all' || x.gid === where)).length;
-      bigDlg.innerHTML = `<h2>احذف المقاطع الكبيرة</h2>
+      bigDlg.innerHTML = `<h2>وفّر مساحة</h2>
         <p class="hint">اختر الحجم: كل مقطع قده أو أكبر ينحذف. المقفل يبقى.</p>
         <div class="bc-steps">${STEPS.map(([v, l]) => { const c = count(v); return `<button class="bc-step ${v === min ? 'on' : ''}" data-m="${v}" ${c ? '' : 'data-none'}><b>${l}</b><small>${c ? cnt(c, 'مقطع') : 'ما فيه'}</small></button>`; }).join('')}</div>
         <label class="bc-where">من وين <select id="bcWhere"><option value="all">كل الألعاب والبرامج</option>${names.map(([id, n]) => `<option value="${esc(id)}" ${id === where ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>${where !== 'all' ? `<button class="btn ghost sm" id="bcGame">${keeps().g[where] ? '🔓 افتح قفلها' : '🔒 اقفلها كلها'}</button>` : ''}</label>
@@ -230,7 +231,7 @@
       const tab = window._galTab || 'games', look = window._galView || 'grid', sort = window._galSort || 'new', kind = window._galKind || 'all'; let only = window._galOnly || '';
       const again = () => this.renderGallery(viewEl);
       const seg = (k, cur, list) => `<div class="seg" role="group">${list.map(([v, l]) => `<button data-${k}="${v}" class="${cur === v ? 'on' : ''}" aria-pressed="${cur === v}">${l}</button>`).join('')}</div>`;
-      const top = (groups) => `<div class="cap-head">${seg('g', tab, [['games', 'لقطات الألعاب'], ['all', 'كل صوري ومقاطعي']])}<span class="spacer"></span>${groups?.length ? `<button class="btn primary" id="capBig">${BIN} احذف الكبيرة</button><button class="btn ghost" id="phoneAll">${PHONE} للجوال</button>` : ''}</div>
+      const top = (groups) => `<div class="cap-head">${seg('g', tab, [['games', 'لقطات الألعاب'], ['all', 'كل صوري ومقاطعي']])}<span class="spacer"></span>${groups?.length ? `<button class="btn ghost" id="capBig">${DISK} وفّر مساحة</button><button class="btn ghost" id="phoneAll">${PHONE} للجوال</button>` : ''}</div>
         <div class="cap-tools">${seg('k', kind, [['all', 'الكل'], ['vid', 'مقاطع'], ['img', 'صور']])}${seg('s', sort, [['new', 'الأحدث'], ['old', 'الأقدم'], ['big', 'الأكبر']])}${seg('v', look, [['grid', 'شبكة'], ['list', 'قائمة']])}${groups?.length > 1 || only ? `<select id="capOnly" aria-label="لعبة أو برنامج"><option value="">${tab === 'all' ? 'كل الأنواع' : 'كل الألعاب والبرامج'}</option>${(groups || []).map((g) => `<option value="${esc(g.id)}" ${g.id === only ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select>` : ''}</div>`;
       const wireTop = (groups) => {
         for (const [k, name] of [['g', '_galTab'], ['v', '_galView'], ['s', '_galSort'], ['k', '_galKind']]) viewEl.querySelectorAll(`.seg [data-${k}]`).forEach((b) => b.onclick = () => { window[name] = b.dataset[k]; if (k === 'g') window._galOnly = ''; again(); });
