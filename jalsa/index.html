@@ -113,6 +113,7 @@ kbd{display:none}
 <div id="scene" aria-hidden="true"></div>
 <div id="msg" role="status"></div>
 <link rel="stylesheet" href="stage.css">
+<link rel="stylesheet" href="mafia.css">
 <script src="qr.js"></script>
 <script src="stage.js"></script>
 <script src="hive.js"></script>
@@ -131,8 +132,13 @@ kbd{display:none}
 <script src="fixes.js"></script>
 <script src="split.js"></script>
 <script src="balance.js"></script>
+<script src="mafia.js"></script>
 <script src="bank.js"></script>
+<script src="more3.js"></script>
+<script src="onepiece.js"></script>
 <script src="smart.js"></script>
+<script src="repeat.js"></script>
+<script src="choices.js"></script>
 <script src="flags.js"></script>
 <script src="themes.js"></script>
 <script>
@@ -337,6 +343,7 @@ const V = {
   const tops = (pref.t ??= MIX);
   return `<div class="play col set"><h2>${G[0]}</h2><details class="panel" ${pref.seen?.[g] || g === 'quiz' ? '' : 'open'}><summary>طريقة اللعب</summary><ol class="rules">${G[4].map(x => `<li>${x}</li>`).join('')}</ol></details>
   ${role ? `<div class="row">${btn('many', 'جوال واحد نمرره', many ? '' : 'on', 0)}${btn('many', 'كل واحد بجواله، بكود', many ? 'on' : '', 1)}</div>` : S.cup ? '' : SG.includes(g) ? `<div class="row"><button class="on" disabled>على شاشة وحدة</button>${btn('snewg', 'كل واحد بجواله، بكود', '', g)}</div>` : '<p>تنلعب على شاشة وحدة وتشوفونها سوا، فما تحتاج كود.</p>'}
+  ${g === 'mafia' && !S.cup ? `<button class="tvhero" data-a="tvopen" data-v="mafia"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M8 24v16h10l14 11V13L18 24z" fill="#fff"/><path d="M40 22c6 6 6 14 0 20M47 15c10 10 10 24 0 34" stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round"/></svg><b>بدون منظم، والصوت يدير اللعبة</b><small>صوّروا الباركود، وكل واحد دوره بجواله. حددوا طول الجلسة والجهاز يختار مين يتكلم.</small></button>` : ''}
   ${S.cup ? `<p class="panel">لعبة من البطولة، وعدد جولاتها قصير تلقائيًا.</p>` : ''}
   ${g === 'quiz' ? quizPick() : ''}
   ${DUEL.includes(g) || g === 'wheel' || g === 'tap' ? '' : g === 'quiz' ? `<div class="panel"><h3>عدد الفرق</h3>${step('teams', pref.teams || 2)}${tnBox()}</div>` : team ? `<div class="panel"><h3>عدد الفرق</h3>${step('teams', pref.teams || 2)}${tnBox()}<h3 style="margin-top:14px">وقت الدور</h3><div class="opt">${[45, 60, 90].map(x => btn('sec', x + ' ثانية', (pref.sec || 60) === x ? 'on' : '', x)).join('')}</div></div>`
@@ -627,12 +634,26 @@ const sname = k => k === '*' ? 'خلطة من كل الأقسام' : k.slice(1);
 // Three wrong answers of the same kind: near numbers for a number, colours for a colour, countries for a country, directors for a director...
 const KIND = [/أي بلد|^وش بلد/, /أي مدينة|^وش (مدينة|المدينة)|^وش اسم (المدينة|البلدة|مدينة|بلدة)|^وش بلدة/, /^وش لون/, /أي رياضة|^وش رياضة/, /^وش (مهنة|يشتغل|كان شغل|كان يشتغل)/, /^وش (سلاح|السلاح)|سلاح .* شكله/, /^وش (حيوان|الحيوان)|أي حيوان/, /^وش آلة/, /^مين (مخرج|مخرجين|المخرج)/, /^مين (كاتبة|مؤلفة|رسامة)/, /^مين (كاتب|مؤلف|رسام) /, /^مين (ممثلة|الممثلة|مثلت)/, /^مين (ممثل|الممثل|مثل) /, /^مين (مبتكر|مبتكرين|مؤسس|مخترع|صمم|مصمم|سوى)/, /^مين (ملحن|ملحنة|مغنية|مغني)/, /^مين (مدرب|المدرب)/, /الاستديو|^وش استديو/, /^وش الشركة|^وش شركة/, /^وش (سيف|السيف)|اسم سيف|سيف .*(اسمه|المشهور)/, /^وش (سيارة|السيارة|نوع السيارة)/, /^وش .*(سفينة|السفينة|مركبة)/, /^وش ملعب/, /^وش عاصمة/, /^وش (معركة|المعركة)/, /^وش اسم (قطو|كلب|حصان|فرس|قرد|بومة|حوت)|^وش اسم الكلب|^مين الكلب/, /^وش .*(جزيرة|الجزيرة|الأرخبيل)/, /^وش (مدرسة|اسم المدرسة)|^وش اسم الميتم/, /^وش (المنظمة|اسم المنظمة|اسم منظمة|العصابة|الوكالة)/, /^وش (ياكل|أكل|يحب|مشروب)|يحب .* ياكل/, /^وش عائلة|^وش اسم عائلة/, /^وش عملة|^وش العملة/, /^وش لقب/, /^وش (فيلم|الفيلم)/, /^وش (أغنية|الأغنية)/, /^وش (كوكب|اسم الكوكب|اسم القمر)/, /^وش خريطة|^وش أول خريطة/, /^وش خطيئة/, /^وش ستاند/, /^وش (سحر|قدرة)/, /من أي شعب|أي شعب/], KQ = new Map;
 const kindOf = q => KIND.findIndex(k => k.test(q)), kin = (k, sec) => { if (!KQ.has(k)) KQ.set(k, [...new Map(QUIZ.flatMap(c => c[1].flat().filter(x => kindOf(x[0]) === k).map(x => [String(x[1]), [String(x[1]), x[0], c[0]]]))).values()]); const l = KQ.get(k), near = l.filter(x => SECS[sec]?.includes(x[2])); return near.length > 5 ? near : l };
-function sopts(items, q, a, seed, cat = '') { a = String(a); const near = mix(closeOnes(q, a, poolOf(secOf(cat)), catPool(cat)), seed).slice(0, 3); if (near.length === 3) return mix([a, ...near], seed + 2); const bare = a.replace(/,/g, ''), rr = rng(seed); let d = [];
- if (/^\d+(\.\d+)?$/.test(bare)) { const v = +bare, dec = (bare.split('.')[1] || '').length, year = v > 1000 && v < 2100 && !a.includes(',') && !dec, had = new Set([v]); for (let i = 0; had.size < 4 && i < 80; i++) { const st = year ? 1 + (rr() * 14 | 0) : Math.max(dec ? .1 ** dec : 1, +(v * (.08 + rr() * .4)).toFixed(dec)), x = +(rr() < .5 && v > st ? v - st : v + st).toFixed(dec); if (i > 40) had.add(v + i - 39); else if (x > 0) had.add(x) } d = [...had].slice(1, 4).map(x => a.includes(',') ? x.toLocaleString('en-US') : dec ? x.toFixed(dec) : String(x)) }
- else { const head = (x, n) => String(x).split(' ').slice(0, n).join(' '), all = [...new Map(items.map(x => [String(x[1]), x[0]]))].filter(([x]) => x !== a && !/^[\d,.]+$/.test(x) && !x.includes(a) && !a.includes(x)), like = n => all.filter(x => head(x[1], n) === head(q, n)), freq = x => items.filter(y => head(y[0], 1) === head(x, 1)).length > 3;
-  const fits = x => x[0] !== a && !/^[\d,.]+$/.test(x[0]) && !x[0].includes(a) && !a.includes(x[0]), kd = kindOf(q); let pool = kd < 0 ? [] : all.filter(x => kindOf(x[1]) === kd); if (kd >= 0 && pool.length < 3) pool = [...pool, ...kin(kd, secOf(cat)).filter(fits)]; if (pool.length < 3) pool = like(2); if (pool.length < 3 && !/^مين/.test(q)) { const key = head(q, 3), far = [...new Map(QUIZ.flatMap(c => c[1].flat()).filter(x => head(x[0], 3) === key).map(x => [String(x[1]), x[0]]))].filter(fits); if (far.length > 2) pool = far } if (pool.length < 3) pool = like(1); if (pool.length < 3 && !freq(q)) pool = all.filter(x => !freq(x[1])); if (pool.length < 3) pool = [...pool, ...all.filter(x => !pool.includes(x))];
-  d = mix(pool.map(x => x[0]), seed).sort((x, y) => Math.abs(x.length - a.length) - Math.abs(y.length - a.length)).slice(0, 7); const key = x => nq(x).replace(/^(ال)/, ''), seen = new Set([key(a)]); d = [...near, ...mix(d, seed + 1)].filter(x => !seen.has(key(x)) && seen.add(key(x))).slice(0, 3) }
+function sopts(items, q, a, seed, cat = '', why) { a = String(a); const bare = a.replace(/,/g, ''), rr = rng(seed); let d = [];
+ const dx = DX.get(nq(q)), own = items.find(x => x[0] === q && String(x[1]) === a && Array.isArray(x[2]))?.[2] || (dx && nq(dx[0]) === nq(a) && dx.length > 3 ? dx.slice(1) : WRONG[cat]?.[q]);
+ if (own) { d = mix(own, seed).slice(0, 3); why?.('own') }
+ else if (/^\d+(\.\d+)?$/.test(bare)) { const v = +bare, dec = (bare.split('.')[1] || '').length, year = v > 1000 && v < 2100 && !a.includes(',') && !dec, now = new Date().getFullYear(), had = new Set([v]); for (let i = 0; had.size < 4 && i < 80; i++) { const st = year ? 1 + (rr() * 14 | 0) : Math.max(dec ? .1 ** dec : 1, +(v * (.08 + rr() * .4)).toFixed(dec)), x = +(rr() < .5 && v > st ? v - st : v + st).toFixed(dec); if (i > 40) had.add(v + i - 39); else if (x > 0 && !(year && x > now)) had.add(x) } d = [...had].slice(1, 4).map(x => a.includes(',') ? x.toLocaleString('en-US') : dec ? x.toFixed(dec) : String(x)); why?.('num') }
+ else if (/^\d+[-–]\d+$/.test(a)) { const [x, y] = a.split(/[-–]/).map(Number), had = new Set([a]); for (let i = 0; had.size < 4 && i < 60; i++) { const big = Math.max(x, y) > 12, n = Math.max(0, x + (rr() * 5 | 0) - 2), m = Math.max(0, y + (rr() * 3 | 0) - 1); if (big || n !== m) had.add(big ? (x > y ? n + '-' + y : x + (i % 7) - 3 + '-' + (y + (i % 7) - 3)) : (x > y) === (n > m) ? n + '-' + m : a) } d = [...had].slice(1, 4); why?.('num') }
+ else if (/^(حوالي |ناقص |أكثر من )?\d[\d,.]*( |%|$)/.test(a) && !/^\d+ (سبتمبر|فبراير|مارس|و)/.test(a)) { const m = a.match(/\d[\d,.]*/)[0], v = +m.replace(/,/g, ''), dec = (m.split('.')[1] || '').length, had = new Set([v]); for (let i = 0; had.size < 4 && i < 60; i++) { const st = Math.max(dec ? .1 ** dec * 5 : 1, v * (.1 + rr() * .5)), x = +(rr() < .5 && v > st ? v - st : v + st).toFixed(dec), y = v >= 20 && !dec && v % 5 === 0 ? Math.round(x / 5) * 5 : x; if (y > 0) had.add(y) } d = [...had].slice(1, 4).map(x => a.replace(m, m.includes(',') ? x.toLocaleString('en-US') : dec ? x.toFixed(dec) : x)); why?.('num') }
+ else if (/: .+ ولا .+؟$/.test(q) && q.includes(a)) { const o = q.replace(/^.*: /, '').replace('؟', '').split(' ولا ').find(x => x !== a), l = (FAM.near('', a) || FAM.near('', o) || []).filter(x => !FAM.clash(x, o)); d = [o, ...mix(l.slice(0, 5), seed)].slice(0, 3); for (const x of mix(items, seed)) { const y = String(x[1]); if (d.length < 3 && y !== a && !/\d/.test(y) && !d.some(z => FAM.clash(y, z))) d.push(y) } why?.('pair') }
+ else { const fits = x => x[0] !== a && !/^[\d,.]+$/.test(x[0]) && !FAM.clash(x[0], a) && !(x[0].length > 3 && q.includes(x[0])), all = [...new Map(items.map(x => [String(x[1]), x[0]]))].filter(fits), kd = kindOf(q), who = /^مين/.test(q), ask = FAM.asks(q);
+  // from the closest kind to the loosest: a family, the same job or thing, the same first words, people for a person, things for a thing
+  let pool = (FAM.near(q, a) || []).slice(0, 6), from = 'family'; const grow = (l, n) => { if (pool.length < 3) { const old = pool.length; pool = [...pool, ...l.filter(x => !pool.some(y => FAM.clash(x, y)))]; if (pool.length > old) from = n } }, names = l => l.map(x => x[0]); grow(mix(closeOnes(q, a, poolOf(secOf(cat)), catPool(cat)).filter(x => !FAM.clash(x, a)), seed).slice(0, 6), 'kin');
+  if (kd >= 0) { grow(names(all.filter(x => kindOf(x[1]) === kd)), 'kind'); grow(names(mix(kin(kd, secOf(cat)).filter(fits), seed)), 'kind') }
+  else if (who) grow(names(all.filter(x => /^مين/.test(x[1]) && kindOf(x[1]) < 0 && (!TITLES.includes(secOf(cat)) || !FAM.near('', x[0])))), 'who');
+  // tables: a sura or an element beside a near number, a code beside codes that start alike
+  const no = q.match(/رقم (\d+)/)?.[1]; if (no) grow(names(all.filter(x => /رقم \d+/.test(x[1])).sort((x, y) => Math.abs(x[1].match(/رقم (\d+)/)[1] - no) - Math.abs(y[1].match(/رقم (\d+)/)[1] - no))).slice(0, 6), 'asks');
+  if (/^\.?[A-Za-z]{1,3}$/.test(a)) { const f = a.replace('.', '')[0].toLowerCase(), l = names(all.filter(x => /^\.?[A-Za-z]{1,3}$/.test(x[0]) && (a[0] === '.') === (x[0][0] === '.') && FAM.asks(x[1]) === ask)); grow(mix(l.filter(x => x.toLowerCase().includes(f)), seed).slice(0, 5), 'asks') }
+  grow(names(all.filter(x => FAM.asks(x[1]) === ask)), 'asks'); if (!who) grow(names(mix([...new Map(QUIZ.filter(c => secOf(c[0]) === secOf(cat)).flatMap(c => c[1].flat()).filter(x => FAM.asks(x[0]) === ask).map(x => [String(x[1]), x[0]]))].filter(fits), seed)), 'asks');
+  const word = x => x.split(' ')[0]; grow(names(all.filter(x => word(x[1]) === word(q) && kindOf(x[1]) < 0)), 'loose'); grow(names(all), 'loose'); why?.(from);
+  d = []; for (const x of from === 'family' ? mix(pool, seed) : mix(mix(pool, seed).sort((x, y) => Math.abs(x.length - a.length) - Math.abs(y.length - a.length)).slice(0, 7), seed + 1)) if (d.length < 3 && !d.some(y => FAM.clash(x, y))) d.push(x) }
  return mix([a, ...d], seed + 2) }
+const TITLES = ['أنمي', 'ألعاب فيديو', 'أفلام', 'مسلسلات', 'كرتون']; // there the people are characters, and the ones in a family are actors and makers
 const RAMP = [1, 1, 2, 2, 2, 3, 3, 3, 4, 4];
 function sq() { const r = S.r;
  if (S.g === 'tf') { const x = sone(TF); return { cat: 'صح ولا خطأ', q: x[0], a: x[1] ? 'صح' : 'خطأ', note: x[2], opts: ['صح', 'خطأ'], pts: 1 } }
@@ -800,7 +821,7 @@ function render() {
  keep('pref', pref); if (S.s !== 'home' && S.s !== 'setup' && !S.s.startsWith('sess') && S.g !== 'cup' && !S.solo) { last = { ...S, fix: 0, show: S.st === 'end' || !['pass', 'night', 'fake', 'mine'].includes(S.s) ? S.show : 0, peek: null, on: 0, busy: 0 }; keep('last', last) }
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (!b || b.disabled) return; heard = false; const a = b.dataset.a, v = b.dataset.v, me = S, was = playing() && !hush() && !KEEP.includes(a) ? JSON.stringify(S) : '', cupWas = cup && JSON.stringify(cup), count = S.lim && NEXT[S.g] === a && !(a === 'wv' && v !== '0') && !(a === 'bnew' && S.st !== 2), res = A[a](v);
- if (count && S === me && S.s !== 'fin' && ++S.done >= S.lim) S.s = 'fin'; if (!heard) sfx('pop'); if (was && res !== false && JSON.stringify(S) !== was) { H.push({ s: was, c: cupWas, t: Date.now() }); if (H.length > 60) H.shift() } if (res !== false) render(); try { if (!wake) wake = navigator.wakeLock?.request('screen').catch(() => {}) } catch {} });
+ if (count && S === me && S.s !== 'fin' && ++S.done >= S.lim) S.s = 'fin'; if (!heard && !stage.quiet()) sfx('pop'); if (was && res !== false && JSON.stringify(S) !== was) { H.push({ s: was, c: cupWas, t: Date.now() }); if (H.length > 60) H.shift() } if (res !== false) render(); try { if (!wake) wake = navigator.wakeLock?.request('screen').catch(() => {}) } catch {} });
 // Keyboard: space presses the main button, digits press the numbered choices, M mutes, Esc leaves; A L F J play the finger game
 const TAPKEY = ['KeyA', 'KeyL', 'KeyF', 'KeyJ'], choices = () => [...app.querySelectorAll('.pick button,.polls button,.line button,.vs button,.helps button,.row button:not(.go):not([data-a=many]):not([data-a=snewg]),.xo button')].filter(b => !b.disabled);
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('g[data-a]')) { A.cell(e.target.dataset.v); render(); return }
@@ -822,7 +843,7 @@ window.claude?.use?.('room').then(x => { room = x; if (x) liveOn() }).catch(() =
 window.claude?.use?.('sample').then(x => { ai = x; if (x && S.s === 'setup' && FORM[S.g]) render() }).catch(() => {});
 document.addEventListener('wheel', e => { const c = e.target.closest?.('.chips'); if (c && c.scrollWidth > c.clientWidth && !e.deltaX) { c.scrollLeft += e.deltaY * (getComputedStyle(c).direction === 'rtl' ? -1 : 1); e.preventDefault() } }, { passive: false });
 const roomReady = window.claude?.use?.('room').catch(() => null) || Promise.resolve(null);
-const stage = STAGE({ V, A, btn, esc, sfx, party, mix, rnd, pickQ, sopts, secOf, SECS, QUIZ, WHO, NUM, say, load, keep, render, isFlag, Q, buzz, tone, room: () => roomReady, get S() { return S }, set S(v) { S = v } });
+const stage = STAGE({ V, A, btn, esc, sfx, party, mix, rnd, pickQ, sopts, secOf, SECS, QUIZ, WHO, NUM, say, load, keep, render, isFlag, Q, buzz, tone, muted: () => !!muted, room: () => roomReady, get S() { return S }, set S(v) { S = v } });
 const hv = HIVEHOST({ V, A, btn, esc, mix, rnd, say, load, keep, render, sfx, buzz, HIVE, HIVEX, draw, hiveSvg, linked, SIDE, cup: () => cup, room: () => roomReady, get S() { return S }, set S(v) { S = v } });
 const boot = d => { if (d?.S?.s && d.S.g !== 'photo' && !/^(tv|hvp)/.test(d.S.s)) S = d.S; else { const h = location.hash.slice(1); if (/^tv-\d{4}$/.test(h)) return void stage.phone(h.slice(3)); if (/^hv-\d{7}$/.test(h)) return void hv.phone(h.slice(3)); if (dec(h) || sdec(h)) S.pre = h } render() };
 window.claude?.hot?.snapshot?.(() => ({ S: { ...S, show: 0, peek: null, fix: 0 } }));

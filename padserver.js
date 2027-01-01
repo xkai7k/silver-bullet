@@ -110,14 +110,14 @@ function socket(req, sock, head) {
   if (head?.length) eat(head);
   return ws;
 }
-const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', svg: 'image/svg+xml', png: 'image/png' };
+const TYPES = { mp3: 'audio/mpeg', html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', svg: 'image/svg+xml', png: 'image/png' };
 const right = (k) => { const a = Buffer.from(String(k || '')), b = Buffer.from(key); return a.length === b.length && crypto.timingSafeEqual(a, b); };
 const clean = (s, n) => String(s || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, n);
 const server = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x'), send = (code, type, d) => { res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' }); res.end(d); };
   if (u.pathname === '/favicon.ico') { res.writeHead(204); return res.end(); }
   if (u.pathname === '/ping') return send(200, 'text/plain', 'ok');
-  const file = u.pathname === '/p' ? 'pad.html' : u.pathname === '/j/' ? 'jalsa/index.html' : /^\/j\/[\w-]+\.(js|css|svg|png)$/.test(u.pathname) ? 'jalsa/' + u.pathname.slice(3) : /^\/fonts\/[\w-]+\.css$/.test(u.pathname) ? u.pathname.slice(1) : '';
+  const file = u.pathname === '/p' ? 'pad.html' : u.pathname === '/j/' ? 'jalsa/index.html' : /^\/j\/(voice\/)?[\w-]+\.(js|css|svg|png|mp3)$/.test(u.pathname) ? 'jalsa/' + u.pathname.slice(3) : /^\/fonts\/[\w-]+\.css$/.test(u.pathname) ? u.pathname.slice(1) : '';
   if (!file) return send(404, 'text/plain', '');
   if (file.endsWith('.html') && !right(u.searchParams.get('k'))) return send(403, TYPES.html, '<meta name="viewport" content="width=device-width"><body dir="rtl" style="font-family:system-ui;background:#0e1117;color:#eee;display:grid;place-content:center;height:90vh;text-align:center"><h2>الرابط قديم</h2><p>صوّر الباركود من جديد من شاشة الكمبيوتر.</p>');
   fs.readFile(path.join(ROOT, file), (e, d) => (e ? send(404, 'text/plain', '') : send(200, TYPES[file.split('.').pop()] || 'application/octet-stream', d)));
