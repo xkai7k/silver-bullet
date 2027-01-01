@@ -1712,6 +1712,13 @@ pv.onWebDead?.((h) => {
   $('#wvMovedGo').onclick = go; $('#wvMovedUrl').onkeydown = (e) => { if (e.key === 'Enter') go(); };
   setTimeout(() => $('#wvMovedUrl')?.focus(), 50);
 });
+// a site that says it won't work without tracking you: your word, for that site alone
+pv.onTrackAsk?.((h) => {
+  const d = document.createElement('dialog'); d.className = 'trk-ask'; let said;
+  d.innerHTML = `<h2>هالموقع ما يشتغل إلا بالتتبع</h2><p class="hint"><bdi dir="ltr">${esc(h)}</bdi></p><p class="hint">لو وافقت، يرجع التتبع والإعلانات لهالموقع بس، والباقي يبقى محجوب. وتقدر ترجّع الحجب من ⋯ ثم حاجب الإعلانات.</p><div class="actions"><button type="button" class="btn ghost" data-y>أوافق</button><button type="button" class="btn primary" data-n>لا، خلّه محجوب</button></div>`;
+  d.querySelector('[data-y]').onclick = () => { said = true; d.close(); }; d.querySelector('[data-n]').onclick = () => { said = false; d.close(); };
+  d.addEventListener('close', () => { pv.trackAnswer(h, said); d.remove(); if (said) toast('وافقت، أفتح الموقع من جديد', 3500); }); document.body.append(d); d.showModal(); d.querySelector('[data-n]').focus();
+});
 // a server that wanted its own window: a small button over the page opens it here (✕ or 15 s hides it)
 pv.onWebFill?.((w) => { if (w === 'page') { window.Watch.closeMenu?.(); return $('#webWrap').classList.remove('wv-peek'); } if (!openItem || !wvFill) return; if (w === 'move' || w === 'drm') return wvFill[w](); if (/^gone:/.test(w)) return Number(w.slice(5)) === wvTab() ? wvCrash() : undefined; wvFill(w === 'on' ? true : w === 'off' ? false : undefined); });
 pv.onWebPopup?.((u) => {
@@ -3948,7 +3955,7 @@ $('#advEmuUpdate') && ($('#advEmuUpdate').onclick = async () => {
   finally { emuUpdating = false; btn.disabled = false; }
 });
 $('#advMusic').onclick = (e) => { e.preventDefault(); document.querySelectorAll('dialog[open]').forEach((d) => d.close()); musWant = 'pick'; if (page('music')) goPage('music'); else pickMusic(musicNow() || { id: 'spotify' }).then(() => { musWant = 'pick'; renderPage(); }); };
-$('#advSpWeb').onchange = async () => { const on = $('#advSpWeb').checked; if (on && !(await pv.spWebHas?.())) { $('#advSpWeb').checked = false; return toast('ما لقيت Brave على الجهاز'); } data.settings.spWeb = on; save(); pushRemote(); toast(on ? '🎵 سبوتيفاي صار يشتغل في Brave بالخلفية' : '🎵 سبوتيفاي يشتغل بالتطبيق'); };
+$('#advSpWeb').onchange = async () => { const on = $('#advSpWeb').checked; if (on && !(await pv.spWebHas?.())) { $('#advSpWeb').checked = false; return toast('ما لقيت Brave على الجهاز'); } data.settings.spWeb = on; save(); pushRemote(); toast(on ? '🎵 سبوتيفاي صار يفتح من Brave' : '🎵 سبوتيفاي يشتغل بالتطبيق'); };
 $('#advLite').onchange = () => { data.settings.lite = $('#advLite').checked; save(); applyPlugins(); };
 // ⚡ fast (the default) or normal downloads: the button on the downloads box, and Settings
 const torFast = () => data.settings.torFast !== false;

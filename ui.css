@@ -146,3 +146,9 @@ body.home .home-low .resume-row { grid-auto-rows: var(--rs-h, 80px); } body.home
 .btn, .chip, .seg button { line-height: 1.5; } .seg button { min-height: 38px; } .topbar :is(.btn, #spotifyBar) { height: var(--row); } .pg-search { height: 48px; }
 @media (max-height: 860px) { body.home { --rs-h: 70px; } } @media (max-height: 760px) { body.home { --rs-h: 60px; } body.home .home-low .rs-left { display: none; } }
 @media (min-height: 861px) { body.home #view { padding-bottom: 20px; } body.home { --rs-h: 78px; } }
+/* the browser page: your real browser sits over .bw-area */
+#bwPage { position: fixed; inset: 0; z-index: 6; display: flex; flex-direction: column; background: var(--bg); } #bwPage[hidden] { display: none; }
+#bwPage header { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 16px; } #bwPage header .btn { height: 40px; flex: none; }
+.bw-pick { flex: 1; min-width: 0; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; margin-inline: 8px; } .bw-pick button { flex: none; display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px; border: 1px solid transparent; border-radius: 10px; background: none; color: var(--text); font: inherit; font-size: 14px; cursor: pointer; }
+.bw-pick :is(img, .ico) { width: 20px; height: 20px; } .bw-pick button:hover { background: var(--card-hover); } .bw-pick button[aria-checked="true"] { background: var(--card); border-color: var(--accent); font-weight: 700; } .bw-pick button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.bw-area { flex: 1; min-height: 0; display: grid; place-content: center; } .bw-msg { display: grid; gap: 10px; justify-items: center; text-align: center; } .bw-msg b { font-size: 20px; } .bw-msg small { font-size: 14px; opacity: .75; }

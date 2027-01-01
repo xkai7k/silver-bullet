@@ -300,7 +300,7 @@ function createWindow() {
   win.on('resize', fitSoon); win.on('enter-full-screen', fitSoon); win.on('leave-full-screen', fitSoon);
   win.webContents.on('did-finish-load', fit); win.webContents.on('did-finish-load', () => setTimeout(() => { if (hiddenNow()) away(true); }, 30000)); // (opened by the clock, or minimised: it never heard that it's away)
   win.webContents.once('did-finish-load', () => setTimeout(() => engine.opened(), 4000));
-  hookDock(win);
+  hookDock(win); realBrowser.hook(win);
   log('started, electron', process.versions.electron, 'src', SRC_DIR);
 }
 
@@ -498,6 +498,7 @@ function readLnk(p) {
 }
 ipcMain.handle('launch', async (e, target, itemId, args, isGame) => {
   isGame = isGame === true;
+  if (spBrave && typeof target === 'string' && isSpotify(target) && await spWebShow(target)) return '';
   if (isGame && itemId) lastGameLaunch = { itemId, at: Date.now() }; // so the helper can credit the session to this game
   try {
     if (typeof target === 'string' && /^[a-z]:[\\/]/i.test(target)) target = retroUnhide(target);
@@ -1463,10 +1464,16 @@ const braveExe = () => [path.join(process.env.LOCALAPPDATA || '', 'BraveSoftware
   path.join(process.env.ProgramFiles || 'C:\\Program Files', 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe'),
   path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe')].find((p) => { try { return fs.existsSync(p); } catch { return false; } });
 const spWebUrl = (u) => { const m = String(u || '').match(/^spotify:(playlist|album|artist|track|show|episode):(\w+)/); return m ? `https://open.spotify.com/${m[1]}/${m[2]}` : /^spotify:collection/.test(u || '') ? 'https://open.spotify.com/collection/tracks' : /^https:\/\/open\.spotify\.com\//.test(u || '') ? u : 'https://open.spotify.com/'; };
-const hideSpWin = () => new Promise((r) => { // minimise Brave's Spotify window without taking the focus
-  const ps = "Add-Type -Namespace SB -Name W -MemberDefinition '[DllImport(\"user32.dll\")] public static extern bool ShowWindowAsync(IntPtr h, int c);'; Get-Process brave -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -match 'Spotify' } | ForEach-Object { [void][SB.W]::ShowWindowAsync($_.MainWindowHandle, 7) }";
-  lowPri(execFile('powershell', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true, timeout: 15000 }, () => r()));
+const spWin = (how) => new Promise((r) => { // Brave's Spotify window: to the front, or tucked away without taking the focus
+  const c = execFile('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'ps', 'spwin.ps1'), how], { windowsHide: true, timeout: 15000 }, (_e, out) => r(Number(String(out).trim()) || 0)); if (how === 'hide') lowPri(c);
 });
+// with "Spotify from Brave" on, whatever would open Spotify's program (its tile, a link) opens it there instead: Brave keeps its ads out
+let spBrave = false; ipcMain.on('remote:state', (_e, s) => { spBrave = !!s?.spWeb; });
+const isSpotify = (t) => /^spotify:/i.test(t) || /^shell:AppsFolder\\SpotifyAB\./i.test(t) || /[\\/]spotify\.(exe|lnk)$/i.test(t);
+async function spWebShow(uri) {
+  if (!/^spotify:\w+:/i.test(uri) && await spWin('show')) return true;
+  const exe = braveExe(); if (!exe) return false; spawn(exe, [`--app=${spWebUrl(uri)}`], { detached: true, stdio: 'ignore' }).on('error', (e) => log('spotify web:', e.message)).unref(); log('spotify web: opened in Brave'); return true;
+}
 async function spWebOpen(uri) {
   const exe = braveExe();
   if (!exe) { log('spotify web: Brave not found'); return { ok: false, msg: 'ما لقيت Brave على الجهاز' }; }
@@ -1475,7 +1482,7 @@ async function spWebOpen(uri) {
   child.unref();
   log('spotify web: ' + url);
   // once the page is up: tuck the window away and start playing
-  for (const ms of [2500, 5000, 9000]) setTimeout(hideSpWin, ms);
+  for (const ms of [2500, 5000, 9000]) setTimeout(() => spWin('hide'), ms);
   setTimeout(() => { mediaAsk('play', 6000).then((r) => log('spotify web play: ' + JSON.stringify(r).slice(0, 80))).catch(() => {}); }, 9500);
   return { ok: true };
 }
@@ -2440,6 +2447,9 @@ function hookDock(w) {
   w.on('close', () => { if (dockProc) { try { dockProc.stdin.write('release\n'); } catch {} } });
 }
 app.on('will-quit', () => { try { dockProc?.stdin.end(); } catch {} });
+
+// the browser page: your real browser inside the app (browse.js)
+const realBrowser = require('./browse')({ app, ipcMain, screen, log, win: () => mainWin, away: () => hiddenNow() });
 
 // ---------- Spotify: what's playing (read from the Spotify window title) ----------
 ipcMain.handle('spotify:now', async () => { // asks the media helper that's already running: no new PowerShell every few seconds
@@ -4477,6 +4487,7 @@ ipcMain.handle('import:owned', async (_e, opts) => {
 // Tabs inside the app: open same-site popups in place, block the rest (mostly ads).
 // small fixes for the sites themselves (cut-off episode numbers, seasons without a number, server buttons): webfix.js
 let webFixCode = null;
+const noTrack = require('./notrack');
 let adBlocker = null; const offHere = (wc) => { try { return !!adBlocker?.isOff(wc?.getURL()); } catch { return false; } }; const pageUrl = (d) => { try { return d.frame?.url && /^http/.test(d.frame.url) ? d.frame.url : d.referrer || d.webContents?.getURL() || ''; } catch { return d.referrer || ''; } };
 let noAdsCode = null; const noAds = () => { if (noAdsCode === null) try { noAdsCode = fs.readFileSync(path.join(__dirname, 'noads.js'), 'utf8'); } catch { noAdsCode = ''; } return noAdsCode; }, AD_SITE = /(^|\.)(youtube(-nocookie)?\.com|soundcloud\.com|deezer\.com|anghami\.com|spotify\.com|tidal\.com|audiomack\.com|pandora\.com|jiosaavn\.com|gaana\.com)$/i;
 const webFix = () => { if (webFixCode === null) { try { webFixCode = fs.readFileSync(path.join(__dirname, 'webfix.js'), 'utf8'); } catch { webFixCode = ''; } } return webFixCode; };
@@ -4558,6 +4569,15 @@ app.on('web-contents-created', (_e, contents) => {
   contents.on('did-frame-navigate', (_e2, _u, _c, _s, _main, pid, rid) => { try { prep(require('electron').webFrameMain.fromId(pid, rid)); } catch {} });
   contents.on('dom-ready', () => { try { for (const f of contents.mainFrame.framesInSubtree) prep(f); } catch {} });
   contents.on('did-navigate', () => fillOn.delete(tabId));
+  // the site says it won't work without its ads and tracking: you're asked (main screen), and only if it's really the site saying so
+  let wallT = []; contents.on('did-start-navigation', (e) => { if (e.isMainFrame && !e.isSameDocument) { wallT.forEach(clearTimeout); wallT = []; } }); contents.once('destroyed', () => wallT.forEach(clearTimeout));
+  contents.on('did-finish-load', () => {
+    if (contents.session !== session.fromPartition('persist:preview')) return; wallT.forEach(clearTimeout);
+    wallT = [2500, 8000, 20000].map((ms) => setTimeout(async () => {
+      const u = contents.isDestroyed() ? '' : contents.getURL(), h = hostName(u).replace(/^www\./, ''); if (!h || offHere(contents) || inCheck(contents.mainFrame) || trackAsk.said(h)) return;
+      for (const f of contents.mainFrame.framesInSubtree) { let t = ''; try { t = inCheck(f) ? '' : await f.executeJavaScript(noTrack.WALL); } catch {} if (t && !contents.isDestroyed() && contents.getURL() === u) { wallT.forEach(clearTimeout); return trackAsk.ask(h, contents, t); } }
+    }, ms));
+  });
   contents.on('console-message', (...a) => { const m = said(a).message; if (m === '__sbdrm') return tell('drm'); const hv = /^__sbq:heavy:(\d+):([123])$/.exec(m); if (hv) return lookHeavy(Number(hv[1]), Number(hv[2])); const k = /^__sbfs:(on|off)$/.exec(m); if (k && Date.now() - lastInput < 4000) tell(k[1]); }); // (only right after you pressed something)
   contents.on('before-input-event', (e, k) => {
     if (k.type !== 'keyDown') return;
@@ -4758,12 +4778,18 @@ app.on('web-contents-created', (_e, contents) => {
 ipcMain.handle('clip:image', async (_e, src) => { try { const { nativeImage } = require('electron'); const img = /^data:/.test(src) ? nativeImage.createFromDataURL(src) : nativeImage.createFromPath(String(src).replace(/^file:\/+/, '')); if (img.isEmpty()) return false; await copyPicture(img); return true; } catch { return false; } });
 ipcMain.handle('clip:write', async (_e, text) => { try { await require('electron').clipboard.writeText(String(text || '')); return true; } catch { return false; } });
 // open the current page in the user's real browser (e.g. to pass a "verify you're human" check there)
+// "this site doesn't work without tracking. Do you agree?" A no is kept, a yes opens it again with the blocker off for that site alone
+const trackAsk = (() => {
+  const f = path.join(app.getPath('userData'), 'track-no.json'), no = new Set(readJson(f) || []), on = new Map();
+  ipcMain.handle('track:answer', (_e, h, yes) => { const c = on.get(h); on.delete(h); log('tracking:', h, yes ? 'you agreed' : yes === false ? 'you said no' : 'not answered'); if (yes === false) { no.add(h); writeJson(f, [...no]); } if (yes && adBlocker && !adBlocker.isOff('https://' + h)) { adBlocker.toggle('https://' + h); try { if (c && !c.isDestroyed()) c.reload(); } catch {} } return true; });
+  return { said: (h) => no.has(h) || on.has(h), ask(h, c, t) { on.set(h, c); log('tracking:', h, 'says it needs it:', t.replace(/\s+/g, ' ').slice(0, 90)); try { mainWin?.webContents.send('track:ask', h); } catch {} } };
+})();
 ipcMain.handle('web:openExternal', (_e, url) => { try { if (/^https?:\/\//i.test(String(url))) { shell.openExternal(String(url)); return true; } } catch {} return false; });
 
 // Only one Preview window: opening it again just brings the existing one to the front.
 const gotLock = !isSecondCopy;
 if (!gotLock) app.quit();
-const MAIN_FILES = ['main.js', 'guard.js', 'spquiet.js', 'noads.js', 'adblock.js', 'adengine.js', 'adpre.js', 'engine.js', 'engineswap.js', 'preload.js', 'roms.js', 'retronames.js', 'modkit.js', 'bioskit.js', 'boot.js', 'remote.js', 'line.js', 'torrent.js', 'deals.js', 'webfix.js', 'quality.js', 'songs.js', 'songsrc.js', 'discord.js', 'keep.js'];
+const MAIN_FILES = ['main.js', 'guard.js', 'notrack.js', 'browse.js', 'spquiet.js', 'noads.js', 'adblock.js', 'adengine.js', 'adpre.js', 'engine.js', 'engineswap.js', 'preload.js', 'roms.js', 'retronames.js', 'modkit.js', 'bioskit.js', 'boot.js', 'remote.js', 'line.js', 'torrent.js', 'deals.js', 'webfix.js', 'quality.js', 'songs.js', 'songsrc.js', 'discord.js', 'keep.js'];
 const codeStamp = () => MAIN_FILES.map((f) => { try { return fs.statSync(path.join(SRC_DIR, f)).size + ':' + Math.round(fs.statSync(path.join(SRC_DIR, f)).mtimeMs / 1000); } catch { return 0; } }).join();
 function copyPageFiles() { // html / css / js / ps from the project folder into the running app
   if (path.resolve(SRC_DIR) === path.resolve(__dirname)) return;
@@ -4914,6 +4940,7 @@ app.whenReady().then(async () => {
     // names), downloaded once a week and kept on disk. Only scripts, frames, pictures and pings are checked (that's how
     // ads arrive); the video itself never stops here, so nothing stutters.
     const blockFile = path.join(app.getPath('userData'), 'adblock-hosts.json');
+    let trackN = 0; const topUrl = (d) => { try { return d.webContents?.getURL() || ''; } catch { return ''; } }, frameUrl = (d) => { try { return d.frame?.url || ''; } catch { return ''; } };
     let blockSet = hostSet(AD_HOSTS), allowSet = new Set(), blockedN = 0, seenTypes = {}; const frameSaid = new Set();
     const loadLists = (j) => { if (j?.block?.length > 1000) { blockSet = hostSet(AD_HOSTS.concat(j.block)); allowSet = new Set(j.allow || []); log('ad blocker:', blockSet.size, 'ad servers,', allowSet.size, 'exceptions'); } };
     try { loadLists(JSON.parse(fs.readFileSync(blockFile, 'utf8'))); } catch {}
@@ -4942,18 +4969,25 @@ app.whenReady().then(async () => {
       return false;
     };
     // a site that forbids full screen in its headers: that line alone is dropped, the rest stays
-    wses.webRequest.onHeadersReceived({ urls: ['*://*/*'], types: ['mainFrame', 'subFrame'] }, (d, cb) => {
+    // (and another company's picture or script can't leave a cookie. Never the video's own pieces: they don't pass by here)
+    wses.webRequest.onHeadersReceived({ urls: ['*://*/*'], types: ['mainFrame', 'subFrame', 'image', 'script', 'stylesheet', 'font', 'ping'] }, (d, cb) => {
       const h = d.responseHeaders || {}; let hit = false;
+      if (!/Frame$/.test(d.resourceType)) {
+        const k = Object.keys(h).filter((x) => /^set-cookie2?$/i.test(x)); if (!k.length || CHECK_URL.test(d.url) || offHere(d.webContents) || !noTrack.other(d.url, topUrl(d), frameUrl(d))) return cb({});
+        for (const x of k) delete h[x]; trackN++; return cb({ responseHeaders: h });
+      }
       if (Object.keys(h).some((k) => /^cf-mitigated$/i.test(k) && /challenge/i.test(h[k]))) { checkPages.add(pageOf(d.url)); log('web: verification page', pageOf(d.url).slice(0, 80)); } else checkPages.delete(pageOf(d.url));
       for (const k of Object.keys(h)) if (/^(permissions|feature)-policy$/i.test(k) && h[k].some((x) => /fullscreen/i.test(x))) { hit = true; const sep = /^p/i.test(k) ? ',' : ';'; h[k] = h[k].map((x) => x.split(sep).filter((y) => !/^\s*fullscreen/i.test(y)).join(sep)).filter((x) => x.trim()); if (!h[k].length) delete h[k]; }
       cb(hit ? { responseHeaders: h } : {});
     });
-    wses.webRequest.onBeforeRequest({ urls: ['*://*/*'], types: ['script', 'subFrame', 'image', 'ping', 'stylesheet', 'webSocket'] }, (d, cb) => {
+    wses.webRequest.onBeforeRequest({ urls: ['*://*/*'], types: ['mainFrame', 'script', 'subFrame', 'image', 'ping', 'stylesheet', 'webSocket'] }, (d, cb) => {
+      if (d.resourceType === 'mainFrame') { const u = d.method === 'GET' && !CHECK_URL.test(d.url) ? noTrack.clean(d.url) : d.url; if (u !== d.url) trackN++; return cb(u !== d.url ? { redirectURL: u } : {}); } // (the codes in a link that say who you are)
       seenTypes[d.resourceType] = (seenTypes[d.resourceType] || 0) + 1;
       if (CHECK_URL.test(d.url)) return cb({}); // a real check always loads
       if (/^https:\/\/static\.doubleclick\.net\/instream\/ad_status\.js/.test(d.url)) return cb({}); // YouTube looks whether this small file loads (it shows no ad itself), and holds the video back when it doesn't
       let host = ''; try { host = new URL(d.url).hostname; } catch {}
       if (offHere(d.webContents)) return cb({});
+      if (d.resourceType === 'ping' && noTrack.other(d.url, topUrl(d), frameUrl(d))) { trackN++; return cb({ cancel: true }); }
       if (isAd(host)) {
         if (d.resourceType === 'subFrame') {
           const mine = looksPlayer(d.url) && Date.now() - (lastTap.get(d.webContentsId) || 0) < 3000;
@@ -4965,6 +4999,9 @@ app.whenReady().then(async () => {
       if (d.resourceType !== 'subFrame' || !looksPlayer(d.url)) { const r = adBlocker?.ask(d, pageUrl(d)); if (r) { blockedN++; return cb(r); } } // (a video server's own frame is never stopped)
       cb({});
     });
+    // what they left before this: cookies of the companies on the lists, once a day
+    const sweep = async () => { try { let n = 0; for (const c of await wses.cookies.get({})) { const h = String(c.domain).replace(/^\./, ''); if (!isAd(h)) continue; await wses.cookies.remove(`http${c.secure ? 's' : ''}://${h}${c.path || '/'}`, c.name).then(() => n++).catch(() => {}); } if (n) log('tracking:', n, 'old cookies taken out'); } catch {} }; setTimeout(sweep, 90000); setInterval(sweep, 24 * 3600e3);
+    setInterval(() => { if (trackN) { log('tracking: stopped', trackN, 'in the last 10 min'); trackN = 0; } }, 600000);
     setInterval(() => { if (blockedN) { log('ad blocker: stopped', blockedN, 'ad requests in the last 10 min', JSON.stringify(seenTypes)); blockedN = 0; seenTypes = {}; } }, 600000);
     global.__adStats = () => ({ servers: blockSet.size, blocked: blockedN, types: seenTypes });
     ipcMain.handle('adblock:stats', () => global.__adStats());
