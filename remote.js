@@ -236,7 +236,7 @@ module.exports = function setupRemote({ ipcMain, app, net, log, wakeHelper, webR
       if (r.ok) send({ type: 'toast', msg: '📱 ' + r.msg });
       return r;
     }
-    if (c.type === 'clipGet') { const { clipboard } = require('electron'); return { ok: true, text: clipboard.readText().slice(0, 20000) }; }
+    if (c.type === 'clipGet') { const { clipboard } = require('electron'); return { ok: true, text: String(await clipboard.readText()).slice(0, 20000) }; }
     if (c.type === 'clipSet') { const { clipboard } = require('electron'); clipboard.writeText(String(c.text || '').slice(0, 20000)); send({ type: 'toast', msg: '📋 وصل من الجوال، الصقه (Ctrl+V)' }); log('phone: clipboard set', String(c.text || '').length, 'chars'); return { ok: true }; }
     if (c.type === 'input') return (await pcInput?.(c)) || { ok: false };
     if (c.type === 'screen') return (await screenFrame?.(c.w, c.q)) || { ok: false };

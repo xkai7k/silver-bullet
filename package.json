@@ -9,7 +9,7 @@
     "test-copy": "set SB_TEST=1&& electron ."
   },
   "devDependencies": {
-    "electron": "^33.2.0"
+    "electron": "^45.8.3"
   },
   "license": "MIT"
 }

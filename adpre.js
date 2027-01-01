@@ -1,0 +1,9 @@
+// Before a site's own code: what the ad blocker (adblock.js) has for this page. The site can't see it was here.
+(() => {
+  if (!/^https?:$/.test(location.protocol)) return; const { ipcRenderer, webFrame } = require('electron'); let o = null; try { o = ipcRenderer.sendSync('adblock:page', location.href); } catch {} if (!o) return;
+  for (const s of o.js || []) /* each in a room of its own: they use the same names, and one over another broke YouTube */ try { webFrame.executeJavaScript('(() => {' + s + '\n})();0').catch(() => {}); } catch {} if (o.css) try { webFrame.insertCSS(o.css, { cssOrigin: 'user' }); } catch {}
+  if (o.only) return; const seen = new Set(); let t = 0, runs = 0; // the page's own boxes: looked at when it's there, and a few times later when it grew. Never all the time: a video is playing
+  const look = () => { t = 0; if (runs++ > 25) return; const c = [], i = [], h = []; for (const e of document.querySelectorAll('[class],[id]')) { if (typeof e.className === 'string') for (const x of e.classList) if (!seen.has('.' + x)) { seen.add('.' + x); c.push(x); } if (e.id && !seen.has('#' + e.id)) { seen.add('#' + e.id); i.push(e.id); } } if (runs < 4) for (const a of document.querySelectorAll('a[href^="http"]')) if (a.host !== location.host && !seen.has(a.href)) { seen.add(a.href); h.push(a.href); } if (c.length + i.length + h.length) ipcRenderer.invoke('adblock:names', location.href, { c, i, h }).then((s) => { if (s) webFrame.insertCSS(s, { cssOrigin: 'user' }); }).catch(() => {}); };
+  const soon = () => { t ||= setTimeout(() => (window.requestIdleCallback || setTimeout)(look), runs < 3 ? 400 : 4000); };
+  window.addEventListener('DOMContentLoaded', () => { look(); new MutationObserver(soon).observe(document.documentElement, { childList: true, subtree: true }); }, { once: true });
+})();

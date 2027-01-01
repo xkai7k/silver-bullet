@@ -61,6 +61,7 @@ contextBridge.exposeInMainWorld('api', {
   miniOpen: (flash) => ipcRenderer.invoke('mini:open', !!flash),
   voiceRun: (on) => ipcRenderer.invoke('voice:run', on),
   onVoice: (cb) => ipcRenderer.on('voice', (_e, x) => cb(x)),
+  songsAd: (what, v) => ipcRenderer.send('songs:ad', what, v), adsOff: (u, flip) => ipcRenderer.invoke('adblock:off', u, flip),
   spReal: (what, x) => ipcRenderer.invoke('sp:real', what, x),
   scIn: () => ipcRenderer.invoke('sc:in'),
   songsSite: (id) => ipcRenderer.send('songs:site', id),

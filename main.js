@@ -19,6 +19,8 @@ app.commandLine.appendSwitch('disable-background-timer-throttling');
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 
 let mainWin = null;
+// a picture on the clipboard (Electron 44 changed how: it's a promise there, and the short way is gone)
+const copyPicture = async (img) => { const { clipboard, ClipboardItem } = require('electron'); if (clipboard.writeImage) clipboard.writeImage(img); else await clipboard.write([new ClipboardItem({ 'image/png': new Blob([img.toPNG()], { type: 'image/png' }) })]); };
 const SRC_DIR = process.env.PREVIEW_SRC || __dirname; // editable folder on the desktop
 
 // Small log file next to the project, so problems can be diagnosed later.
@@ -170,7 +172,7 @@ ipcMain.handle('solo:open', (_e, d) => {
   soloData = d || {}; soloState = null; const w = solo = new BrowserWindow({ ...soloPlace(), minWidth: 560, minHeight: 480, show: false, frame: true, titleBarStyle: 'hidden', titleBarOverlay: { color: '#12151c', symbolColor: '#e9edf5', height: 46 }, autoHideMenuBar: true, backgroundColor: '#0b0d12', title: 'Silver Bullet', icon: path.join(__dirname, 'assets', 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), webviewTag: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
   popWins.set('songs', w); w.setMenu(null); songsScale(w); w.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); w.once('ready-to-show', () => { w.show(); });
-  w.webContents.on('console-message', (_e2, level, message, line, src) => { if (level >= 2) log('songs window:', message, `(${String(src).split('/').pop()}:${line})`); });
+  w.webContents.on('console-message', (...a) => { const { level, message, line, src } = said(a); if (level >= 2) log('songs window:', message, `(${String(src).split('/').pop()}:${line})`); });
   w.webContents.on('render-process-gone', (_e2, x) => { log('songs window gone:', x.reason); if (x.reason !== 'clean-exit') setTimeout(() => { try { w.webContents.reload(); } catch {} }, 800); });
   w.webContents.once('did-finish-load', () => { try { log('songs window: own process', w.webContents.getOSProcessId(), 'app', mainWin?.webContents.getOSProcessId()); } catch {} });
   // closing: it says what's in the queue first (not longer than a moment), then the app has the songs again
@@ -189,6 +191,8 @@ let songKeys = []; ipcMain.handle('songs:keys', (_e, l) => { for (const k of son
 
 let peekT = 0; function songPeek() { clearTimeout(peekT); peekT = setTimeout(() => { if ((hiddenNow() || covered) && trayS.on && trayS.peek !== false && !peekOff && !restState.game && !gamesRunning && !popWins.has('songs') && !miniUp()) { miniOpen('auto'); miniFeed(); } }, 500); }
 
+// what a page wrote to its console: one object in newer Electrons, separate values in older ones
+const said = ([e, level, message, line, src]) => (typeof e?.message === 'string' ? { level: { debug: 0, info: 1, warning: 2, error: 3 }[e.level] ?? 0, message: e.message, line: e.lineNumber, src: e.sourceId } : { level, message: String(message), line, src });
 function createWindow() {
   const win = mainWin = new BrowserWindow({
     width: 1400,
@@ -222,8 +226,8 @@ function createWindow() {
     pw.on('move', keep); pw.on('resize', keep); pw.on('closed', () => { clearTimeout(t); if (popWins.get(n) === pw) popWins.delete(n); if (popHold.win === pw) popHold.stop(); });
     pw.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   });
-  win.webContents.on('console-message', (_e, level, message, line, sourceId) => {
-    if (level >= 2) log('console:', message, `(${String(sourceId).split('/').pop()}:${line})`);
+  win.webContents.on('console-message', (...a) => {
+    const { level, message, line, src } = said(a); if (level >= 2) log('console:', message, `(${String(src).split('/').pop()}:${line})`);
   });
   app.on('child-process-gone', (_e, d) => log('process gone:', d.type, d.reason, d.name || '', d.exitCode)); // e.g. the GPU process: videos go black when it restarts
   win.webContents.on('render-process-gone', (_e, d) => { log('renderer gone:', d.reason); if (d.reason !== 'clean-exit') setTimeout(() => { try { win.webContents.reload(); } catch {} }, 1500); }); // crashed: come back by itself
@@ -292,7 +296,7 @@ function createWindow() {
   win.on('blur', () => leftApp(win)); for (const ev of ['focus', 'restore', 'show']) win.on(ev, miniBack);
   for (const ev of ['restore', 'show', 'maximize', 'unmaximize']) win.on(ev, () => { away(false); fitSoon(); });
   win.on('resize', fitSoon); win.on('enter-full-screen', fitSoon); win.on('leave-full-screen', fitSoon);
-  win.webContents.on('did-finish-load', fit);
+  win.webContents.on('did-finish-load', fit); win.webContents.once('did-finish-load', () => setTimeout(() => engine.opened(), 4000));
   hookDock(win);
   log('started, electron', process.versions.electron, 'src', SRC_DIR);
 }
@@ -319,7 +323,7 @@ async function installApp() {
     const appDir = path.join(INSTALL_DIR, 'resources', 'app');
     const want = process.versions.electron;
     let have = ''; try { have = fs.readFileSync(path.join(INSTALL_DIR, 'electron-version.txt'), 'utf8').trim(); } catch {}
-    if (!process.env.SB_INSTALLED && (have !== want || !fs.existsSync(INSTALLED_EXE))) {
+    if (!process.env.SB_INSTALLED && ((have !== want && !require('./engine').older(want, have)) || !fs.existsSync(INSTALLED_EXE))) { // (never an older one over a newer one)
       log('installing Silver Bullet app…');
       // Electron's own fs treats .asar files as folders; the plain one copies them as files
       await require('original-fs').promises.cp(path.dirname(process.execPath), INSTALL_DIR, { recursive: true, force: true });
@@ -2043,7 +2047,7 @@ ipcMain.handle('shot:region', async (_e, r, name) => {
     fs.mkdirSync(dir, { recursive: true });
     const file = path.join(dir, `${String(name || 'shot').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 60)}.png`);
     fs.writeFileSync(file, img.toPNG());
-    try { require('electron').clipboard.writeImage(img); } catch {}
+    await copyPicture(img).catch(() => {});
     log('shot saved', file);
     return { ok: true, file };
   } catch (e) { log('shot failed', e.message); return { ok: false }; }
@@ -2226,8 +2230,11 @@ async function mediaAsk(cmd, wait = 8000) {
   }
   return mediaAskPc(cmd, wait);
 }
+// what Spotify's program is playing passes by here, whoever asked: its ads are silenced (spquiet.js)
+const spQuiet = require('./spquiet')({ log, file: path.join(app.getPath('userData'), 'spotify-hushed.txt'), ask: () => mediaAskPc('spot', 5000), hush: (n) => audioCmd('hush spotify ' + n) });
 function mediaAskPc(cmd, wait = 8000) {
-  return new Promise((resolve) => {
+  return new Promise((done) => {
+    const resolve = (r) => { if (cmd === 'spot') spQuiet.hear(r); else if (/^get/.test(cmd) && musicCfg.match === 'Spotify' && r?.playing && !spLooked && !spQuiet.on) { spLooked = true; setTimeout(() => { spLooked = false; mediaAskPc('spot', 5000); }, 50); } done(r); };
     const p = mediaHelper();
     if (!p) return resolve({ ok: false });
     const id = String(++mediaSeq);
@@ -2240,7 +2247,7 @@ ipcMain.handle('media:now', (_e, withThumb) => mediaAsk(withThumb ? 'get thumb' 
 // A song played by the Spotify program itself (so it's really listened to there, and counts in your account), driven by this app's queue.
 // Its window stays out of the way: minimised, unless you had it open yourself
 const spSame = (a, b) => { const f = (x) => String(x || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f\u064b-\u0652]/g, '').replace(/\(.*?\)|\[.*?\]|\s-\s.*$/g, '').replace(/[^\p{L}\p{N}]+/gu, ''); a = f(a); b = f(b); return !!a && !!b && (a === b || a.includes(b) || b.includes(a)); };
-let spTurn = 0;
+let spTurn = 0, spLooked = false;
 ipcMain.handle('sp:real', async (_e, what, x = {}) => {
   const get = () => mediaAskPc('get', 5000);
   if (what === 'get') return get();
@@ -2274,7 +2281,7 @@ ipcMain.handle('media:art', async (_e, title, artist) => {
   return url;
 });
 ipcMain.handle('media:seek', (_e, sec) => mediaAsk(`seek ${Number(sec) || 0}`));
-app.on('will-quit', () => { try { mediaProc?.kill(); } catch {} });
+app.on('will-quit', () => { try { spQuiet.off(); } catch {} try { mediaProc?.kill(); } catch {} });
 
 // ---------- Spotify inside Preview: the real Spotify window docked over the Spotify page ----------
 let dockProc = null, dockQueue = [], dockBuf = '', dockRect = null, dockShown = false;
@@ -2412,6 +2419,10 @@ async function newestFirst() { // true: another start is on its way, this one st
   return false;
 }
 const STARTED_AT = Date.now();
+// a new Electron (engine.js): only for the installed app on Windows. It downloads quietly, never while you play, and goes in at the same quiet moment as any update
+const engine = require('./engine')({ net, log, installDir: INSTALL_DIR, exe: 'Silver Bullet.exe', userData: app.getPath('userData'), hold: () => gamesRunning > 0 || restState.game, on: () => process.platform === 'win32' && process.arch === 'x64' && !TEST_COPY && !!process.env.SB_INSTALLED, unzip: async (z, to) => { const r = await run('tar', ['-xf', z, '-C', to]); if (r.code !== 0) throw new Error('unzip ' + r.err); } });
+const engineLook = async () => { if (gamesRunning || restState.game || !engine.need()) return; if (await engine.fetch()) updReady ||= Date.now(); };
+setTimeout(() => { if (engine.ready()) updReady ||= Date.now(); }, 3000); setTimeout(engineLook, 3 * 60000); setInterval(engineLook, 30 * 60000);
 // a folder someone works on (no updates from GitHub there): new files in it count as an update once they've stopped changing
 const srcStamp = () => { let out = ''; for (const d of [SRC_DIR, path.join(SRC_DIR, 'ps')]) { try { for (const f of fs.readdirSync(d).sort()) if (/\.(js|css|html|ps1|cs)$/i.test(f)) { const st = fs.statSync(path.join(d, f)); out += f + st.size + ':' + Math.round(st.mtimeMs / 1000) + ' '; } } catch {} } return out; };
 let srcFirst = '', srcLast = '', srcAt = 0, srcLook = 0;
@@ -2432,10 +2443,10 @@ async function applyWhenFree() {
   applying = true;
   try {
     const busy = await Promise.race([mainWin.webContents.executeJavaScript(`window.sbBusy ? window.sbBusy(${opening}) : 'not ready'`).catch((e) => 'error ' + e.message), nap(4000).then(() => 'no answer')]);
-    if (busy) return;
+    if (busy || gamesRunning || restState.game) return; // (a game may have started while it was asked)
     log('update goes in now', opening ? '(just opened)' : `(nobody here for ${idle} s${min ? ', minimised' : ''})`);
     mainWin.webContents.send('update:apply'); await nap(1300); await Promise.race([saveQ, nap(1500)]);
-    byeSaid = true; app.relaunch(relaunchArgs('--sb-updated', min && '--sb-min', gone && '--sb-tray')); app.exit(0);
+    const more = ['--sb-updated', min && '--sb-min', gone && '--sb-tray'].filter(Boolean); byeSaid = true; if (!(await engine.start(more))) app.relaunch(relaunchArgs(...more)); app.exit(0);
   } finally { applying = false; }
 }
 setInterval(() => applyWhenFree().catch((e) => log('update apply failed', e.message)), 5000);
@@ -2784,7 +2795,7 @@ function helperExe(name = 'sbwatch') {
   return new Promise((res) => execFile(csc, ['/nologo', '/optimize+', '/target:exe', '/platform:anycpu', `/out:${exe}`, src], { windowsHide: true, timeout: 60000 }, (err, out) => { if (err) log('helper build failed', String(out || err.message).slice(0, 400)); res(err ? null : exe); }));
 }
 const SELF = /^(silver bullet|preview|electron|explorer|searchhost|startmenuexperiencehost|shellexperiencehost|textinputhost|lockapp|applicationframehost)\.exe$/i;
-const NOT_GAME = /^(chrome|msedge|brave|firefox|opera|discord|spotify|telegram|whatsapp|vlc|mpc-hc64|potplayermini64|code|notepad|explorer|taskmgr|obs64|steam|steamwebhelper|epicgameslauncher|eadesktop|battle\.net|nvidia app|powerpnt|winword|excel|claude|githubdesktop|pickerhost|git-credential-manager|ntfy|fpsrunner|razer[^\\/]*|sbinput|sbwatch|sbpad|lghub|lghub_agent|ds4windows|rockstarservice|launcher|upc|galaxyclient|riotclientservices|nvidia overlay|nvidia share|nvcontainer|overwolf|overwolfbrowser|gamebar|gamebarftserver|xboxgamebar|xboxpcappft|gameoverlayui|gameoverlayui64|rtss|msiafterburner|medal|outplayed|amdow|radeonsoftware|discordoverlayhost|textinputhost|shellexperiencehost|searchhost|startmenuexperiencehost|vscodium|cursor|devenv|idea64|pycharm64|rider64|webstorm64|clion64|studio64|sublime_text|notepad\+\+|windowsterminal|wt|powershell|pwsh|cmd|conhost|mstsc|zoom|teams|ms-teams|slack|figma|obsidian|notion|onenote|outlook|olk|acrobat|acrord32|sumatrapdf|foxitpdfreader|applicationframehost|microsoft\.photos|photos|wmplayer|video\.ui|mpv|plex|kodi|wwahost|steelseriesgg|steelseriesggclient|steelseriesengine|steelseriessonar|icue|armourycrate|armoury crate|nahimicsvc64|muarrib|anki|blender|photoshop|afterfx|adobe premiere pro|resolve|audacity|winrar|7zfm|everything|powertoys|powertoys\.[a-z]+|lockapp|screenclippinghost|snippingtool|kairos|kairosoverlay|kairos[^\\/]*|streamlabs[^\\/]*|obs32|nvidia broadcast|parsecd|parsec|sunshine|moonlight|anydesk|teamviewer|wallpaper32|wallpaper64|wallpaperengine|lively|rainmeter|translucenttb|windhawk|f\.lux|flux)\.exe$/i; // overlays and Windows' own full-screen layers are never a game
+const NOT_GAME = /^(chrome|msedge|brave|firefox|opera|discord|spotify|telegram|whatsapp|vlc|mpc-hc64|potplayermini64|code|notepad|explorer|taskmgr|obs64|steam|steamwebhelper|epicgameslauncher|eadesktop|battle\.net|nvidia app|powerpnt|winword|excel|claude|githubdesktop|pickerhost|credentialuibroker|credentialenrollmentmanager|consent|git-credential-manager|ntfy|fpsrunner|razer[^\\/]*|sbinput|sbwatch|sbpad|lghub|lghub_agent|ds4windows|rockstarservice|launcher|upc|galaxyclient|riotclientservices|nvidia overlay|nvidia share|nvcontainer|overwolf|overwolfbrowser|gamebar|gamebarftserver|xboxgamebar|xboxpcappft|gameoverlayui|gameoverlayui64|rtss|msiafterburner|medal|outplayed|amdow|radeonsoftware|discordoverlayhost|textinputhost|shellexperiencehost|searchhost|startmenuexperiencehost|vscodium|cursor|devenv|idea64|pycharm64|rider64|webstorm64|clion64|studio64|sublime_text|notepad\+\+|windowsterminal|wt|powershell|pwsh|cmd|conhost|mstsc|zoom|teams|ms-teams|slack|figma|obsidian|notion|onenote|outlook|olk|acrobat|acrord32|sumatrapdf|foxitpdfreader|applicationframehost|microsoft\.photos|photos|wmplayer|video\.ui|mpv|plex|kodi|wwahost|steelseriesgg|steelseriesggclient|steelseriesengine|steelseriessonar|icue|armourycrate|armoury crate|nahimicsvc64|muarrib|anki|blender|photoshop|afterfx|adobe premiere pro|resolve|audacity|winrar|7zfm|everything|powertoys|powertoys\.[a-z]+|lockapp|screenclippinghost|snippingtool|kairos|kairosoverlay|kairos[^\\/]*|streamlabs[^\\/]*|obs32|nvidia broadcast|parsecd|parsec|sunshine|moonlight|anydesk|teamviewer|wallpaper32|wallpaper64|wallpaperengine|lively|rainmeter|translucenttb|windhawk|f\.lux|flux)\.exe$/i; // overlays and Windows' own full-screen layers are never a game
 // the app's own processes go to "below normal" while paused, so the game always comes first
 function appPriority(low) {
   try {
@@ -4345,6 +4356,8 @@ ipcMain.handle('import:owned', async (_e, opts) => {
 // Tabs inside the app: open same-site popups in place, block the rest (mostly ads).
 // small fixes for the sites themselves (cut-off episode numbers, seasons without a number, server buttons): webfix.js
 let webFixCode = null;
+let adBlocker = null; const offHere = (wc) => { try { return !!adBlocker?.isOff(wc?.getURL()); } catch { return false; } }; const pageUrl = (d) => { try { return d.frame?.url && /^http/.test(d.frame.url) ? d.frame.url : d.referrer || d.webContents?.getURL() || ''; } catch { return d.referrer || ''; } };
+let noAdsCode = null; const noAds = () => { if (noAdsCode === null) try { noAdsCode = fs.readFileSync(path.join(__dirname, 'noads.js'), 'utf8'); } catch { noAdsCode = ''; } return noAdsCode; }, AD_SITE = /(^|\.)(youtube(-nocookie)?\.com|soundcloud\.com|deezer\.com|anghami\.com|spotify\.com|tidal\.com|audiomack\.com|pandora\.com|jiosaavn\.com|gaana\.com)$/i;
 const webFix = () => { if (webFixCode === null) { try { webFixCode = fs.readFileSync(path.join(__dirname, 'webfix.js'), 'utf8'); } catch { webFixCode = ''; } } return webFixCode; };
 // an address that looks like a video player ("site.com/e/abc", "/embed-abc.html"): a server you pick, not an ad
 const PLAYER_URL = /\/(e|v|d|f|embed|player|play|iframe|watch|stream|video)\/[\w%=.-]{3,}|\/embed-[\w-]+|\/(embed|player|iframe)[\w-]*\.(html?|php)|[?&](vid|video|file|embed)=/i;
@@ -4419,12 +4432,12 @@ app.on('web-contents-created', (_e, contents) => {
   // (Never contents.reload() here: loading a crashed tab again takes the whole app down with it)
   contents.on('render-process-gone', (_e2, d) => { if (d.reason !== 'clean-exit') { log('web: page crashed', d.reason); tell('gone:' + tabId); } });
   // full screen: permission for every frame as soon as it opens, and a player whose button is refused is stretched by the app instead
-  const prep = (f) => { try { if (!f || inCheck(f)) return; f.executeJavaScript(FS_PREP).catch(() => {}); if (isMusic(tabId)) return; f.executeJavaScript(DRM_JS).catch(() => {}); const l = lookOf.get(tabId); if (l) improve(f, l); } catch {} };
+  const prep = (f) => { try { if (!f || inCheck(f)) return; f.executeJavaScript(FS_PREP).catch(() => {}); if ((AD_SITE.test(hostName(f.url)) || (tabId === musicWcId && !musicCfg.native)) && contents.session !== session.fromPartition('persist:songs')) !offHere(contents) && f.executeJavaScript(noAds() + ';0').catch(() => {}); if (f !== contents.mainFrame && contents.session !== session.fromPartition('persist:songs')) { const o = !offHere(contents) && adBlocker?.page(f.url); if (o) { if (o.js.length) f.executeJavaScript("(()=>{if(window.__sbA)return;Object.defineProperty(window,'__sbA',{value:1});" + o.js.map((x) => `try{${x}\n}catch{}`).join('\n') + '})();0').catch(() => {}); if (o.css) f.executeJavaScript(`(()=>{const s=document.createElement('style');s.textContent=${JSON.stringify(o.css)};const a=()=>{const r=document.head||document.documentElement;r?r.append(s):setTimeout(a,50)};a()})()`).catch(() => {}); } } if (isMusic(tabId)) return; f.executeJavaScript(DRM_JS).catch(() => {}); const l = lookOf.get(tabId); if (l) improve(f, l); } catch {} };
   const tell = (w) => { try { mainWin?.webContents.send('web:fill', w); } catch {} };
   contents.on('did-frame-navigate', (_e2, _u, _c, _s, _main, pid, rid) => { try { prep(require('electron').webFrameMain.fromId(pid, rid)); } catch {} });
   contents.on('dom-ready', () => { try { for (const f of contents.mainFrame.framesInSubtree) prep(f); } catch {} });
   contents.on('did-navigate', () => fillOn.delete(tabId));
-  contents.on('console-message', (_e2, _l, m) => { if (m === '__sbdrm') return tell('drm'); const hv = /^__sbq:heavy:(\d+):([123])$/.exec(m); if (hv) return lookHeavy(Number(hv[1]), Number(hv[2])); const k = /^__sbfs:(on|off)$/.exec(m); if (k && Date.now() - lastInput < 4000) tell(k[1]); }); // (only right after you pressed something)
+  contents.on('console-message', (...a) => { const m = said(a).message; if (m === '__sbdrm') return tell('drm'); const hv = /^__sbq:heavy:(\d+):([123])$/.exec(m); if (hv) return lookHeavy(Number(hv[1]), Number(hv[2])); const k = /^__sbfs:(on|off)$/.exec(m); if (k && Date.now() - lastInput < 4000) tell(k[1]); }); // (only right after you pressed something)
   contents.on('before-input-event', (e, k) => {
     if (k.type !== 'keyDown') return;
     if (k.key === 'F11') { e.preventDefault(); tell('toggle'); } else if (k.key === 'Escape' && fillOn.has(tabId)) { e.preventDefault(); tell('off'); }
@@ -4621,15 +4634,15 @@ app.on('web-contents-created', (_e, contents) => {
     Menu.buildFromTemplate(t).popup();
   });
 });
-ipcMain.handle('clip:image', (_e, src) => { try { const { clipboard, nativeImage } = require('electron'); const img = /^data:/.test(src) ? nativeImage.createFromDataURL(src) : nativeImage.createFromPath(String(src).replace(/^file:\/+/, '')); if (img.isEmpty()) return false; clipboard.writeImage(img); return true; } catch { return false; } });
-ipcMain.handle('clip:write', (_e, text) => { try { require('electron').clipboard.writeText(String(text || '')); return true; } catch { return false; } });
+ipcMain.handle('clip:image', async (_e, src) => { try { const { nativeImage } = require('electron'); const img = /^data:/.test(src) ? nativeImage.createFromDataURL(src) : nativeImage.createFromPath(String(src).replace(/^file:\/+/, '')); if (img.isEmpty()) return false; await copyPicture(img); return true; } catch { return false; } });
+ipcMain.handle('clip:write', async (_e, text) => { try { await require('electron').clipboard.writeText(String(text || '')); return true; } catch { return false; } });
 // open the current page in the user's real browser (e.g. to pass a "verify you're human" check there)
 ipcMain.handle('web:openExternal', (_e, url) => { try { if (/^https?:\/\//i.test(String(url))) { shell.openExternal(String(url)); return true; } } catch {} return false; });
 
 // Only one Preview window: opening it again just brings the existing one to the front.
 const gotLock = !isSecondCopy;
 if (!gotLock) app.quit();
-const MAIN_FILES = ['main.js', 'preload.js', 'roms.js', 'modkit.js', 'bioskit.js', 'boot.js', 'remote.js', 'line.js', 'torrent.js', 'deals.js', 'webfix.js', 'quality.js', 'songs.js', 'songsrc.js', 'discord.js', 'keep.js'];
+const MAIN_FILES = ['main.js', 'spquiet.js', 'noads.js', 'adblock.js', 'adengine.js', 'adpre.js', 'engine.js', 'engineswap.js', 'preload.js', 'roms.js', 'modkit.js', 'bioskit.js', 'boot.js', 'remote.js', 'line.js', 'torrent.js', 'deals.js', 'webfix.js', 'quality.js', 'songs.js', 'songsrc.js', 'discord.js', 'keep.js'];
 const codeStamp = () => MAIN_FILES.map((f) => { try { return fs.statSync(path.join(SRC_DIR, f)).size + ':' + Math.round(fs.statSync(path.join(SRC_DIR, f)).mtimeMs / 1000); } catch { return 0; } }).join();
 function copyPageFiles() { // html / css / js / ps from the project folder into the running app
   if (path.resolve(SRC_DIR) === path.resolve(__dirname)) return;
@@ -4815,6 +4828,7 @@ app.whenReady().then(async () => {
       if (CHECK_URL.test(d.url)) return cb({}); // a real check always loads
       if (/^https:\/\/static\.doubleclick\.net\/instream\/ad_status\.js/.test(d.url)) return cb({}); // YouTube looks whether this small file loads (it shows no ad itself), and holds the video back when it doesn't
       let host = ''; try { host = new URL(d.url).hostname; } catch {}
+      if (offHere(d.webContents)) return cb({});
       if (isAd(host)) {
         if (d.resourceType === 'subFrame') {
           const mine = looksPlayer(d.url) && Date.now() - (lastTap.get(d.webContentsId) || 0) < 3000;
@@ -4823,11 +4837,26 @@ app.whenReady().then(async () => {
         }
         blockedN++; return cb({ cancel: true });
       }
+      if (d.resourceType !== 'subFrame' || !looksPlayer(d.url)) { const r = adBlocker?.ask(d, pageUrl(d)); if (r) { blockedN++; return cb(r); } } // (a video server's own frame is never stopped)
       cb({});
     });
     setInterval(() => { if (blockedN) { log('ad blocker: stopped', blockedN, 'ad requests in the last 10 min', JSON.stringify(seenTypes)); blockedN = 0; seenTypes = {}; } }, 600000);
     global.__adStats = () => ({ servers: blockSet.size, blocked: blockedN, types: seenTypes });
     ipcMain.handle('adblock:stats', () => global.__adStats());
+    // 🛡 Brave's lists on top (adblock.js): the engine is asked about the same kinds of requests, and about the few "xhr" ones whose address looks like an ad's
+    // (never the video's own pieces: each of those stopping by here made videos stutter)
+    const adb = adBlocker = require('./adblock')({ net, log, dir: path.join(app.getPath('userData'), 'adblock'), skip: (u) => isCheck(u) || CHECK_URL.test(u), ...(TEST_COPY && process.env.SB_LISTS ? JSON.parse(process.env.SB_LISTS) : {}) });
+    const adbLook = () => { if (!restState.game && !gamesRunning && (!adb.on || Date.now() > adbNext)) { adbNext = Date.now() + 6 * 3600e3; adb.refresh().catch(() => {}); } }; let adbNext = Date.now() + 60000; setTimeout(adbLook, 1500); setInterval(adbLook, 5 * 60000); // (never while you play)
+    const pre = (s) => { const f = path.join(__dirname, 'adpre.js'); if (s.registerPreloadScript) s.registerPreloadScript({ type: 'frame', id: 'sb-ads', filePath: f }); else s.setPreloads([...s.getPreloads(), f]); }; pre(wses);
+    // the songs' player stays as it was until YouTube really puts an ad in it: from then on its page gets the lists' fixes too (only those: no request of its is stopped).
+    // If a song then stands still around its first minute, that's YouTube holding it back, and they're taken away again for good
+    const SF = path.join(app.getPath('userData'), 'songs-ads.json'), sf = readJson(SF) || {}, sses = session.fromPartition('persist:songs'); let sfOn = false; const songsOn = () => { if (!sfOn) { sfOn = true; pre(sses); } }; if (sf.on) songsOn();
+    ipcMain.on('songs:ad', (_e, what, v) => { if (what === 'ad' && !sf.on && !sf.no) { sf.on = Date.now(); writeJson(SF, sf); songsOn(); log("songs: an ad got in, the player gets Brave's fixes from the next song"); } if (what === 'stuck' && sf.on && v > 50 && v < 66) { sf.on = 0; sf.no = Date.now(); writeJson(SF, sf); log('songs: stopped at', Math.round(v), 's, the fixes are taken away'); } });
+    ipcMain.on('adblock:page', (e) => { let o = null; try { const u = e.senderFrame?.url || e.sender.getURL(), s = e.sender.session === sses; o = s && (!sf.on || !/^https:\/\/music\.youtube\.com\//.test(u)) ? null : adb.page(u); if (o && s) o = { js: o.js, css: '', only: true }; } catch {} e.returnValue = o; });
+    ipcMain.handle('adblock:names', (e, _u, n) => (e.sender.session === wses ? adb.names(e.senderFrame?.url, n) : ''));
+    ipcMain.handle('adblock:off', (_e, u, flip) => (flip ? adb.toggle(u) : { off: adb.isOff(u) }));
+    // SoundCloud asks for its ads at one address: that question isn't sent. (Only SoundCloud's own requests are looked at, so YouTube's page in the songs' session stays as it is)
+    for (const s of [wses, sses]) s.webRequest.onBeforeSendHeaders({ urls: ['*://*.soundcloud.com/*', ...(s === wses ? ['*://*/*vast*', '*://*/*vmap*', '*://*/*preroll*', '*://*/*/ads?*', '*://*/*/ads/*', '*://*/*audio-ad*', '*://*.doubleclick.net/*', '*://*.googlesyndication.com/*'] : [])] }, (d, cb) => { const u = new URL(d.url); if (s === wses && d.resourceType === 'xhr' && !offHere(d.webContents) && adb.ask(d, pageUrl(d))) { blockedN++; return cb({ cancel: true }); } if (/^\/audio-ads?\b/.test(u.pathname) || u.hostname === 'promoted.soundcloud.com') { log('ad blocker: SoundCloud ad stopped'); return cb({ cancel: true }); } cb({ requestHeaders: d.requestHeaders }); });
     // sites see a normal Chrome browser: some video servers refuse to play inside anything that says "Electron"
     const ua = wses.getUserAgent().replace(/\s+(Electron|silver-bullet|Silver Bullet|preview)\/[^\s]+/gi, '');
     wses.setUserAgent(ua);

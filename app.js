@@ -2566,6 +2566,10 @@ function openWeb(item, go) { // go: starts playing by itself
   $('#wvBack').onclick = nav(() => wv.canGoBack() && wv.goBack());
   $('#wvFwd').onclick = nav(() => wv.canGoForward() && wv.goForward());
   $('#wvReload').onclick = nav(() => wv.reload());
+  // the ad blocker, for this site only
+  const shieldTag = (r) => { const b = $('#wvShield'); if (b) { b.querySelector('em').textContent = r?.off ? 'مطفي هنا' : 'شغّال'; b.classList.toggle('on', !!r?.off); } }, shieldUrl = () => { try { return wv.getURL(); } catch { return ''; } };
+  $('#wvMore').onpointerdown = () => { pv.adsOff?.(shieldUrl()).then(shieldTag).catch(() => {}); };
+  $('#wvShield').onclick = async () => { const r = await pv.adsOff?.(shieldUrl(), true).catch(() => null); if (!r) return; shieldTag(r); toast(r.off ? 'وقّفت الحاجب لهالموقع، أفتحه من جديد' : 'رجّعت الحاجب لهالموقع', 3500); $('#wvReload').click(); };
   $('#wvHome').onclick = () => goTo(siteNow(item.target));
   $('#wvExternal') && ($('#wvExternal').onclick = () => { let u = ''; try { u = wv.getURL(); } catch {} if (!/^https?:/i.test(u)) return toast('ما فيه صفحة أفتحها'); pv.openExternal(u); toast('🌐 فتحتها في متصفحك — كمّل التحقق هناك'); });
   $('#wvZoom').onclick = () => {

@@ -49,7 +49,7 @@
     S.title = r.title; if (!st.on) { pv.spReal('set', false); } if (at > 3) pv.spReal('seek', at); const hear = (r) => { const ad = /^(advertisement|spotify|إعلان)\b/i.test(r.title || '') || (!r.artist && r.title !== S.title && r.dur < 45), p = (r.pos || 0) + (r.playing && r.updated ? Math.max(0, Date.now() - r.updated) / 1000 : 0), was = st.on;
       if (!ad && r.title !== S.title) { if (st.pos < 5 && !S.seen) { S.title = r.title; } else return ended(); } if (!ad && p > 5) S.seen = true;
       if (!ad && S.seen && r.dur > 5 && (p >= r.dur - 1 || (!r.playing && p >= r.dur - 2.5))) return ended();
-      Object.assign(st, { on: r.playing, wait: false, pos: Math.min(p, r.dur || p), dur: r.dur || c.d || 0, at: Date.now(), ad, skip: false }); if (r.playing && !ad) { bad = 0; heardAt ||= Date.now(); } else if (heardAt) { heard += (Date.now() - heardAt) / 1000; heardAt = 0; }
+      Object.assign(st, { on: r.playing, wait: false, pos: Math.min(p, r.dur || p), dur: r.dur || c.d || 0, at: Date.now(), ad, adAt: ad ? st.adAt || Date.now() : 0, skip: false }); if (r.playing && !ad) { bad = 0; heardAt ||= Date.now(); } else if (heardAt) { heard += (Date.now() - heardAt) / 1000; heardAt = 0; }
       if (was !== r.playing) { tellApp(); keepQ(); } if (r.playing && r.dur - p < 32 && r.dur - p > 1) prepare(); paint(); };
     hear({ ...r, pos: at > 3 ? at : r.pos }); pv.setVolume(D().vol); clearInterval(S.t); S.t = setInterval(window.keepAwake(async () => { if (S.busy || sp !== S) return; S.busy = true; const r = await pv.spReal('get').catch(() => null); S.busy = false; if (sp !== S) return; if (!r?.ok || r.none) { if (++S.miss > 8) { spStop(true); st.on = false; paint(); tellApp(); } return; } S.miss = 0; hear(r); }), 1000);
   }
@@ -134,10 +134,11 @@
   function heardFrom(m) {
     if (away) return;
     const c = cur(); if (m.e === 'key') return key(m.k); if (m.e === 'vol') { if (D().vol !== m.vol) { D().vol = m.vol; save(); } return paintVol(); }
+    if (m.e === 'ad') { pv.log(`songs: an ad came with ${m.v}, gone after ${(m.ms / 1000).toFixed(1)}s`); if (/^[\w-]{11}$/.test(m.v || '')) pv.songsAd?.('ad'); return; }
     if (m.e === 'nosound') { pv.log('songs: sound tools off, ' + m.why); return; }
     if (!c || m.v !== playV(c)) return;
     if (m.e === 'st') {
-      m = held(m); const was = st.on; Object.assign(st, { on: m.on, wait: m.wait, pos: m.pos, dur: m.dur || st.dur || c.d || 0, at: Date.now(), ad: m.ad, skip: m.skip });
+      m = held(m); const was = st.on; Object.assign(st, { on: m.on, wait: m.wait, pos: m.pos, dur: m.dur || st.dur || c.d || 0, at: Date.now(), ad: m.ad, adAt: m.ad ? st.adAt || Date.now() : 0, skip: m.skip });
       if (m.on && !m.wait && !m.ad && m.pos > 1) bad = 0;
       if (m.dur > 1 && !m.ad && m.v === c.v && Math.abs((c.d || 0) - m.dur) > 1) c.d = Math.round(m.dur);
       if (m.on && !m.wait && !m.ad) heardAt ||= Date.now(); else if (heardAt) { heard += (Date.now() - heardAt) / 1000; heardAt = 0; }
@@ -146,6 +147,7 @@
       return paint();
     }
     if (m.e === 'stuck') { // it went quiet in the middle: a fresh page, at the same second
+      if (/^[\w-]{11}$/.test(m.v)) pv.songsAd?.('stuck', m.pos);
       if (stuck.v !== m.v) stuck = { v: m.v, n: 0 }; if (++stuck.n > 3) { stuck.n = 0; return failed('ما اشتغلت'); } pv.log(`songs: ${m.v} stood still at ${Math.round(m.pos)}, opened again`); resumeAt = holdAt || m.pos; holdOn(resumeAt); fresh(m.v); return;
     }
     if (m.e === 'end') return ended();
@@ -638,7 +640,7 @@
     const r = $$('.tn-bar input'), d = st.dur || cur()?.d || 0, p = drag ? Number(r.value) : pos(); r.max = Math.max(1, d); if (!drag) r.value = p; r.style.setProperty('--p', (d ? p / d * 100 : 0) + '%');
     if (D().skin === 'cd') { const at = (d ? Math.min(1, p / d) : 0).toFixed(3), g = $$('.tn-armg'); if (g._at !== at) { g._at = at; g.style.setProperty('--at', at); } }
     const [a, b] = root.querySelectorAll('.tn-bar span'); const ta = fmtClock(p), tb = fmtClock(d); if (a.textContent !== ta) a.textContent = ta; if (b.textContent !== tb) b.textContent = tb;
-    const em = $$('.tn-bar em'), t = st.ad && st.on ? 'إعلان من يوتيوب، ثواني وتبدأ' : ''; const key = t + st.skip; if (em.dataset.k !== key) { em.dataset.k = key; em.innerHTML = t ? esc(t) + (st.skip ? ' <button class="btn ghost sm" data-act="skipad">تخطي</button>' : '') : ''; }
+    const em = $$('.tn-bar em'), t = st.ad && st.on && Date.now() - (st.adAt || 0) > 3000 ? (sp ? 'إعلان في سبوتيفاي، كتمت صوته لين يخلص' : 'إعلان، ثواني وتبدأ') : ''; const key = t + st.skip; if (em.dataset.k !== key) { em.dataset.k = key; em.innerHTML = t ? esc(t) + (st.skip ? ' <button class="btn ghost sm" data-act="skipad">تخطي</button>' : '') : ''; }
     if (nowTab === 'lyr') lyricNow(p); lineNow(p);
   }
   const setVol = (v) => { D().vol = Math.max(0, Math.min(100, v)); js(`vol(${D().vol / 100})`); paintVol(); clearTimeout(setVol.t); setVol.t = setTimeout(save, 600); };
@@ -978,6 +980,6 @@
   };
   if (!window.SOLO) for (const [n, k] of [['act', 'act'], ['setVol', 'vol'], ['play', 'play'], ['spotify', 'spotify'], ['find', 'find'], ['importLink', 'importLink'], ['link', 'link'], ['links', 'links'], ['blend', 'blend'], ['popOut', 'popOut']]) { const f = window.Tunes[n]; window.Tunes[n] = (...a) => { if (!away) return f(...a); if (n === 'setVol') D().vol = a[0]; pv.soloCmd('do', k, ...(n === 'act' || n === 'importLink' || n === 'blend' || n === 'popOut' ? a.slice(0, n === 'act' ? 1 : 0) : JSON.parse(JSON.stringify(a)))); }; }
   Object.assign(window.Tunes, { root, panel, solo, openSolo, away: () => away, sentLists: () => away && pv.soloCmd('do', 'lists', JSON.parse(JSON.stringify(data.ytLists || []))) });
-  applySkin();
   pv.onMusicKey?.((k) => { if (on()) key(k); });
+  const firstSkin = () => (typeof data !== 'undefined' && data ? applySkin() : setTimeout(firstSkin, 50)); firstSkin(); // (newer Electrons get here before what you saved was read)
 })();

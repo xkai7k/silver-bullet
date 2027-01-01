@@ -7,6 +7,7 @@ const hook = function () {
   HTMLMediaElement.prototype.play = function () { els.add(this); if (window.__sbVol != null) try { this.volume = window.__sbVol; } catch {} return play.apply(this, arguments); };
   if (ms) { const set = ms.setActionHandler.bind(ms); ms.setActionHandler = (k, f) => { act[k] = f; return set(k, f); }; }
   const all = () => [...new Set([...els, ...document.querySelectorAll('audio,video')])].filter((e) => e.src || e.currentSrc || e.srcObject);
+  window.__sbMedia = all; // (noads.js looks here: some players keep theirs off the page)
   const cur = () => { const l = all(); return l.find((e) => !e.paused && !e.muted) || l.find((e) => !e.paused) || l.sort((a, b) => (b.currentTime || 0) - (a.currentTime || 0))[0] || null; };
   const press = (sel) => { for (const s of sel) { const b = document.querySelector(s); if (b && !b.disabled) { b.click(); return true; } } return false; };
   const NEXT = ['.ytmusic-player-bar.next-button', '.ytp-next-button', '.skipControl__next', '[data-testid="next_track_button"]', '[aria-label="Next" i]', '[aria-label^="Next " i]', '[title="Next" i]', '[aria-label*="التالي"]', '[class*="next" i][role="button"]'];

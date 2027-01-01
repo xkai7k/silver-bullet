@@ -2,6 +2,7 @@
 //   list               → JSON: the speakers' volume + every app that plays sound (volume, mute, how loud right now)
 //   vol KEY 0..1       set an app's volume (KEY = its program path, lower case; every window of that program follows)
 //   mute KEY 0|1       mute / unmute an app
+//   hush NAME 1|0|2    a program ("spotify") silent on every speaker and headset, and back again; one you muted yourself stays muted (2: back whatever happened)
 //   mvol 0..1          the main volume;  mmute 0|1  mute everything
 //   mic t|0|1          the microphone: toggle / unmute / mute (answers whether it's muted now);  micvol 0..1  its level
 // It only talks to Windows' own volume controls (the same ones as the Volume Mixer), and quits when Silver Bullet closes.
@@ -17,9 +18,11 @@ using System.Text;
 
 [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 interface IMMDeviceEnumerator {
-  [PreserveSig] int EnumAudioEndpoints(int dataFlow, int stateMask, out IntPtr devices);
+  [PreserveSig] int EnumAudioEndpoints(int dataFlow, int stateMask, out IMMDeviceCollection devices);
   [PreserveSig] int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice endpoint);
 }
+[ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IMMDeviceCollection { [PreserveSig] int GetCount(out int n); [PreserveSig] int Item(int i, out IMMDevice d); }
 [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 interface IMMDevice {
   [PreserveSig] int Activate(ref Guid iid, int clsCtx, IntPtr activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object iface);
@@ -190,6 +193,24 @@ class SbAudio {
     return "{\"ok\":" + (n > 0 ? "true" : "false") + "}";
   }
 
+  // every speaker and headset: the program can play on another one than the default (SteelSeries Sonar)
+  static HashSet<string> hushed = new HashSet<string>();
+  static string Hush(string name, string how) {
+    var en = (IMMDeviceEnumerator)(new MMDeviceEnumeratorCo()); IMMDeviceCollection col; int c, n = 0;
+    if (en.EnumAudioEndpoints(0, 1, out col) != 0 || col == null) return "{\"ok\":false}"; col.GetCount(out c);
+    for (int i = 0; i < c; i++) {
+      IMMDevice dev; if (col.Item(i, out dev) != 0 || dev == null) continue;
+      foreach (var a in Apps(dev)) {
+        if (a.path == "" || !Path.GetFileNameWithoutExtension(a.path).Equals(name, StringComparison.OrdinalIgnoreCase)) continue;
+        string id = i + "|" + a.key; n++;
+        if (how == "1") { if (a.mute) continue; hushed.Add(id); foreach (var v in a.vols) v.SetMute(true, ref ctx); }
+        else if (how == "2" || hushed.Contains(id)) foreach (var v in a.vols) v.SetMute(false, ref ctx);
+      }
+    }
+    if (how != "1" && n > 0) hushed.Clear();
+    return "{\"ok\":" + (n > 0 ? "true" : "false") + "}";
+  }
+
   [MTAThread]
   static void Main() {
     Console.OutputEncoding = new UTF8Encoding(false);
@@ -206,6 +227,7 @@ class SbAudio {
           if (ep == null) outp = "{\"ok\":false}";
           else { if (cmd == "mvol") ep.SetMasterVolumeLevelScalar(Clamp(rest), ref ctx); else ep.SetMute(rest.Trim() == "1", ref ctx); outp = "{\"ok\":true}"; }
         }
+        else if (cmd == "hush") { var q = rest.Split(' '); outp = q.Length == 2 ? Hush(q[0], q[1]) : "{\"ok\":false}"; }
         else if (cmd == "micvol") {
           var dev = Endpoint(1, 0); var ep = dev == null ? null : Act<IAudioEndpointVolume>(dev, IID_EpVol);
           if (ep == null) outp = "{\"ok\":false}"; else { ep.SetMasterVolumeLevelScalar(Clamp(rest), ref ctx); outp = "{\"ok\":true}"; }

@@ -11,6 +11,8 @@ if not exist "%SRC%main.js" goto notExtracted
 
 where node >nul 2>nul
 if errorlevel 1 goto noNode
+node -e "process.exit(process.versions.node.split('.')[0]<22?1:0)"
+if errorlevel 1 goto noNode
 
 echo.
 echo  [1/3] Copying Silver Bullet...
@@ -22,6 +24,8 @@ cd /d "%RUN%"
 if exist "node_modules\electron\dist\electron.exe" goto start
 echo  [2/3] Downloading Electron - first time only, needs internet, about 100 MB...
 call npm install --no-audit --no-fund
+rem (newer Electrons don't come with npm install, they're fetched by their own step)
+if not exist "node_modules\electron\dist\electron.exe" node "node_modules\electron\install.js"
 if not exist "node_modules\electron\dist\electron.exe" goto installFailed
 
 :start
@@ -45,7 +49,7 @@ exit /b 1
 
 :noNode
 echo.
-echo  [!] Node.js is needed - install it once.
+echo  [!] Node.js 22 or newer is needed - install it once.
 echo  Opening nodejs.org: download the LTS version, install it with Next...Next,
 echo  then double-click Start.bat again.
 start "" https://nodejs.org

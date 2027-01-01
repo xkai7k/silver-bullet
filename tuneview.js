@@ -11,12 +11,20 @@ const hook = function () {
     // its page already takes the sound through a node of its own, and a player can only have one: the page gets a stand-in, and the app's chain sits between the two
     const take = AudioContext.prototype.createMediaElementSource; AudioContext.prototype.createMediaElementSource = function (el) { const src = take.call(this, el), tap = this.createGain(); src.connect(tap); try { Object.defineProperty(tap, 'mediaElement', { value: el }); } catch {} el.__sbSrc = { c: this, src, tap }; return tap; }; SC_take = take;
     let tapped = 0; const born = Date.now(), want_ = (on) => { if (!a) { if (!on) return; const b = btn(); if (site ? b && Date.now() - tapped > 5000 : Date.now() - born > 5000) { tapped = Date.now(); b?.click(); } return; } if (a.paused === on) { btn()?.click(); setTimeout(() => { if (a.paused === on) on ? play.call(a).catch(() => {}) : a.pause(); }, 250); } };
-    SC = { asks: () => (own ? !!document.querySelector('audio')?.error : !!site && !a && !!document.querySelector('.auth-modal')), classList: { contains: () => false }, addEventListener() {}, querySelector: () => a, unMute() {}, setPlaybackQualityRange() {}, getVideoData: () => ({ video_id: id }), loadVideoById(o) { seek = o.startSeconds || 0; if (a && a.duration) { a.currentTime = seek; seek = 0; } want_(true); },
+    SC = { asks: () => (own ? !!document.querySelector('audio')?.error : !!site && !a && !!document.querySelector('.auth-modal')), classList: { contains: (c) => c === 'ad-showing' && scAd() }, addEventListener() {}, querySelector: () => a, unMute() {}, setPlaybackQualityRange() {}, getVideoData: () => ({ video_id: id }), loadVideoById(o) { seek = o.startSeconds || 0; if (a && a.duration) { a.currentTime = seek; seek = 0; } want_(true); },
       getPlayerState: () => (!a ? -1 : played && a.paused && !(a.duration > 0) ? 0 : a.paused ? 2 : a.readyState < 3 ? 3 : 1), getCurrentTime: () => a?.currentTime || 0, getDuration: () => (a?.duration > 0 && isFinite(a.duration) ? a.duration : 0), playVideo: () => want_(true), pauseVideo: () => want_(false), seekTo(t) { if (a) a.currentTime = t; else seek = t; }, setVolume(v) { vol_ = v / 100; fix(); }, setPlaybackRate(x) { rate_ = x; fix(); }, getPlaybackRate: () => rate_ };
   }
+  // SoundCloud's own ads come through the same player: short, and not as long as the song that was asked for (or it says so itself)
+  let adK = '', adT = 0, adStop = 0, notAd = ''; const scAd = () => {
+    const a = SC && SC.querySelector(); if (!a || own || !(a.duration > 0) || !isFinite(a.duration)) { adK = ''; return false; }
+    if (!/^\s*(advertisement|ads?|sponsored)\s*$/i.test(navigator.mediaSession?.metadata?.title || '') && !(cur?.d > 70 && a.duration <= 65)) { adK = ''; return false; }
+    const k = (a.currentSrc || '') + a.duration; if (k === notAd) return false; if (k !== adK) { adK = k; adT = Date.now(); adStop = 0; }
+    if (!a.paused) adStop = 0; else if (!want) adStop = 0; else if (!adStop) adStop = Date.now(); else if (Date.now() - adStop > 4000) { notAd = k; return false; } // (nothing came after it: it was the song itself, a short piece of it)
+    return Date.now() - adT > 300; // (a moment first: a song's length can take a while to be known)
+  };
   // ads: they're listed inside the answer that describes the song. The list is taken out before the player reads it
   const AD = ['adPlacements', 'playerAds', 'adSlots', 'adBreakHeartbeatParams'];
-  const clean = (o) => { try { if (o && typeof o === 'object') for (const x of [o, o.playerResponse, o.response]) if (x && typeof x === 'object') for (const k of AD) if (k in x) delete x[k]; } catch {} return o; };
+  const clean = (o) => { try { if (o && typeof o === 'object') for (const y of Array.isArray(o) ? o.slice(0, 20) : [o]) if (y && typeof y === 'object') for (const x of [y, y.playerResponse, y.response, y.response?.playerResponse]) if (x && typeof x === 'object') for (const k of AD) if (k in x) delete x[k]; } catch {} return o; };
   const parse = JSON.parse; JSON.parse = function () { return clean(parse.apply(this, arguments)); };
   const rj = Response.prototype.json; Response.prototype.json = function () { return rj.apply(this, arguments).then(clean); };
   let first; try { Object.defineProperty(window, 'ytInitialPlayerResponse', { configurable: true, get: () => first, set: (v) => { first = clean(v); } }); } catch {}
@@ -29,6 +37,16 @@ const hook = function () {
   const skip = () => document.querySelector('.ytp-skip-ad-button, .ytp-ad-skip-button-modern, .ytp-ad-skip-button');
   const quality = (p) => { try { p.setPlaybackQualityRange(clip ? 'hd1080' : 'small', clip ? 'hd1080' : 'small'); } catch {} };
   const loud = (p) => { try { p.unMute(); p.setVolume(Math.round(vol * mult * low)); } catch {} };
+  // an ad that still gets through: silent, and over at once, also while the song waits for its turn. (cur.d is the song's own length: when that's what is on, it's never jumped)
+  let adOn = 0;
+  const noAd = () => {
+    const p = mp(); if (!p) return; const v = p.querySelector('video'); if (!v) return;
+    if (isAd(p)) {
+      if (!adOn) adOn = Date.now(); if (!v.muted) v.muted = true; skip()?.click(); const d = v.duration; if (!(d > 0) || !isFinite(d) || v.paused || (cur?.d && Math.abs(d - cur.d) <= 2)) return;
+      if (v.playbackRate !== 16) try { v.playbackRate = 16; } catch {} if (cur?.d && d < 400 && d - v.currentTime > .4) v.currentTime = d - .1;
+    } else if (adOn) { say({ e: 'ad', v: cur?.v, ms: Date.now() - adOn }); adOn = 0; v.muted = false; try { v.playbackRate = rate; } catch {} loud(p); }
+  };
+  setInterval(noAd, 100);
   // somebody is talking: the song steps back quickly, and comes back slowly when they're done
   let low = 1, lowTo = 1; setInterval(() => { if (low === lowTo) return; low = lowTo < low ? Math.max(lowTo, low - .16) : Math.min(lowTo, low + .045); const p = mp(); if (p) loud(p); }, 50);
   // a soft change from song to song: down over the last seconds, up over the first one
