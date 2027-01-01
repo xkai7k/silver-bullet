@@ -3,9 +3,9 @@
 (() => {
   const FONTS = {
     glass: ['tajawal'], aero: ['cairo'], wood: ['mirza', 'almarai'], jazz: ['cinzel', 'aref-ruqaa'],
-    neon: ['orbitron', 'cairo'], calm: ['almarai'], classic: [], cyber: ['orbitron', 'changa'], miami: ['lalezar', 'cairo'],
+    neon: ['orbitron', 'cairo', 'vt323'], calm: ['almarai'], classic: [], cyber: ['orbitron', 'changa', 'vt323'], miami: ['lalezar', 'cairo', 'pacifico'],
     farm: ['baloo-bhaijaan-2'], blocks: ['changa'], arcade: ['press-start-2p', 'lemonada'], souls: ['cinzel', 'rakkas'],
-    pirate: ['marhey', 'cairo'], najdi: ['el-messiri'], vintage: ['amiri'], night: ['vt323', 'changa'],
+    pirate: ['marhey', 'cairo', 'cinzel'], najdi: ['el-messiri'], vintage: ['amiri', 'cinzel'], night: ['vt323', 'changa'],
     wizard: ['cinzel', 'amiri'], plain: [], plaindark: [],
   };
   const have = new Set();

@@ -53,18 +53,18 @@
   const inBacklog = (i) => !i.finished && !(data.missing || []).includes(i.id) && !/launcher$/i.test(i.name) && !APP_LIKE.test(i.name) && !endless(i) && (!!i.backlog || (started(i) && (!i.lastPlayed || Date.now() - i.lastPlayed > 14 * DAY)));
   const since = (t) => { if (!t) return ''; const d = Math.floor((Date.now() - t) / DAY); return d < 1 ? 'اليوم' : d === 1 ? 'أمس' : d < 30 ? `قبل ${cnt(d, 'يوم')}` : d < 60 ? 'قبل شهر' : d < 90 ? 'قبل شهرين' : d < 365 ? `قبل ${Math.floor(d / 30)} ${Math.floor(d / 30) < 11 ? 'شهور' : 'شهر'}` : 'قبل أكثر من سنة'; };
   function openBacklog() {
-    let dlg = document.getElementById('backlogDlg'); if (!dlg) { dlg = document.createElement('dialog'); dlg.id = 'backlogDlg'; dlg.className = 'gl-dlg'; document.body.appendChild(dlg); dlg.onclick = (e) => { if (e.target === dlg) dlg.close(); }; }
+    let dlg = document.getElementById('backlogDlg'); if (!dlg) { dlg = document.createElement('dialog'); dlg.id = 'backlogDlg'; dlg.className = 'bk-dlg'; document.body.appendChild(dlg); dlg.onclick = (e) => { if (e.target === dlg) dlg.close(); }; }
     const all = games(), mine = all.filter(inBacklog).sort((a, b) => (b.lastPlayed || 0) - (a.lastPlayed || 0) || playMinutes(b) - playMinutes(a)), away = all.filter((i) => !i.finished && started(i) && endless(i)).length;
-    dlg.innerHTML = `<div class="gl-head"><h2>ما كمّلتها</h2><small>${mine.length ? cnt(mine.length, 'لعبة') : ''}</small><span class="spacer"></span><button class="btn ghost icon round" data-x title="إغلاق (Esc)">${ICO('x')}</button></div>
-      <div class="gl-list">${mine.map((i) => `<div class="gl-row" data-id="${esc(i.id)}"><button class="gl-open" title="افتح صفحتها">${coverHtml(i, 'gl-cov')}<span class="gl-tx"><b dir="auto">${esc(niceName(i.name))}</b><small>${[playMinutes(i) ? fmtTime(playMinutes(i)) : '', since(i.lastPlayed), ...label(i).split('، ')].filter(Boolean).map((t) => `<span>${esc(t)}</span>`).join(' • ')}</small></span></button>
-        <button class="btn ghost sm" data-done>${ICO('check')}<span>خلّصتها</span></button><button class="btn ghost sm" data-go>${ICO('play')}<span>كمّل</span></button></div>`).join('') || `<div class="gl-none">${ICO('flag')}<b>ما عندك لعبة واقفة</b><span>أي لعبة لها نهاية وتتركها أسبوعين تطلع هنا</span></div>`}</div>
-      ${away ? `<div class="gl-foot"><span>ألعاب الأونلاين اللي ما لها نهاية ما تنحسب هنا</span><button class="btn ghost sm" data-online>${ICO('globe')}<span>شوفها</span></button></div>` : ''}`;
+    dlg.innerHTML = `<div class="bk-head"><h2>ما كمّلتها</h2><small>${mine.length ? cnt(mine.length, 'لعبة') : ''}</small><span class="spacer"></span><button class="btn ghost icon round" data-x title="إغلاق (Esc)">${ICO('x')}</button></div>
+      <div class="bk-list">${mine.map((i) => `<div class="bk-row" data-id="${esc(i.id)}"><button class="bk-open" title="افتح صفحتها">${coverHtml(i, 'bk-cov')}<span class="bk-tx"><b dir="auto">${esc(niceName(i.name))}</b><small>${[playMinutes(i) ? fmtTime(playMinutes(i)) : '', since(i.lastPlayed), ...label(i).split('، ')].filter(Boolean).map((t) => `<span>${esc(t)}</span>`).join(' • ')}</small></span></button>
+        <button class="btn ghost sm" data-done>${ICO('check')}<span>خلّصتها</span></button><button class="btn ghost sm" data-go>${ICO('play')}<span>كمّل</span></button></div>`).join('') || `<div class="bk-none">${ICO('flag')}<b>ما عندك لعبة واقفة</b><span>أي لعبة لها نهاية وتتركها أسبوعين تطلع هنا</span></div>`}</div>
+      ${away ? `<div class="bk-foot"><span>ألعاب الأونلاين اللي ما لها نهاية ما تنحسب هنا</span><button class="btn ghost sm" data-online>${ICO('globe')}<span>شوفها</span></button></div>` : ''}`;
     wireImages(dlg);
     dlg.querySelector('[data-x]').onclick = () => dlg.close();
     dlg.querySelector('[data-online]')?.addEventListener('click', () => { dlg.close(); open(); });
-    dlg.querySelectorAll('.gl-row').forEach((r) => {
+    dlg.querySelectorAll('.bk-row').forEach((r) => {
       const f = findItem(r.dataset.id); if (!f) return;
-      r.querySelector('.gl-open').onclick = () => { dlg.close(); window.openDetail ? openDetail(f.item) : launchItem(f.item); };
+      r.querySelector('.bk-open').onclick = () => { dlg.close(); window.openDetail ? openDetail(f.item) : launchItem(f.item); };
       r.querySelector('[data-go]').onclick = () => { dlg.close(); launchItem(f.item); };
       const d = r.querySelector('[data-done]'); d.onclick = () => { const on = !f.item.finished; if (on) f.item.finished = true; else delete f.item.finished; save(); r.classList.toggle('done', on); d.innerHTML = on ? `${ICO('undo')}<span>تراجع</span>` : `${ICO('check')}<span>خلّصتها</span>`; };
     });
@@ -87,5 +87,7 @@
     } finally { busy = false; }
   }
   setTimeout(fill, 26000); setInterval(fill, 60 * 60 * 1000); // (only games that came in since: nothing is asked twice)
-  window.Online = { modes, withOthers, endless, inBacklog, list, bar, wire, open, menu, label, fill, openBacklog };
+  // what each theme writes on a game's card (cards.css): its number on the shelf, and your minutes as a bounty, a score or souls
+  const card = (i, m) => { let h = 7; for (const c of String(i.id)) h = (h * 31 + c.charCodeAt(0)) % 997; const f = (n) => n.toLocaleString('en-US'); return `data-no="${String(h + 1).padStart(3, '0')}" data-score="${String(m * 10).padStart(6, '0')}" data-souls="${f(m)}" data-bounty="${m ? f(m * 1000) : '???'}"`; };
+  window.Online = { card, modes, withOthers, endless, inBacklog, list, bar, wire, open, menu, label, fill, openBacklog };
 })();

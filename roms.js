@@ -8,6 +8,7 @@ const kit = require('./modkit');
 const ROM_EXT = /\.(sg|ngp|ngc|ws|wsc|a78|lnx|j64|jag|sgx|nes|fds|unf|sfc|smc|gb|gbc|gba|n64|z64|v64|nds|3ds|cci|cxi|md|gen|smd|sms|gg|32x|pce|a26|cso|pbp|rvz|wbfs|gcz|wia|gcm|ciso|wua|wud|wux|gdi|cdi|xex|iso|cue|chd|m3u|nsp|xci|nsz|xcz)$/i;
 const ARCHIVE = /\.(zip|7z|rar)$/i;
 const bk = require('./bioskit');
+const { retroNames, readChd, NUMBER } = require('./retronames');
 const BUSY = /\.(crdownload|part|tmp|download|opdownload)$/i;
 
 const CONSOLES = {
@@ -117,7 +118,8 @@ function notMegaDrive(file) {
 }
 function classify(file) {
   const ext = path.extname(file).slice(1).toLowerCase();
-  if (/[\\/]PS3_GAME[\\/]USRDIR[\\/]EBOOT\.BIN$/i.test(file)) return 'ps3'; // a PS3 game folder: RPCS3 starts it from its EBOOT.BIN
+  if (isRpx(file)) return 'wiiu';
+  if (isPs3(file)) return 'ps3'; // a PS3 game folder: RPCS3 starts it from its EBOOT.BIN
   if (bk.isBios(file)) return null; // the console's own file (it says "Sony Computer Entertainment" inside, so it used to pass for a PS1 game)
   if (ext === 'md' && notMegaDrive(file)) return null; // README.md / notes, not a Mega Drive game
   if (BY_EXT[ext]) return BY_EXT[ext];
@@ -140,18 +142,21 @@ function classify(file) {
   }
   return null;
 }
+// Games that are a folder: a Wii U one starts from code\<name>.rpx, a PS3 one from USRDIR\EBOOT.BIN (with PS3_GAME around it on a disc, without it from the store)
+const isRpx = (f) => /[\\/]code[\\/][^\\/]+\.rpx$/i.test(f);
+const isPs3 = (f) => { if (!/[\\/]USRDIR[\\/]EBOOT\.BIN$/i.test(f)) return false; if (/[\\/]PS3_GAME[\\/]/i.test(f)) return true; return /^(HG|DG)$/.test(sfoTitle(path.join(path.dirname(path.dirname(f)), 'PARAM.SFO'), 'CATEGORY') || ''); }; // (GD is only a game's update)
 // Which file in a folder is "the game" (a .cue rather than its .bin tracks, the first disc of an .m3u...)
 // A PS3 game's name lives in its PARAM.SFO
-function sfoTitle(file) {
+function sfoTitle(file, key = 'TITLE') {
   try {
-    const b = fs.readFileSync(file);
+    const b = Buffer.isBuffer(file) ? file : fs.readFileSync(file);
     if (b.readUInt32LE(0) !== 0x46535000) return null;
     const keys = b.readUInt32LE(8), vals = b.readUInt32LE(12), n = b.readUInt32LE(16);
     for (let i = 0; i < n; i++) {
       const e = 20 + i * 16;
       const kOff = b.readUInt16LE(e), len = b.readUInt32LE(e + 4), vOff = b.readUInt32LE(e + 12);
       const kEnd = b.indexOf(0, keys + kOff);
-      if (b.toString('utf8', keys + kOff, kEnd) === 'TITLE') return b.toString('utf8', vals + vOff, vals + vOff + len).replace(/\0[\s\S]*$/, '').replace(/[™®]/g, '').replace(/\s*[\r\n]+\s*/g, ' ').trim();
+      if (b.toString('utf8', keys + kOff, kEnd) === key) return b.toString('utf8', vals + vOff, vals + vOff + len).replace(/\0[\s\S]*$/, '').replace(/[™®]/g, '').replace(/\s*[\r\n]+\s*/g, ' ').trim();
     }
   } catch {}
   return null;
@@ -159,6 +164,7 @@ function sfoTitle(file) {
 function mainFiles(list) {
   const lower = new Set(list.map((f) => f.toLowerCase()));
   return list.filter((f) => {
+    if (isRpx(f)) return true;
     if (!ROM_EXT.test(f) && !/\.(bin|img)$/i.test(f)) return false;
     if (/\.(bin|img)$/i.test(f)) {
       const stem = f.replace(/( \(Track \d+\))?\.(bin|img)$/i, '').toLowerCase();
@@ -1059,25 +1065,46 @@ function setupRoms(ctx) {
     }
     return null;
   }
+  // A game saved under a number: Retro Project's own record of it, else what the file says about itself
+  const retro = retroNames({ appData: app.getPath('appData'), userData: app.getPath('userData'), log });
+  const nameFor = (file, con) => retro.of(file)?.name || discTitle(file, con) || (con === 'switch' ? switchName(file) : null);
+  ipcMain.handle('game:realname', (_e, file) => {
+    file = String(file || ''); if (!file) return null;
+    const r = retro.of(file); if (r) return r;
+    let con = null; try { if (fs.statSync(file).isFile()) con = classify(file); } catch {}
+    const name = (con && nameFor(file, con)) || retro.guess(file); return name && !NUMBER.test(name) ? { name } : null;
+  });
+  // a Wii U game's title, from its meta.xml ("THE LEGEND OF ZELDA\nThe Wind Waker HD")
+  function wiiuMeta(file) { try { return fs.readFileSync(path.resolve(file, '..', '..', 'meta', 'meta.xml'), 'utf8'); } catch { return ''; } }
+  const wiiuName = (file) => (/<longname_en[^>]*>([^<]+)</i.exec(wiiuMeta(file))?.[1] || '').replace(/&amp;/g, '&').replace(/&apos;/g, "'").replace(/[™®]/g, '').replace(/\s*[\r\n]+\s*/g, ' ').trim();
+  const wiiuExtra = (file) => /<title_id[^>]*>\s*0005000[ce]/i.test(wiiuMeta(file)); // an update or a DLC, not a game
   function report(file) {
     const con = classify(file);
     if (!con || !CONSOLES[con]) return null;
     const c = CONSOLES[con];
     let raw = path.basename(file).replace(/\.[^.]+$/, '');
-    if (/^[\d\s._-]+$/.test(raw)) raw = discTitle(file, con) || raw; // "02602.iso" → the game's real name from the disc itself
-    if (con === 'switch' && /^[\d\s._-]+$/.test(raw)) raw = switchName(file) || raw; // "02669.xci" → its name from the title id inside
-    if (con === 'ps3') raw = sfoTitle(path.resolve(file, '..', '..', 'PARAM.SFO')) || path.basename(path.resolve(file, '..', '..', '..')); // its name from PARAM.SFO
+    if (NUMBER.test(raw)) raw = nameFor(file, con) || raw; // "02602.iso" → the game's real name
+    if (isRpx(file)) raw = retro.of(file)?.name || wiiuName(file) || path.basename(path.resolve(file, '..', '..'));
+    if (con === 'ps3') raw = (sfoTitle(path.resolve(file, '..', '..', 'PARAM.SFO')) || '').replace(/\s+v?\d\.\d\d$/, '') || path.basename(path.resolve(file, '..', '..', '..')); // its name from PARAM.SFO
     return { file, console: con, label: c.label, thumbs: c.thumbs, raw };
   }
   // A disc named only with numbers (packs like Retro Project do that): read its serial (SLUS-20946…) and look it up
   // in the game list PCSX2 / DuckStation ship with
-  const titleMemo = new Map(); let ps2Index = null;
+  const titleMemo = new Map(), discLists = {};
+  const discIndex = (con) => { // the emulator's own list of games by serial
+    if (discLists[con]) return discLists[con];
+    const [id, f] = con === 'ps2' ? ['pcsx2', 'GameIndex.yaml'] : ['duckstation', 'gamedb.yaml'], dirs = [emuExe(id)].filter(Boolean).map((x) => path.dirname(x)).concat(RETRO_ROOTS.map((r) => path.join(r, 'Playnite', 'Emulators', con === 'ps2' ? 'PCSX2' : 'DuckStation')));
+    for (const d of dirs) try { const t = fs.readFileSync(path.join(d, 'resources', f), 'utf8').replace(/\r/g, ''); if (t) { setTimeout(() => { delete discLists[con]; }, 60000); return (discLists[con] = t); } } catch {} // (a few megabytes: not kept in memory)
+    return '';
+  };
   function discSerial(file) {
     let fd; try {
       fd = fs.openSync(file, 'r');
+      const chd = /\.(rpsa)?chd$/i.test(file) ? readChd(fd) : null; if (!chd && /chd$/i.test(file)) return null;
       // plain 2048-byte sectors (most .iso), or raw 2352-byte CD sectors (data 24 bytes in for mode 2, 16 for mode 1)
       for (const [ss, off] of [[2048, 0], [2352, 24], [2352, 16]]) {
-        const sec = (n, len) => { if (ss === 2048) return readAt(fd, n * 2048, len); const parts = []; for (let i = 0; i * 2048 < len; i++) parts.push(readAt(fd, (n + i) * ss + off, 2048)); return Buffer.concat(parts).subarray(0, len); };
+        if (chd && chd.ss !== ss) continue;
+        const sec = (n, len) => { if (chd) { const parts = []; for (let i = 0; i * 2048 < len; i++) parts.push(chd.read(n + i).subarray(off, off + 2048)); return Buffer.concat(parts).subarray(0, len); } if (ss === 2048) return readAt(fd, n * 2048, len); const parts = []; for (let i = 0; i * 2048 < len; i++) parts.push(readAt(fd, (n + i) * ss + off, 2048)); return Buffer.concat(parts).subarray(0, len); };
         const pvd = sec(16, 2048);
         if (pvd.toString('latin1', 1, 6) !== 'CD001') continue;
         const lba = pvd.readUInt32LE(156 + 2), len = pvd.readUInt32LE(156 + 10);
@@ -1088,31 +1115,36 @@ function setupRoms(ctx) {
           if (/^SYSTEM\.CNF/i.test(name)) {
             const at = dir.readUInt32LE(o + 2), sz = dir.readUInt32LE(o + 10);
             const txt = sec(at, Math.min(sz, 4096)).toString('latin1');
-            const m = /(?:BOOT2?)\s*=\s*cdrom0?:\\?([A-Z]{4})[_-](\d{3})\.(\d{2})/i.exec(txt);
+            const m = /(?:BOOT2?)\s*=\s*cdrom0?:\\*(?:[^\r\n;]*\\)?([A-Z]{4})[_-](\d{3})\.?(\d{2})/i.exec(txt);
             return m ? `${m[1].toUpperCase()}-${m[2]}${m[3]}` : null;
           }
           o += rl;
         }
         return null;
       }
-    } catch {} finally { if (fd !== undefined) try { fs.closeSync(fd); } catch {} }
+    } catch (e) { log('disc serial failed', path.basename(file), e.message); } finally { if (fd !== undefined) try { fs.closeSync(fd); } catch {} }
     return null;
   }
   function discTitle(file, con) {
     if (titleMemo.has(file)) return titleMemo.get(file);
     let name = null;
     try {
-      if (con === 'ps2') {
-        const serial = discSerial(file);
+      if (con === 'ps2' || con === 'ps1') {
+        const main = /\.cue$/i.test(file) ? path.join(path.dirname(file), /FILE\s+"([^"]+)"/i.exec(fs.readFileSync(file, 'utf8'))?.[1] || '') : file, serial = discSerial(main);
         if (serial) {
-          if (ps2Index === null) { ps2Index = ''; const exe = emuExe('pcsx2'); for (const f of exe ? [path.join(path.dirname(exe), 'resources', 'GameIndex.yaml')] : []) { try { ps2Index = fs.readFileSync(f, 'utf8'); } catch {} } }
-          const m = ps2Index && new RegExp(`^${serial}:\\s*\\n\\s*name:\\s*"?([^"\\n]+)`, 'm').exec(ps2Index);
-          name = m ? m[1].trim() : serial;
-          log('disc name', path.basename(file), serial, name);
+          const m = new RegExp(`^${serial}:\\s*\\n\\s*name:\\s*(?:"((?:[^"\\\\]|\\\\.)+)"|([^\\n]+))`, 'm').exec(discIndex(con));
+          name = m ? (m[1] || m[2]).replace(/\\(.)/g, '$1').trim() : null;
+          log('disc name', path.basename(file), serial, name || '(not in the list)');
         }
+      } else if (/\.(iso|gcm|rvz|wia|wbfs|ciso)$/i.test(file) && (con === 'gc' || con === 'wii')) { // the disc's first bytes carry its title
+        const fd = fs.openSync(file, 'r'); try { const at = /\.(rvz|wia)$/i.test(file) ? 0x58 : /\.wbfs$/i.test(file) ? 0x200 : /\.ciso$/i.test(file) ? 0x8000 : 0, t = readAt(fd, at, 0x80); if (t.readUInt32BE(0x1C) === 0xC2339F3D || t.readUInt32BE(0x18) === 0x5D1C9EA3) name = t.toString('latin1', 0x20, 0x60).replace(/\0[\s\S]*$/, '').trim() || null; } finally { fs.closeSync(fd); }
+      } else if (con === 'nds') { // its menu title, in English ("Game\nMaker")
+        const fd = fs.openSync(file, 'r'); try { const at = readAt(fd, 0x68, 4).readUInt32LE(0); if (at) { const l = readAt(fd, at + 0x340, 0x100).toString('utf16le').replace(/\0[\s\S]*$/, '').split('\n').map((x) => x.trim()).filter(Boolean); name = (l.length > 2 ? l.slice(0, -1).join(' ') : l[0]) || null; } } finally { fs.closeSync(fd); }
+      } else if (con === 'psp' && /\.iso$/i.test(file)) { // PARAM.SFO, near the start
+        const fd = fs.openSync(file, 'r'); try { const b = readAt(fd, 0, 8 << 20), i = b.indexOf(Buffer.from([0, 0x50, 0x53, 0x46, 1, 1, 0, 0])); if (i >= 0) name = sfoTitle(b.subarray(i, i + 4096)); } finally { fs.closeSync(fd); }
       }
     } catch (e) { log('disc name failed', e.message); }
-    titleMemo.set(file, name);
+    if (name) titleMemo.set(file, name); // (nothing found: asked again next time, the emulator may come later)
     return name;
   }
   function uniq(p) { let q = p, i = 2; while (fs.existsSync(q)) { q = p.replace(/(\.[^.\\/]+)?$/, ` (${i++})$1`); } return q; }
@@ -1303,7 +1335,7 @@ function setupRoms(ctx) {
             let size = 0; try { size = fs.statSync(f).size; } catch {}
             if (size < 30e6) continue;
             let raw = path.basename(f).replace(/\.[^.]+$/, '');
-            if (/^[\d\s._-]+$/.test(raw)) raw = switchName(f) || raw; // a Switch-style package may still carry its title id
+            if (NUMBER.test(raw)) raw = nameFor(f, 'switch') || raw; // a Switch-style package may still carry its title id
             out.push({ file: f, console: 'other', label: e.name, thumbs: '', raw, noEmu: true });
           }
         })(path.join(root, e.name), 0);
@@ -1322,7 +1354,7 @@ function setupRoms(ctx) {
         if (!e.isDirectory() || RETRO_SKIP.test(e.name)) continue;
         (function walk(dd, depth) {
           let xs = []; try { xs = fs.readdirSync(dd, { withFileTypes: true }); } catch { return; }
-          for (const x of xs) { const f = path.join(dd, x.name); if (x.isDirectory()) { if (depth < 3) walk(f, depth + 1); } else if (ROM_EXT.test(x.name) || /\.(bin|img)$/i.test(x.name)) all.push(f); }
+          for (const x of xs) { const f = path.join(dd, x.name); if (x.isDirectory()) { if (depth < 3) walk(f, depth + 1); } else if (ROM_EXT.test(x.name) || /\.(bin|img)$/i.test(x.name)) all.push(f); else if (isRpx(f) && !all.some((y) => isRpx(y) && path.dirname(y) === path.dirname(f)) && !wiiuExtra(f)) all.push(f); }
         })(path.join(root, e.name), 0);
       }
     }
@@ -1358,10 +1390,13 @@ function setupRoms(ctx) {
     retroLook = () => { const now = pcDirs(); for (const d of now) if (!seen.has(d) && !retroWait.has(d)) retroNews(d); seen = new Set(now); };
     setInterval(retroLook, 24 * 60 * 60 * 1000);
   }
-  let lookT = null;
+  // Retro itself says when a download is done: that brings the game in even when Windows gave no notice
+  const retroDone = retro.onDone((p) => { const m = /^(.*?[\\/]Retro Project)[\\/]([^\\/]+)[\\/]([^\\/]+)/i.exec(p); if (!m || (RETRO_SKIP.test(m[2]) && !/^PC Game$/i.test(m[2]))) return; log('retro: says it is done', p); retroNews(/^PC Game$/i.test(m[2]) ? path.join(m[1], m[2], m[3]) : path.join(m[1], m[2])); });
+  let lookT = null, doneT = null;
   for (const root of RETRO_ROOTS) {
     try {
       fs.watch(root, { recursive: true }, (_ev, name) => {
+        clearTimeout(doneT); doneT = setTimeout(retroDone, 20000);
         if (!name) { clearTimeout(lookT); lookT = setTimeout(() => retroLook(), 5000); return; }
         const [top, game, ...rest] = String(name).split(/[\\/]/);
         if (/^PC Game$/i.test(top) && game) { const dir = path.join(root, top, game); if (!rest.length || /\.(exe|rpsaexe)$/i.test(name) || retroWait.has(dir)) retroNews(dir); }

@@ -1953,11 +1953,12 @@ ipcMain.handle('shots:scan', async (_e, games) => {
     [path.join(videos, 'لقطات الألعاب'), 'Kairos'], [path.join(videos, 'لقطات الألعاب', 'صور'), 'Kairos'], [path.join(videos, 'لقطات الألعاب', 'فيديوهات'), 'Kairos'], [path.join(videos, 'SteelSeries Moments', 'Exported Clips'), 'SteelSeries'],
   ];
   // Razer Cortex captures are not shown (you removed them); SteelSeries stays, you use it
+  const CAP_ROOT = /[\\/](NVIDIA|Medal|Clips|Kairos|Wand|Exported Clips|لقطات الألعاب([\\/](صور|فيديوهات))?)$/i, IN_CAP = new Set(folderRoots.map(([r]) => r.toLowerCase()));
   for (const [root, src] of folderRoots) {
     let ents = []; try { ents = fs.readdirSync(root, { withFileTypes: true }); } catch { continue; }
     for (const d of ents) {
-      if (!d.isDirectory()) continue;
-      const g = matchFolder(d.name); if (!g) continue;
+      if (!d.isDirectory() || IN_CAP.has(path.join(root, d.name).toLowerCase())) continue;
+      const g = matchFolder(d.name) || (CAP_ROOT.test(root) && !SUB.test(d.name) ? { id: 'app:' + d.name } : null); if (!g) continue; // (a program's clips, or a game that's not in the library: a group of their own)
       const files = []; listMedia(path.join(root, d.name), 2, files);
       // a clip inside another game's folder, but named after a different game ("EA SPORTS FC 27 2026-11-09.mp4"), belongs to that game
       const titleOf = (f) => path.basename(f).replace(/\s+\d{4}[-_.]\d{2}[-_.]\d{2}.*$/, '').replace(/\.[^.]+$/, '');
@@ -1978,7 +1979,7 @@ ipcMain.handle('shots:scan', async (_e, games) => {
     result[id] = result[id].filter((x) => !seen.has(x.f) && seen.add(x.f)).map((x) => {
       let t = 0, sz = 0; try { const st = fs.statSync(x.f); t = st.mtimeMs; sz = st.size; } catch {}
       return { ...x, t, s: sz, video: VID_RE.test(x.f) };
-    }).sort((a, b) => b.t - a.t).slice(0, 300);
+    }).sort((a, b) => b.t - a.t).slice(0, 3000); // (all of them: the big old clips are the ones to clear)
   }
   return result;
 });
@@ -2011,7 +2012,7 @@ ipcMain.handle('photos:scan', async () => {
       list.push({ f, t: st.mtimeMs, s: st.size, video: VID_RE.test(f), src: c.name });
     }
     list.sort((a, b) => b.t - a.t);
-    if (list.length) out.push({ id, name: c.name, total: list.length, files: list.slice(0, 600) });
+    if (list.length) out.push({ id, name: c.name, total: list.length, files: list.slice(0, 3000) });
   }
   return out;
 });
@@ -3265,6 +3266,16 @@ ipcMain.handle('paths:check', async (_e, items) => {
   }
   return out;
 });
+// Captures leave one by one: to the Recycle Bin, or for good when you chose that. Only pictures and clips, never anything else
+ipcMain.handle('shots:delete', async (_e, files, forGood) => {
+  const out = { ok: [], bad: [] };
+  for (const f of files || []) {
+    if (typeof f !== 'string' || !path.isAbsolute(f) || !(IMG_RE.test(f) || VID_RE.test(f))) { out.bad.push(f); continue; }
+    try { if (!fs.lstatSync(f).isFile()) throw new Error('not a file'); if (forGood) await fs.promises.unlink(f); else await shell.trashItem(f); out.ok.push(f); } catch (e) { out.bad.push(f); log('capture not deleted', f, e.message); }
+  }
+  log(`captures: ${out.ok.length} ${forGood ? 'deleted for good' : 'to the Recycle Bin'}${out.bad.length ? `, ${out.bad.length} could not go` : ''}`);
+  return out;
+});
 ipcMain.handle('file:trash', async (_e, files) => { let n = 0; for (const f of files || []) { try { await shell.trashItem(f); n++; } catch (e) { log('trash failed', f, e.message); } } return n; });
 ipcMain.handle('data:open', () => shell.openPath(app.getPath('userData')));
 // Spotify's own volume in the Windows mixer (or the whole PC when Spotify isn't making sound)
@@ -4359,6 +4370,7 @@ ipcMain.handle('accounts:list', async () => {
 
 // ---------- Epic import ----------
 // Other launchers (Rockstar, Ubisoft, GOG, EA, Battle.net, Riot, Xbox) and well-known programs
+let retroNamer = null; const POOR_NAME = /^(game|play|start|run|app|application|main|client|windows|[\w ]*launcher|[\d\s._-]+)$/i;
 ipcMain.handle('import:more', (_e, kind) => new Promise((resolve) => {
   const script = path.join(__dirname, 'ps', kind === 'retro' ? 'retro.ps1' : 'launchers.ps1');
   execFile('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, ...(kind === 'retro' ? [] : ['-Kind', kind || 'all'])],
@@ -4367,8 +4379,16 @@ ipcMain.handle('import:more', (_e, kind) => new Promise((resolve) => {
       try { const j = JSON.parse(String(stdout || '').trim() || '[]'); list = Array.isArray(j) ? j : [j]; } catch (e) { log('import more parse', kind, e.message, String(stdout).slice(0, 200)); }
       if (err && !list.length) log('import more', kind, err.message);
       for (const x of list) if (x?.skip) log('retro: left', x.skip, x.why);
+      if (kind === 'retro') { // Retro's own record says which game each number is: that name first, whatever its .exe calls itself
+        retroNamer ||= require('./retronames').retroNames({ appData: app.getPath('appData'), userData: app.getPath('userData'), log });
+        for (const x of list) {
+          const dir = x?.skip && !/written/.test(x.why || '') ? x.skip : /^(.*?[\\/]PC Game[\\/][^\\/]+)/i.exec(x?.target || '')?.[1], r = dir && retroNamer.of(dir);
+          const exe = r?.exe && [r.exe, r.exe.replace(/\.(\w+)$/, '.rpsa$1')].map((e) => path.join(dir, e)).find((f) => fs.existsSync(f)); // the file Retro starts it with, not a guess
+          if (exe) { if (x.skip) { delete x.skip; x.source = 'Retro Project'; x.was = x.name = r.name; } if (!x.target || path.basename(exe).replace(/\.rpsa/i, '.').toLowerCase() !== path.basename(x.target).replace(/\.rpsa/i, '.').toLowerCase()) x.target = exe; }
+          if (!x?.target) continue; if (r) { x.name = r.name; x.sid = ''; x.pic = r.pic; } else if (POOR_NAME.test(String(x.name || '').trim())) { const g = retroNamer.guess(x.target); if (g) { x.name = g; x.sid = ''; } } }
+      }
       log('import more', kind, list.filter((x) => x?.name).length);
-      resolve({ games: list.filter((x) => x && x.name && x.target).map((x) => ({ name: x.name, target: x.target, args: x.args || undefined, image: x.image || '', source: x.source, at: x.at || undefined, was: x.was || undefined, sid: x.sid || undefined })) });
+      resolve({ games: list.filter((x) => x && x.name && x.target).map((x) => ({ name: x.name, target: x.target, args: x.args || undefined, image: x.image || '', source: x.source, at: x.at || undefined, was: x.was || undefined, sid: x.sid || undefined, pic: x.pic || undefined })) });
     });
 }));
 
@@ -4742,7 +4762,7 @@ ipcMain.handle('web:openExternal', (_e, url) => { try { if (/^https?:\/\//i.test
 // Only one Preview window: opening it again just brings the existing one to the front.
 const gotLock = !isSecondCopy;
 if (!gotLock) app.quit();
-const MAIN_FILES = ['main.js', 'spquiet.js', 'noads.js', 'adblock.js', 'adengine.js', 'adpre.js', 'engine.js', 'engineswap.js', 'preload.js', 'roms.js', 'modkit.js', 'bioskit.js', 'boot.js', 'remote.js', 'line.js', 'torrent.js', 'deals.js', 'webfix.js', 'quality.js', 'songs.js', 'songsrc.js', 'discord.js', 'keep.js'];
+const MAIN_FILES = ['main.js', 'spquiet.js', 'noads.js', 'adblock.js', 'adengine.js', 'adpre.js', 'engine.js', 'engineswap.js', 'preload.js', 'roms.js', 'retronames.js', 'modkit.js', 'bioskit.js', 'boot.js', 'remote.js', 'line.js', 'torrent.js', 'deals.js', 'webfix.js', 'quality.js', 'songs.js', 'songsrc.js', 'discord.js', 'keep.js'];
 const codeStamp = () => MAIN_FILES.map((f) => { try { return fs.statSync(path.join(SRC_DIR, f)).size + ':' + Math.round(fs.statSync(path.join(SRC_DIR, f)).mtimeMs / 1000); } catch { return 0; } }).join();
 function copyPageFiles() { // html / css / js / ps from the project folder into the running app
   if (path.resolve(SRC_DIR) === path.resolve(__dirname)) return;

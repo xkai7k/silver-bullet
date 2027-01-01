@@ -133,6 +133,8 @@ const PLATFORMS = {
   other: { label: 'أخرى', exts: 'iso', args: '{rom}', thumbs: '' },
 };
 const splitArgs = (s) => (s.match(/"[^"]*"|\S+/g) || []).map((x) => x.replace(/^"|"$/g, ''));
+// a game that only has its file's number for a name ("02547"), or the stand-in it shows until its name is known
+const isNumberName = (n) => /^[\d\s._-]{4,}$/.test(String(n || '')) || /^لعبة .+ \(بدون اسم\)$/.test(String(n || ''));
 const cleanRomName = (raw) => (raw.replace(/\s*[([].*?[)\]]/g, '').replace(/_/g, ' ').trim() || raw).replace(/^(.+?), (The|A|An)\b/, '$2 $1'); // "Legend of Zelda, The - X" -> "The Legend of Zelda - X"
 const libretroCover = (sys, raw) => !sys ? '' :
   `https://raw.githubusercontent.com/libretro-thumbnails/${sys.replace(/ /g, '_')}/master/Named_Boxarts/${encodeURIComponent(raw.replace(/[&*/:`<>?\\|"]/g, '_'))}.png`;
@@ -812,7 +814,7 @@ function tileHtml(i, p = page()) {
   const game = isGameItem(i, p);
   const a = game ? avgRating(i) : null, m = playMinutes(i);
   return `
-    <div class="tile ${selection.has(i.id) ? 'picked' : ''} ${isNewItem(i) ? 'is-new' : ''} ${(data.missing || []).includes(i.id) ? 'missing' : ''}" tabindex="0" data-item="${i.id}" draggable="true">
+    <div class="tile ${selection.has(i.id) ? 'picked' : ''} ${isNewItem(i) ? 'is-new' : ''} ${(data.missing || []).includes(i.id) ? 'missing' : ''} ${game ? 'gc' : ''}" ${game ? window.Online?.card(i, m) || '' : ''} tabindex="0" data-item="${i.id}" draggable="true">
       ${coverHtml(i)}${i.pinTop ? '<span class="pin-badge" title="مثبّتة أول القائمة">📍</span>' : ''}${isNewItem(i) ? '<span class="new-badge">جديد</span>' : ''}${(data.missing || []).includes(i.id) ? '<span class="miss-badge" title="ملفه انحذف أو انتقل">⚠ مو موجود</span>' : ''}${keepBadge(i)}
       ${a !== null ? `<div class="badge">★ ${a.toFixed(1)}</div>` : ''}
       ${game ? `<button class="rate-btn" data-rate="${i.id}" title="تقييم">★</button>` : ''}
@@ -1460,10 +1462,11 @@ async function runImport(kind, target = null, quiet = false) {
   const p = target || page();
   let added = 0, updated = 0;
   const needCovers = [];
-  for (const { at = 0, was = '', sid = '', ...g } of res.games) { // "at": when Retro Project downloaded it, "was": the name its .exe alone gives
+  const pics = new Map(); // Retro's own picture of a game: for one that no store has
+  for (const { at = 0, was = '', sid = '', pic = '', ...g } of res.games) { // "at": when Retro Project downloaded it, "was": the name its .exe alone gives
     if (sid) { const a = await pv.steamApp(sid).catch(() => null); if (a?.name) g.name = a.name; }
     const tk = (t) => String(t || '').toLowerCase().replace(/\.rpsa(\w+)$/, '.$1'); // Retro Project's hidden "x.rpsaexe" is the same game as "x.exe"
-    const rk = kind === 'retro' ? retroKey(g) : '';
+    const rk = kind === 'retro' ? retroKey(g) : ''; if (rk && pic) pics.set(rk, pic);
     const again = rk && allItems().find((i) => goneRetro(i) && retroKey({ target: i.retroAt }) === rk); if (again) { await retroBack(again, g.target); added++; continue; }
     const existing = allItems().find((i) => (tk(i.target) === tk(g.target) && JSON.stringify(i.args || null) === JSON.stringify(g.args || null)) || (rk && retroKey(i) === rk));
     if (existing) {
@@ -1477,7 +1480,7 @@ async function runImport(kind, target = null, quiet = false) {
       // game's own name now. A name you wrote yourself stays
       const flat = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
       const auto = [was, String(existing.target || '').split(/[\\/]/).pop().replace(/\.\w+$/, '')].map(flat);
-      if (rk && was && flat(g.name) !== flat(was) && flat(existing.name) !== flat(g.name) && auto.includes(flat(existing.name))) {
+      if (rk && was && flat(g.name) !== flat(was) && flat(existing.name) !== flat(g.name) && (auto.includes(flat(existing.name)) || isNumberName(existing.name))) {
         pv.log(`retro: "${existing.name}" is "${g.name}"`);
         existing.name = g.name; existing.image = ''; existing.hero = ''; delete existing.artTried; delete existing.artTried2; needCovers.push(existing);
       }
@@ -1492,7 +1495,7 @@ async function runImport(kind, target = null, quiet = false) {
       const leftOut = (why) => { if (kind === 'retro' && !retroSkipSaid.has(g.target)) { retroSkipSaid.add(g.target); pv.log(`retro: ${g.name} left out, ${why} (${g.target})`); } };
       // a Retro game that only sits in "مكتبتي" (yours, not installed) is installed now. One you moved down yourself stays
       // there, unless you ask for it from the menu or download it again
-      const inTheWay = twins.find((i) => kind !== 'retro' || !i.owned || (i.down && quiet && at <= i.down));
+      const inTheWay = twins.find((i) => kind !== 'retro' || (!i.owned && !i.rom) || (i.down && quiet && at <= i.down));
       if (inTheWay) { leftOut(`"${inTheWay.name}" is already here`); continue; }
       const it = { id: uid(), categories: [], voice: '', ...g };
       if (isRemoved(it)) { // deleted before: it comes back when you ask from the menu, or when you downloaded it again after that
@@ -1514,6 +1517,8 @@ async function runImport(kind, target = null, quiet = false) {
   save(); render();
   if (!quiet) toast(added ? `انضافت ${cnt(added, 'لعبة')}${updated ? `، وتحدثت ${updated}` : ''}` : `ما فيه ألعاب جديدة${updated ? ` (تحدث وقت اللعب لـ ${updated})` : ''}`);
   for (const it of needCovers) await autoCoverFor(it, false); // Epic games: look their art up
+  if (pics.size) { let n = 0; for (const it of p.items) { const u = !it.image && !it.noArt && pics.get(retroKey(it)); if (u) { it.image = u; n++; } } if (n) { save(); render(); } }
+  if (kind === 'retro') nameNumbers();
   if (kind === 'steam' && inElectron) fixSteamArt();
   return added;
 }
@@ -1619,7 +1624,7 @@ function addRomGame(r, quiet) {
   const kept = all.find((i) => isKept(i) && String(i.keep.rom || '').toLowerCase() === key); // packed before, and downloaded again: the same tile
   if (kept) { if (keepJobs.has(kept.id)) return false; kept.rom = kept.target = r.file; kept.owned = false; delete kept.down; if (data.removed) delete data.removed['rom:' + key]; save(); render(); return false; }
   const same = all.find((i) => !i.rom && String(i.target || '').toLowerCase() === key); // added before by its path: it just learns it's a console game
-  if (same) { same.rom = r.file; same.console ||= r.console; same.platform ||= r.console; save(); return false; }
+  if (same) { same.rom = r.file; same.console ||= r.console; same.platform ||= r.console; save(); if (r.raw && !isNumberName(r.raw)) nameRomGame(r.file, cleanRomName(r.raw)); return false; }
   // a shortcut that opened this game through another launcher's emulator (Retro Project / Playnite): it becomes this game
   const nm = cleanRomName(r.raw).toLowerCase();
   const alias = all.find((i) => !i.rom && /\\emulators?\\|playnite/i.test(i.target || '') && /\.exe$/i.test(i.target || '') && i.name.toLowerCase() === nm);
@@ -1632,18 +1637,36 @@ function addRomGame(r, quiet) {
   save();
   if (!r.thumbs && !/^[\d\s._-]+$/.test(name)) { const it = g.items[g.items.length - 1]; pv.findCover(name).then((a) => { if (a?.image) { it.image = a.image; save(); if (currentPageId === g.id) renderPage(); } }); }
   joinSoon(); // (a translated copy of one that's here: one tile)
+  if (isNumberName(name)) { clearTimeout(numT); numT = setTimeout(nameNumbers, 1500); }
   if (!quiet) toast(`🎮 انضافت ${name} (${r.label}) — جاهزة، افتحها من الألعاب`);
   if (currentPageId === g.id || !currentPageId) render();
   return true;
 }
 pv.onRomAdded((r) => addRomGame(r));
 // a game first shown by its number ("02669") learns its real name: rename it and find its picture
-function nameRomGame(file, name) {
-  const it = allItems().find((i) => i.rom && i.rom.toLowerCase() === String(file).toLowerCase());
-  if (!it || !name || it.name === name || !(/^[\d\s._-]+$/.test(it.name) || /[\r\n]/.test(it.name))) return;
-  it.name = name; it.image = ''; delete it.artTried; delete it.artTried2; save(); render();
+function nameRomGame(file, name, pic) {
+  const key = String(file).toLowerCase(), it = allItems().find((i) => String(i.rom || i.romFile || '').toLowerCase() === key) || allItems().find((i) => String(i.target || i.retroAt || '').toLowerCase() === key);
+  if (!it || !name || it.name === name || !(isNumberName(it.name) || /[\r\n]/.test(it.name))) return;
+  it.name = name; it.image = ''; delete it.hero; delete it.artOk; delete it.artTried; delete it.artTried2; save(); render();
   pv.log(`console game named: ${file} -> ${name}`);
-  pv.findCover(name).then((a) => { if (a?.image) { it.image = a.image; save(); render(); } }).catch(() => {});
+  const sys = PLATFORMS[it.console || it.platform]?.thumbs; // its own console's box first
+  return (sys ? pv.consoleArt(sys, name).catch(() => null) : Promise.resolve(null)).then(async (u) => u || (await pv.findCover(name))?.image || pic || '').then((u) => { if (u && !it.image) { it.image = u; if (sys) it.artOk = true; save(); render(); } }).catch(() => {});
+}
+// No game keeps a number for a name, whichever way it came in: each one is asked about again until something knows it (Retro's
+// record of its downloads, the disc itself). One nothing knows says what console it's for, and is asked about at every sync
+let numT = 0, numBusy = false;
+async function nameNumbers() {
+  if (numBusy || !pv.realName) return; numBusy = true;
+  try {
+    for (const i of allItems().filter((x) => isNumberName(x.name))) {
+      const file = i.rom || i.romFile || i.target || i.retroAt || ''; if (!/^[a-z]:[\\/]/i.test(file)) continue;
+      const num = file.split(/[\\/]/).some((x) => x.replace(/\.\w+$/, '') === i.name.trim()); if (!num && !/بدون اسم/.test(i.name)) continue; // ("2048" is a real game: only a name that is its file's number)
+      const r = await pv.realName(file).catch(() => null);
+      if (r?.name) { await nameRomGame(file, cleanRomName(r.name), r.pic); continue; }
+      const stand = `لعبة ${i.platformLabel || PLATFORMS[i.console || i.platform]?.label || 'ريترو'} (بدون اسم)`;
+      if (i.name !== stand) { pv.log(`no name yet: ${file}`); i.name = stand; if (/\/Named_Boxarts\/[\d._-]+\.png$/.test(i.image || '')) i.image = ''; save(); render(); }
+    }
+  } finally { numBusy = false; }
 }
 pv.onRomRenamed?.((m) => nameRomGame(m.file, m.name));
 let blockedToastAt = 0;
@@ -1746,6 +1769,7 @@ async function syncRomGames() {
   for (const i of allItems()) { const f = i.rom || i.target || ''; if (/^([a-z]:)?[\\/].*\.(bin|img|pce)$/i.test(f) && await pv.biosIs?.(f).catch(() => false) && !(await pv.romImport(f).catch(() => true))) sys.add(i.id); }
   if (sys.size) { for (const p of data.pages) p.items = p.items.filter((i) => !sys.has(i.id)); save(); render(); pv.log(`BIOS files taken out of the games: ${sys.size}`); }
   if (added) { save(); render(); pv.log(`console games synced: +${added}`); }
+  nameNumbers();
   return added;
 }
 
@@ -4196,7 +4220,7 @@ window.addEventListener('unhandledrejection', (e) => { if (/ERR_ABORTED|\(-3\)/.
     // a download there just finished: it comes in now, not at the next round
     pv.onRetroNew?.(async (dir) => {
       const m = /[\\/]PC Game[\\/]([^\\/]+)$/i.exec(dir);
-      if (m) { const here = () => allItems().some((i) => retroKey(i) === 'retro:' + m[1].toLowerCase()); if (!here()) { await autoRetro(); if (!here()) setTimeout(() => { if (!here()) autoRetro(); }, 120000); } return; } // one more try, if its last file was still being written
+      if (m) { const here = () => allItems().some((i) => retroKey(i) === 'retro:' + m[1].toLowerCase()); if (!here()) { await autoRetro(); for (const min of [2, 5, 15, 30]) setTimeout(() => { if (!here()) autoRetro(); }, min * 60000); } return; } // tried again, if its last file was still being written
       const n = await syncRomGames(); if (n) { toast(`🎮 انضافت ${cnt(n, 'لعبة')} من Retro Project`); pushRemote(); }
     });
   }
