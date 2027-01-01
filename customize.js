@@ -27,7 +27,7 @@
   }
   const lay = (el, all, v) => { for (const k of all) v[k] !== undefined ? el.style.setProperty(k, v[k]) : el.dataset.my?.split(' ').includes(k) && el.style.removeProperty(k); el.dataset.my = Object.keys(v).join(' '); };
   function app() { // the whole app: over the theme's variables, on the body (the windows it opens copy it)
-    if (window.SOLO || !data) return; mine(); const o = get('app'), B = document.body; lay(B, APP, vars(o, false)); B.classList.toggle('my-bg', hex.test(o.bg || '')); B.classList.toggle('my-accent', hex.test(o.accent || '')); B.classList.toggle('my-round', o.round !== undefined); for (const d of ['tight', 'wide']) B.classList.toggle('d-' + d, o.dens === d);
+    if (window.SOLO || !data) return; mine(); const o = get('app'), B = document.body; lay(B, APP, vars(o, false)); B.classList.toggle('my-bg', hex.test(o.bg || '')); B.classList.toggle('my-accent', hex.test(o.accent || '')); B.classList.toggle('my-round', o.round !== undefined); B.classList.toggle('my-title', !!(o.title || o.font)); for (const d of ['tight', 'wide']) B.classList.toggle('d-' + d, o.dens === d);
   }
   function songs() { // the songs' page alone
     const T = window.Tunes; if (!T?.root || !data) return; mine(); const o = get('songs'), r = T.root, vid = !!r.closest('.pop-songs.vid'), pic = !!o.img && !vid, v = vars(vid ? { ...o, bg: '', text: '', card: '' } : o, true);

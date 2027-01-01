@@ -389,21 +389,18 @@ ipcMain.handle('data:save', (_e, data) => {
 // ---------- Launching (with play-time tracking for .exe files) ----------
 const runningGames = new Map(); // pid -> the game's .exe (so the phone can close a stuck one)
 let gamesRunning = 0; // games started from here that are still open (the app stays quiet meanwhile)
-// Accurate play time: most games open through a launcher (Steam/Epic/EA), so the .exe we start quits after a few
-// seconds while the real game keeps running. So when the pause-helper is watching, we time the whole session
-// (launch → the helper says the real game closed) and attribute it to the game you launched, instead of the
-// launcher's few seconds. Without a helper we fall back to the launched .exe's own lifetime.
-let lastGameLaunch = null, playSession = null;
-function endPlaySession() {
-  if (!playSession) return;
-  const secs = Math.round((Date.now() - playSession.start) / 1000);
-  const itemId = playSession.itemId;
-  playSession = null;
-  if (secs > 20) { try { mainWin?.webContents.send('playtime', itemId, secs); } catch {} }
-}
+// Every game's time is counted by playclock.js from what the pause helper sees, wherever the game was opened from. Without a
+// helper on this PC we fall back to the launched .exe's own lifetime.
+const clock = require('./playclock')({
+  userData: app.getPath('userData'), dataFile, log, readLnk: (p) => readLnk(p), notGame: (x) => NOT_GAME.test(x) || SELF.test(x),
+  cmdLine: (pid) => new Promise((res) => (+pid ? execFile('powershell', ['-NoProfile', '-NonInteractive', '-Command', `[Console]::OutputEncoding=[Text.Encoding]::UTF8; (Get-CimInstance Win32_Process -Filter 'ProcessId=${+pid}').CommandLine`], { windowsHide: true, timeout: 15000 }, (_e, o) => res(String(o || '').trim())) : res(''))),
+  send: (id, secs) => { try { if (!mainWin || mainWin.isDestroyed()) return false; mainWin.webContents.send('playtime', id, secs); return true; } catch { return false; } },
+});
+ipcMain.on('playtime:ready', () => clock.ready());
+app.on('will-quit', () => clock.keep());
 function trackSpawn(e, exe, args, itemId, isGame = true) {
   const started = Date.now();
-  if (isGame) { gamesRunning++; if (miniKind === 'auto') miniHide(); }
+  if (isGame) { gamesRunning++; clock.launch(itemId, clock.isEmu(exe)); if (miniKind === 'auto') miniHide(); }
   // Programs start with a clean environment (nothing of Electron's leaks into browsers or games)
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(ELECTRON_|PREVIEW_|CHROME_)/i.test(k)));
   log('run', path.basename(exe), JSON.stringify(args).slice(0, 300));
@@ -428,7 +425,7 @@ function trackSpawn(e, exe, args, itemId, isGame = true) {
       const ps = "Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=(Get-Date).AddMinutes(-3)} -MaxEvents 6 -ErrorAction SilentlyContinue | Where-Object { $_.ProviderName -match '.NET Runtime|Application Error' } | Select-Object -First 2 | ForEach-Object { $_.Message }";
       execFile('powershell', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true, timeout: 20000 }, (_err, out) => log('crash reason:', String(out || 'none').replace(/\s+\n/g, '\n').slice(0, 2500)));
     }
-    // with a helper watching, the real session time is sent when the game actually closes (endPlaySession),
+    // with a helper watching, the real session time is sent when the game actually closes (playclock.js),
     // so don't also count this launcher's short lifetime; without a helper, this is the best measure we have
     if (!(isGame && sbw) && !e.sender?.isDestroyed?.()) e.sender.send('playtime', itemId, secs);
   });
@@ -499,7 +496,7 @@ function readLnk(p) {
 ipcMain.handle('launch', async (e, target, itemId, args, isGame) => {
   isGame = isGame === true;
   if (spBrave && typeof target === 'string' && isSpotify(target) && await spWebShow(target)) return '';
-  if (isGame && itemId) lastGameLaunch = { itemId, at: Date.now() }; // so the helper can credit the session to this game
+  if (isGame && itemId) clock.launch(itemId); // so a program nobody knows yet is credited to this game
   try {
     if (typeof target === 'string' && /^[a-z]:[\\/]/i.test(target)) target = retroUnhide(target);
     if (typeof target === 'string') retroUnhideGame(target);
@@ -2899,7 +2896,7 @@ function helperExe(name = 'sbwatch') {
   return new Promise((res) => execFile(csc, ['/nologo', '/optimize+', '/target:exe', '/platform:anycpu', `/out:${exe}`, src], { windowsHide: true, timeout: 60000 }, (err, out) => { if (err) log('helper build failed', String(out || err.message).slice(0, 400)); res(err && !fs.existsSync(exe) ? null : exe); }));
 }
 const SELF = /^(silver bullet|preview|electron|explorer|searchhost|startmenuexperiencehost|shellexperiencehost|textinputhost|lockapp|applicationframehost)\.exe$/i;
-const NOT_GAME = /^(chrome|msedge|brave|firefox|opera|discord|spotify|telegram|whatsapp|vlc|mpc-hc64|potplayermini64|code|notepad|explorer|taskmgr|obs64|steam|steamwebhelper|epicgameslauncher|eadesktop|battle\.net|nvidia app|powerpnt|winword|excel|claude|githubdesktop|retro project|playnite\.desktopapp|pickerhost|credentialuibroker|credentialenrollmentmanager|consent|git-credential-manager|ntfy|fpsrunner|razer[^\\/]*|sbinput|sbwatch|sbpad|lghub|lghub_agent|ds4windows|rockstarservice|launcher|upc|galaxyclient|riotclientservices|nvidia overlay|nvidia share|nvcontainer|overwolf|overwolfbrowser|gamebar|gamebarftserver|xboxgamebar|xboxpcappft|gameoverlayui|gameoverlayui64|rtss|msiafterburner|medal|outplayed|amdow|radeonsoftware|discordoverlayhost|textinputhost|shellexperiencehost|searchhost|startmenuexperiencehost|vscodium|cursor|devenv|idea64|pycharm64|rider64|webstorm64|clion64|studio64|sublime_text|notepad\+\+|windowsterminal|wt|powershell|pwsh|cmd|conhost|mstsc|zoom|teams|ms-teams|slack|figma|obsidian|notion|onenote|outlook|olk|acrobat|acrord32|sumatrapdf|foxitpdfreader|applicationframehost|microsoft\.photos|photos|wmplayer|video\.ui|mpv|plex|kodi|wwahost|steelseriesgg|steelseriesggclient|steelseriesengine|steelseriessonar|icue|armourycrate|armoury crate|nahimicsvc64|muarrib|anki|blender|photoshop|afterfx|adobe premiere pro|resolve|audacity|winrar|7zfm|everything|powertoys|powertoys\.[a-z]+|lockapp|screenclippinghost|snippingtool|kairos|kairosoverlay|kairos[^\\/]*|streamlabs[^\\/]*|obs32|nvidia broadcast|parsecd|parsec|sunshine|moonlight|anydesk|teamviewer|wallpaper32|wallpaper64|wallpaperengine|lively|rainmeter|translucenttb|windhawk|f\.lux|flux)\.exe$/i; // overlays and Windows' own full-screen layers are never a game
+const NOT_GAME = /^(chrome|msedge|brave|firefox|opera|discord|spotify|telegram|whatsapp|vlc|mpc-hc64|potplayermini64|code|notepad|explorer|taskmgr|obs64|steam|steamwebhelper|epicgameslauncher|eadesktop|battle\.net|nvidia app|powerpnt|winword|excel|claude|githubdesktop|retro project|playnite\.desktopapp|pickerhost|credentialuibroker|credentialenrollmentmanager|consent|git-credential-manager|ntfy|fpsrunner|razer[^\\/]*|sbinput|sbwatch|sbpad|lghub|lghub_agent|ds4windows|rockstarservice|launcher|gamingservicesui|upc|galaxyclient|riotclientservices|nvidia overlay|nvidia share|nvcontainer|overwolf|overwolfbrowser|gamebar|gamebarftserver|xboxgamebar|xboxpcappft|gameoverlayui|gameoverlayui64|rtss|msiafterburner|medal|outplayed|amdow|radeonsoftware|discordoverlayhost|textinputhost|shellexperiencehost|searchhost|startmenuexperiencehost|vscodium|cursor|devenv|idea64|pycharm64|rider64|webstorm64|clion64|studio64|sublime_text|notepad\+\+|windowsterminal|wt|powershell|pwsh|cmd|conhost|mstsc|zoom|teams|ms-teams|slack|figma|obsidian|notion|onenote|outlook|olk|acrobat|acrord32|sumatrapdf|foxitpdfreader|applicationframehost|microsoft\.photos|photos|wmplayer|video\.ui|mpv|plex|kodi|wwahost|steelseriesgg|steelseriesggclient|steelseriesengine|steelseriessonar|icue|armourycrate|armoury crate|nahimicsvc64|muarrib|anki|blender|photoshop|afterfx|adobe premiere pro|resolve|audacity|winrar|7zfm|everything|powertoys|powertoys\.[a-z]+|lockapp|screenclippinghost|snippingtool|kairos|kairosoverlay|kairos[^\\/]*|streamlabs[^\\/]*|obs32|nvidia broadcast|parsecd|parsec|sunshine|moonlight|anydesk|teamviewer|wallpaper32|wallpaper64|wallpaperengine|lively|rainmeter|translucenttb|windhawk|f\.lux|flux)\.exe$/i; // overlays and Windows' own full-screen layers are never a game
 // the app's own processes go to "below normal" while paused, so the game always comes first
 function appPriority(low) {
   try {
@@ -2933,8 +2930,8 @@ async function startWatcher() {
   if (process.platform !== 'win32' || sbw) return;
   const exe = await helperExe(); if (!exe) { log('helper: no C# compiler, pause follows launched games only'); return; }
   sbw = spawn(exe, [], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
-  log('pause helper running', path.basename(exe));
-  sbw.on('exit', (c) => { log('pause helper stopped', c); sbw = null; for (const w of upWait.splice(0)) { clearTimeout(w.t); w.res(true); } });
+  log('pause helper running', path.basename(exe)); { const p = sbw; clock.helper((x) => { try { p.stdin.write(x + '\n'); } catch {} }); }
+  sbw.on('exit', (c) => { log('pause helper stopped', c); sbw = null; clock.helper(null); for (const w of upWait.splice(0)) { clearTimeout(w.t); w.res(true); } });
   let buf = '';
   sbw.stdout.on('data', (d) => {
     buf += d; let i;
@@ -2945,6 +2942,7 @@ async function startWatcher() {
       restState.fg = m.fg; restState.fs = m.fs;
       const fg = String(m.fg || '').toLowerCase();
       const ours = SELF.test(fg) || mainWin?.isFocused();
+      try { clock.line(m, ours); } catch (e) { log('play clock: ' + e.message); }
       // a game in front: Windows says "full-screen game" (3), or something full screen that isn't a browser/player,
       // or a game we started is in front
       const game = !!fg && !ours && !NOT_GAME.test(fg) && (m.fs === 3 || m.fs === 2 || gamesRunning > 0 || restState.pendingUntil > Date.now());
@@ -2957,13 +2955,12 @@ async function startWatcher() {
       // which program is in front while you play (a launcher opened from here hands over to the game itself): Discord shows the game's name
       if ((restState.game || restState.skip) && fg && !ours && !NOT_GAME.test(fg) && restState.front !== fg + (m.fs === 2 || m.fs === 3)) { restState.front = fg + (m.fs === 2 || m.fs === 3); try { mainWin?.webContents.send('game:front', fg, m.fs === 2 || m.fs === 3); } catch {} }
       if (restState.game) {
-        if (game && !restState.exe) { restState.exe = fg; restState.pendingUntil = 0; watchGame(fg); log('pause: watching', fg);
-          if (lastGameLaunch && Date.now() - lastGameLaunch.at < 600000) { playSession = { itemId: lastGameLaunch.itemId, start: lastGameLaunch.at }; lastGameLaunch = null; } }
-        if (restState.exe && m.alive === 0) { endPlaySession(); setRest(false, restState.exe + ' closed'); }
+        if (game && !restState.exe) { restState.exe = fg; restState.pendingUntil = 0; watchGame(fg); log('pause: watching', fg); }
+        if (restState.exe && m.alive === 0) { setRest(false, restState.exe + ' closed'); }
         else if (!restState.exe && restState.pendingUntil && Date.now() > restState.pendingUntil && !gamesRunning) setRest(false, 'no game showed up');
       } else if (restState.skip) {
         // you woke it by hand during this game: no pausing again until that game closes
-        if (m.alive === 0) { log('pause: ' + restState.skip + ' closed'); restState.skip = ''; watchGame(''); endPlaySession(); }
+        if (m.alive === 0) { log('pause: ' + restState.skip + ' closed'); restState.skip = ''; watchGame(''); }
       } else if (game) {
         setRest(true, fg); restState.exe = fg; watchGame(fg);
       }
@@ -4799,7 +4796,7 @@ ipcMain.handle('web:openExternal', (_e, url) => { try { if (/^https?:\/\//i.test
 // Only one Preview window: opening it again just brings the existing one to the front.
 const gotLock = !isSecondCopy;
 if (!gotLock) app.quit();
-const MAIN_FILES = ['main.js', 'guard.js', 'notrack.js', 'browse.js', 'logins.js', 'spquiet.js', 'noads.js', 'adblock.js', 'adengine.js', 'adpre.js', 'engine.js', 'engineswap.js', 'preload.js', 'roms.js', 'retronames.js', 'modkit.js', 'bioskit.js', 'boot.js', 'remote.js', 'line.js', 'torrent.js', 'deals.js', 'webfix.js', 'quality.js', 'songs.js', 'songsrc.js', 'discord.js', 'keep.js'];
+const MAIN_FILES = ['main.js', 'guard.js', 'playclock.js', 'notrack.js', 'browse.js', 'logins.js', 'spquiet.js', 'noads.js', 'adblock.js', 'adengine.js', 'adpre.js', 'engine.js', 'engineswap.js', 'preload.js', 'roms.js', 'retronames.js', 'modkit.js', 'bioskit.js', 'boot.js', 'remote.js', 'line.js', 'torrent.js', 'deals.js', 'webfix.js', 'quality.js', 'songs.js', 'songsrc.js', 'discord.js', 'keep.js'];
 const codeStamp = () => MAIN_FILES.map((f) => { try { return fs.statSync(path.join(SRC_DIR, f)).size + ':' + Math.round(fs.statSync(path.join(SRC_DIR, f)).mtimeMs / 1000); } catch { return 0; } }).join();
 function copyPageFiles() { // html / css / js / ps from the project folder into the running app
   if (path.resolve(SRC_DIR) === path.resolve(__dirname)) return;

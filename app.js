@@ -659,8 +659,7 @@ function renderHome() {
   });
   view.querySelectorAll('.shelf-card[data-idx]').forEach((el) => {
     const n = Number(el.dataset.idx);
-    el.onclick = (e) => { if (el._dragged) { el._dragged = false; e.preventDefault(); return; } (n === homeFocus ? goPage(el.dataset.page) : setHomeFocus(n)); };
-    el.ondblclick = () => goPage(el.dataset.page);
+    el.onclick = (e) => { if (el._dragged) { el._dragged = false; e.preventDefault(); return; } if (data.homeFocus !== n) { data.homeFocus = homeFocus = n; save(); } goPage(el.dataset.page); }; // one press opens it
     // press and hold a page, then slide it left / right to move it (mouse or finger)
     el.onpointerdown = (e) => {
       if (e.button !== 0) return;
@@ -1472,7 +1471,8 @@ async function runImport(kind, target = null, quiet = false) {
     if (existing) {
       if (g.steamMinutes !== undefined) {
         const grew = g.steamMinutes - (existing.steamMinutes ?? g.steamMinutes);
-        if (grew > 0 && grew < 7 * 24 * 60) { (data.playLog ||= []).push({ id: existing.id, t: Date.now(), s: grew * 60, steam: 1 }); existing.lastPlayed = Date.now(); }
+        // Steam's count also holds what the play clock already wrote down: only what's new goes in, or a day's hours come out double
+        if (grew > 0 && grew < 7 * 24 * 60) { const s = grew * 60 - (existing.clocked || 0); if (s >= 120) (data.playLog ||= []).push({ id: existing.id, t: Date.now(), s, steam: 1 }); existing.clocked = 0; existing.lastPlayed = Date.now(); }
         existing.steamMinutes = g.steamMinutes;
         if (g.steamByAcc) existing.steamByAcc = g.steamByAcc;
       }
@@ -4030,7 +4030,7 @@ window.addEventListener('unhandledrejection', (e) => { if (/ERR_ABORTED|\(-3\)/.
   pv.onPlaytime((itemId, secs) => {
     const f = findItem(itemId);
     if (!f) return;
-    f.item.playtime = (f.item.playtime || 0) + secs;
+    f.item.playtime = (f.item.playtime || 0) + secs; if (f.item.steamMinutes !== undefined) f.item.clocked = (f.item.clocked || 0) + secs;
     if (secs >= 30) { f.item.lastPlayed = Date.now(); (data.playLog ||= []).push({ id: f.item.id, t: Date.now(), s: secs }); if (data.playLog.length > 3000) data.playLog.splice(0, data.playLog.length - 3000); }
     save();
     if (window.SB_PAUSED?.() !== 'game') dcGame(null);

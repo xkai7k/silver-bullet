@@ -1874,7 +1874,8 @@ html[dir="rtl"] .shelf-track > .shelf-card { left: auto; right: 0; transform-ori
 .home-low { justify-content: flex-start; } .hl-recent { flex: 0 1 auto; min-width: 0; } body.home #view .hl-recent .recent-row { overflow: hidden; }
 
 body:is([data-theme="souls"], [data-theme="vintage"], [data-theme="wizard"], [data-theme="najdi"], [data-theme="jazz"], [data-theme="night"], [data-theme="farm"], [data-theme="blocks"], [data-theme="arcade"], [data-theme="cyber"]) { --font: 'Tajawal', 'Segoe UI', sans-serif; font-family: var(--font); }
-body #view :is(.section-title, .group-title), body .shelf-card:not(.focus) .name, body .topbar :is(.btn, #subtitle) { font-family: var(--font); font-style: normal; text-transform: none; }
+/* (the chosen page's card and the heading under it read in the same letters as the rest; they used to turn decorative the moment you pressed one) */
+body:not(.my-title) #view :is(.section-title, .group-title, .info-head h2), body #view .shelf-card .name, body .topbar :is(.btn, #subtitle) { font-family: var(--font) !important; font-style: normal; text-transform: none; }
 body #view .section-title { font-size: 17px; font-weight: 700; } body #view .group-title { font-size: 19px; font-weight: 700; }
 body .shelf-card .name { text-shadow: 0 1px 10px rgba(0,0,0,.55); }
 .tile .label { font-size: 15px; font-weight: 600; } .tile .sub { font-size: 13px; }

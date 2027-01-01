@@ -256,7 +256,7 @@ contextBridge.exposeInMainWorld('api', {
   shotsDelete: (files, forGood) => ipcRenderer.invoke('shots:delete', files, forGood),
   scanShots: (games) => ipcRenderer.invoke('shots:scan', games),
   shotsFolder: () => ipcRenderer.invoke('shots:folder'),
-  onPlaytime: (cb) => ipcRenderer.on('playtime', (_e, itemId, secs) => cb(itemId, secs)),
+  onPlaytime: (cb) => { ipcRenderer.on('playtime', (_e, itemId, secs) => cb(itemId, secs)); ipcRenderer.send('playtime:ready'); },
   onVoiceStart: (cb) => ipcRenderer.on('voice:start', () => cb()),
   onDownload: (cb) => ipcRenderer.on('dl:progress', (_e, m) => cb(m)),
   seriesScan: (f) => ipcRenderer.invoke('series:scan', f),
