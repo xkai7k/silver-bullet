@@ -25,9 +25,11 @@ const hook = function () {
   // ads: they're listed inside the answer that describes the song. The list is taken out before the player reads it
   const AD = ['adPlacements', 'playerAds', 'adSlots', 'adBreakHeartbeatParams'];
   const clean = (o) => { try { if (o && typeof o === 'object') for (const y of Array.isArray(o) ? o.slice(0, 20) : [o]) if (y && typeof y === 'object') for (const x of [y, y.playerResponse, y.response, y.response?.playerResponse]) if (x && typeof x === 'object') for (const k of AD) if (k in x) delete x[k]; } catch {} return o; };
-  const ADS = /"(?:adPlacements|playerAds|adSlots|adBreakHeartbeatParams)"/, deep = (o, n = 0) => { if (o && typeof o === 'object' && n < 40) { if (!Array.isArray(o)) for (const k of AD) if (k in o) delete o[k]; for (const k in o) deep(o[k], n + 1); } return o; }; // (wherever in the answer it is; only looked for when the answer mentions it)
+  let cuts = 0, cutT = 0; const cut = () => { cuts++; cutT ||= setTimeout(() => { cutT = 0; say({ e: 'cut', n: cuts }); cuts = 0; }, 3000); }; // (said once in a while: these never reached the player)
+  const ADS = /"(?:adPlacements|playerAds|adSlots|adBreakHeartbeatParams)"/, deep = (o, n = 0) => { if (o && typeof o === 'object' && n < 40) { if (!Array.isArray(o)) for (const k of AD) if (k in o) { delete o[k]; cut(); } for (const k in o) deep(o[k], n + 1); } return o; }; // (wherever in the answer it is; only looked for when the answer mentions it)
   const parse = JSON.parse; JSON.parse = function (t) { const o = parse.apply(this, arguments); try { return typeof t === 'string' && ADS.test(t) ? deep(o) : o; } catch { return o; } };
   const rj = Response.prototype.json; Response.prototype.json = function () { return rj.apply(this, arguments).then((o) => { try { return deep(o); } catch { return clean(o); } }); };
+  try { const g = Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype, 'response'); Object.defineProperty(XMLHttpRequest.prototype, 'response', { ...g, get() { const o = g.get.call(this); try { return this.responseType === 'json' ? deep(o) : o; } catch { return o; } } }); } catch {}
   let first; try { Object.defineProperty(window, 'ytInitialPlayerResponse', { configurable: true, get: () => first, set: (v) => { first = deep(v); } }); } catch {}
   const ms = navigator.mediaSession, set = ms && ms.setActionHandler.bind(ms), say = (o) => window.postMessage({ __sbTune: o }, '*');
   if (ms) ms.setActionHandler = () => {}; // the keyboard's media keys go to the app's queue

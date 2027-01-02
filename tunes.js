@@ -150,6 +150,7 @@
     if (away) return;
     const c = cur(); if (m.e === 'key') return key(m.k); if (m.e === 'vol') { if (D().vol !== m.vol) { D().vol = m.vol; save(); } return paintVol(); }
     if (m.e === 'ad') { pv.log(`songs: an ad came with ${m.v}, gone after ${(m.ms / 1000).toFixed(1)}s`); if (/^[\w-]{11}$/.test(m.v || '')) pv.songsAd?.('ad'); return; }
+    if (m.e === 'cut') { pv.log(`songs: ${m.n} ad lists taken out before the player saw them`); return; }
     if (m.e === 'nosound') { pv.log('songs: sound tools off, ' + m.why); return; }
     if (!c || m.v !== playV(c)) return;
     if (m.e === 'st') {
