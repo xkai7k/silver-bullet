@@ -158,3 +158,8 @@ body.home .home-low .resume-row { grid-auto-rows: var(--rs-h, 80px); } body.home
 .pm-box { width: min(560px, 94vw); } .pm-box h3 { margin: 18px 0 6px; font-size: 15px; } .pm-box .hint { line-height: 1.7; } .pm-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 0; } .pm-row .seg { flex: none; } .pm-row .seg button { padding: 5px 14px; }
 .pm-all { max-height: 40vh; overflow: auto; } .pm-all section { padding: 8px 0; border-top: 1px solid var(--border); }
 .lg-box .check .st { display: grid; gap: 2px; } .lg-box .check small { opacity: .75; } .pm-box > .hint:first-of-type, .pm-box h2 + .hint { text-align: start; }
+
+/* a site asks whether you're a robot: the app's own line, under the page's box, never over it */
+#wvCheck { position: absolute; inset-inline: 0; bottom: 20px; margin-inline: auto; width: fit-content; max-width: calc(100% - 32px); z-index: 30; display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-radius: 14px; background: #15171c; color: #f4f5f7; border: 1px solid rgb(255 255 255 / .16); box-shadow: 0 8px 28px rgb(0 0 0 / .4); }
+#wvCheck span { display: grid; gap: 2px; margin-inline-end: 10px; } #wvCheck b { font-size: 15px; } #wvCheck small { font-size: 13px; opacity: .8; } #wvCheck .btn { flex: none; min-height: 40px; } #wvCheck .btn.ghost { color: inherit; }
+@media (max-width: 760px) { #wvCheck { flex-wrap: wrap; } }

@@ -2193,7 +2193,19 @@ async function detachWatch() {
 }
 function attachWatch(gone) { if (!window.wvOff) return; if (window.wvOff === 'win') { const item = openItem; lastVideoState(); clearInterval(videoPoll); window.POP.done('watch'); if (item) openWeb(item); return; } const id = wvId(), was = window.wvOff; wvOffEnd(); $('#webWrap').hidden = false; closeDrawer(); if (was === 'mini') pv.videoFill(id, false).catch(() => {}); else if (!gone) pv.videoPip(id, false).catch(() => {}); }
 const openPageAt = (u) => { let h = u; try { h = new URL(u).hostname.replace(/^www\./, ''); } catch {} openWeb({ id: uid(), name: h, target: u }); }; // one page of a site, without keeping it as a card
+// in Brave instead: a site you chose that for, or all of them (settings). Where you reached in an episode isn't followed there, Brave is a program of its own
+const siteHost = (u) => { try { const x = new URL(u); return /^https?:$/.test(x.protocol) ? x.hostname.replace(/^www\./, '') : ''; } catch { return ''; } };
+const braveSite = (u) => { const h = siteHost(u); return !!h && inElectron && !!window.Browser && (!!data.settings.braveAll || (data.settings.braveSites || []).some((x) => h === x || h.endsWith('.' + x))); };
+async function inBrave(u) { if (!(await window.Browser.has('brave'))) return toast('ما لقيت Brave على الجهاز'), false; if (openItem) { if (window.wvOff === 'win') window.POP.done('watch'); closeWebIfOpen(); } window.Browser.open(u, 'brave'); return true; }
+// a site that asks whether you're a robot: pressing its box is yours, and if it won't let you through the same page opens in your Brave, where it knows you
+pv.onWebCheck?.((u, id) => {
+  $('#wvCheck')?.remove(); if (!u || id !== wvTab()) return; const host = $('#wvHost'); if (!host) return; const h = siteHost(u), b = document.createElement('div'); b.id = 'wvCheck';
+  b.innerHTML = '<span><b>الموقع يبي يتأكد إنك مو روبوت</b><small>اضغط المربع حقه. لو ما عدّاك، افتحه في Brave</small></span><button class="btn primary" data-b>افتحه في Brave</button><button class="btn ghost" data-all>دايم من Brave</button><button class="btn ghost" data-x aria-label="إخفاء" title="إخفاء">✕</button>';
+  b.onclick = (e) => { const k = e.target.closest('button')?.dataset; if (!k) return; if ('x' in k) return b.remove(); let to = u; try { to = $('#wvHost webview').getURL() || u; } catch {} if ('all' in k && h) { data.settings.braveSites = [...new Set([...(data.settings.braveSites || []), h])]; save(); } inBrave(to).then((ok) => { if (ok && 'all' in k) toast(`${h} صار يفتح من Brave. ترجّعه من الإعدادات ← متقدم ← السماح والرفض للمواقع`, 6000); }); };
+  host.appendChild(b);
+});
 function openWeb(item, go) { // go: starts playing by itself
+  if (braveSite(item.lastUrl || item.target)) { inBrave(siteNow(item.lastUrl || item.target)); return; }
   if (window.wvOff === 'win') { lastVideoState(); window.POP.win('watch').document.title = item.name + ' · Silver Bullet Watching'; if (openItem !== item) pv.popFocus('watch'); } else if (window.wvOff) { lastVideoState(); wvOffEnd(); }
   wvFill?.leave(); // (the phone opened another show over one that filled the screen: the app stayed stuck without its bar)
   openItem = item; item._openAt = Date.now(); item._away = false;
@@ -2598,6 +2610,7 @@ function openWeb(item, go) { // go: starts playing by itself
   $('#wvMore').onpointerdown = () => { pv.adsOff?.(shieldUrl()).then(shieldTag).catch(() => {}); };
   $('#wvShield').onclick = async () => { const r = await pv.adsOff?.(shieldUrl(), true).catch(() => null); if (!r) return; shieldTag(r); toast(r.off ? 'وقّفت الحاجب لهالموقع، أفتحه من جديد' : 'رجّعت الحاجب لهالموقع', 3500); $('#wvReload').click(); };
   $('#wvSite').onclick = () => window.SitePerm?.open(shieldUrl());
+  $('#wvBrave').onclick = () => { const u = shieldUrl(); if (siteHost(u)) inBrave(u); };
   $('#wvHome').onclick = () => goTo(siteNow(item.target));
   $('#wvExternal') && ($('#wvExternal').onclick = () => { let u = ''; try { u = wv.getURL(); } catch {} if (!/^https?:/i.test(u)) return toast('ما فيه صفحة أفتحها'); pv.openExternal(u); toast('🌐 فتحتها في متصفحك — كمّل التحقق هناك'); });
   $('#wvZoom').onclick = () => {
@@ -3624,7 +3637,7 @@ function openSettings(tab = 'general') {
   if (tab === 'phone') drawRemote();
   if (tab === 'keys') keysStatus();
   if (tab === 'plugins') drawPlugins();
-  if (tab === 'advanced') { pv.drivesList?.().then((ds) => { const sel = $('#advDrive'); if (!sel || !ds) return; sel.innerHTML = '<option value="">اسألني كل مرة</option>' + ds.map((x) => `<option value="${esc(x.root)}">${esc(x.root)} — فاضي ${(x.free / 1073741824).toFixed(0)} GB</option>`).join(''); sel.value = data.settings.installDrive || ''; }); drawDevice(); $('#advSongKey').textContent = SongKey.name(); $('#advSongPeek').checked = data.settings.songPeek !== false; $('#advOnClose').value = data.settings.onClose || ''; $('#advLite').checked = !!data.settings.lite; $('#advTorGame').value = data.settings.torGame || ''; drawTurbo(); $('#advReduceFx').checked = !!data.settings.noBlur; $('#advAutoNext').checked = data.settings.autoNext !== false; $('#advSpWeb').checked = !!data.settings.spWeb; $('#advYtKey').value = data.settings.ytKey || ''; $('#advYtHint').textContent = data.settings.ytKey ? '✓ البحث واستيراد القوائم شغّال' : 'بدونه تقدر بس تلصق روابط يوتيوب. للبحث: فعّل YouTube Data API v3 في console.cloud.google.com وانسخ المفتاح.'; if ($('#advDiscordId')) { $('#advDiscordId').value = data.settings.discordId || ''; $('#advDcSong').checked = dcOn('dcSong') && !!dcId(); $('#advDcGame').checked = dcOn('dcGame') && !!dcId(); if (DISCORD_APP) $('#advDiscordId').closest('label').hidden = $('#advDiscordHint').hidden = true; } }
+  if (tab === 'advanced') { $('#advBraveAll').checked = !!data.settings.braveAll; pv.drivesList?.().then((ds) => { const sel = $('#advDrive'); if (!sel || !ds) return; sel.innerHTML = '<option value="">اسألني كل مرة</option>' + ds.map((x) => `<option value="${esc(x.root)}">${esc(x.root)} — فاضي ${(x.free / 1073741824).toFixed(0)} GB</option>`).join(''); sel.value = data.settings.installDrive || ''; }); drawDevice(); $('#advSongKey').textContent = SongKey.name(); $('#advSongPeek').checked = data.settings.songPeek !== false; $('#advOnClose').value = data.settings.onClose || ''; $('#advLite').checked = !!data.settings.lite; $('#advTorGame').value = data.settings.torGame || ''; drawTurbo(); $('#advReduceFx').checked = !!data.settings.noBlur; $('#advAutoNext').checked = data.settings.autoNext !== false; $('#advSpWeb').checked = !!data.settings.spWeb; $('#advYtKey').value = data.settings.ytKey || ''; $('#advYtHint').textContent = data.settings.ytKey ? '✓ البحث واستيراد القوائم شغّال' : 'بدونه تقدر بس تلصق روابط يوتيوب. للبحث: فعّل YouTube Data API v3 في console.cloud.google.com وانسخ المفتاح.'; if ($('#advDiscordId')) { $('#advDiscordId').value = data.settings.discordId || ''; $('#advDcSong').checked = dcOn('dcSong') && !!dcId(); $('#advDcGame').checked = dcOn('dcGame') && !!dcId(); if (DISCORD_APP) $('#advDiscordId').closest('label').hidden = $('#advDiscordHint').hidden = true; } }
   $('#setLang').value = data.settings.lang || 'ar';
   if (tab === 'moods') window.renderMoodSettings?.($('#setMoods'));
   if (tab === 'controls') window.renderControlSettings?.($('#setControls'));
@@ -3966,6 +3979,7 @@ $('#advEmuUpdate') && ($('#advEmuUpdate').onclick = async () => {
   finally { emuUpdating = false; btn.disabled = false; }
 });
 $('#advMusic').onclick = (e) => { e.preventDefault(); document.querySelectorAll('dialog[open]').forEach((d) => d.close()); musWant = 'pick'; if (page('music')) goPage('music'); else pickMusic(musicNow() || { id: 'spotify' }).then(() => { musWant = 'pick'; renderPage(); }); };
+$('#advBraveAll').onchange = async () => { const on = $('#advBraveAll').checked; if (on && !(await window.Browser?.has('brave'))) { $('#advBraveAll').checked = false; return toast('ما لقيت Brave على الجهاز'); } data.settings.braveAll = on; save(); toast(on ? 'كل المواقع صارت تفتح من Brave' : 'رجعت المواقع تفتح داخل البرنامج'); };
 $('#advSpWeb').onchange = async () => { const on = $('#advSpWeb').checked; if (on && !(await pv.spWebHas?.())) { $('#advSpWeb').checked = false; return toast('ما لقيت Brave على الجهاز'); } data.settings.spWeb = on; save(); pushRemote(); toast(on ? '🎵 سبوتيفاي صار يفتح من Brave' : '🎵 سبوتيفاي يشتغل بالتطبيق'); };
 $('#advLite').onchange = () => { data.settings.lite = $('#advLite').checked; save(); applyPlugins(); };
 // ⚡ fast (the default) or normal downloads: the button on the downloads box, and Settings

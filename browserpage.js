@@ -19,10 +19,11 @@
     const s = await pv.bwState().catch(() => null); if (s && !s.ok && !s.timeout && !o.hidden && on && !busy) { on = false; key = ''; say('قفلت المتصفح', '', true); }
   }
   function leave() { o.hidden = true; document.body.classList.remove('bw-on'); clearInterval(t); key = ''; if (on) pv.bwHide(); }
-  async function open(url) {
+  async function open(url, want) { // want: this one, whichever you picked last
+    if (want && !o.hidden && id !== want && L.some((b) => b.id === want)) { if (on) { on = false; key = ''; pv.bwHide(); } id = want; draw(); }
     if (!o.hidden) return url ? start(url) : undefined; o.hidden = false; document.body.classList.add('bw-on'); if (!L.length) { draw(); say('أشوف المتصفحات اللي عندك…'); L = await pv.bwList().catch(() => []); if (o.hidden) return; }
     if (!L.length) { draw(); return say('ما لقيت متصفح على الجهاز', 'ركّب Brave أو أي متصفح وارجع هنا'); }
-    if (!L.some((b) => b.id === id)) id = (L.find((b) => b.id === data.settings.browser) || L[0]).id; draw(); clearInterval(t); t = setInterval(window.keepAwake(sync), 700); start(url);
+    if (want && L.some((b) => b.id === want)) id = want; else if (!L.some((b) => b.id === id)) id = (L.find((b) => b.id === data.settings.browser) || L[0]).id; draw(); clearInterval(t); t = setInterval(window.keepAwake(sync), 700); start(url);
   }
   o.addEventListener('click', async (e) => {
     const b = e.target.closest('button'); if (!b) return; if ('back' in b.dataset) return leave(); if ('again' in b.dataset) return start();
@@ -30,5 +31,5 @@
     if (b.dataset.b && b.dataset.b !== id && !busy) { if (on) { on = false; key = ''; pv.bwHide(); } id = b.dataset.b; data.settings.browser = id; save(); draw(); start(); }
   });
   const top = document.createElement('button'); top.id = 'bwBtn'; top.className = 'btn ghost icon round tb-big'; top.title = 'المتصفح'; top.setAttribute('aria-label', 'المتصفح'); top.innerHTML = ICO('globe'); top.onclick = () => open(); $('#searchBtn').before(top);
-  window.Browser = { open, leave, get on() { return !o.hidden; } };
+  window.Browser = { open, leave, has: async (x) => { if (!L.length) L = await pv.bwList().catch(() => []); return L.some((b) => b.id === x); }, get on() { return !o.hidden; } };
 })();

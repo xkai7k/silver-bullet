@@ -120,8 +120,9 @@ const hook = function () {
     const p = mp(); if (!cur) return;
     if (held) { if (p && data(p).video_id === cur.v && !isAd(p) && p.getPlayerState() === 1) { p.pauseVideo(); if (p.getCurrentTime() > .3) p.seekTo(0, true); } return; } // the next song, waiting for its turn
     if (!p) { if (Date.now() - since > 25000) { since = Date.now(); say({ e: 'noplayer', v: cur.v }); } return; }
-    if (hooked !== p) { hooked = p; p.addEventListener('onError', (c) => { if (!over && cur) { over = true; say({ e: 'bad', v: cur.v, code: Number(c) || 0 }); } }); if (data(p).video_id !== cur.v || at) go(); else { loud(p); quality(p); } }
+    if (hooked !== p) { hooked = p; p.addEventListener('onError', (c) => { if (!over && cur) { over = true; say({ e: 'bad', v: cur.v, code: Number(c) || 0, bot: robot() }); } }); if (data(p).video_id !== cur.v || at) go(); else { loud(p); quality(p); } }
     if (want && !over && SC?.asks?.()) { over = true; say({ e: 'bad', v: cur.v, code: -2 }); return; } // (its site only plays for someone signed in, or the file isn't there any more)
+    if (want && !over && !SC && Date.now() - since > 3000 && p.getPlayerState() !== 1 && robot()) { over = true; say({ e: 'bad', v: cur.v, code: -3, bot: true }); return; }
     const st = p.getPlayerState(), ad = isAd(p), id = data(p).video_id, t = ad ? 0 : p.getCurrentTime() || 0, d = ad ? 0 : p.getDuration() || 0, old = Date.now() - since;
     if (!ad && !over && old > 2500) {
       if (id && id === was) { if (old > 25000) { over = true; say({ e: 'bad', v: cur.v, code: -1 }); } return; } // slow internet: the last song's still there
@@ -138,6 +139,8 @@ const hook = function () {
     const o = { e: 'st', v: cur.v, on: want && !over, wait: want && (st === 3 || st === -1 || st === 5), pos: t, dur: d, ad, skip: ad && !!skip() }, k = JSON.stringify(o); if (k !== lastSay) { lastSay = k; say(o); }
   }
   setInterval(tick, 500); document.addEventListener('timeupdate', (e) => { const v = e.target; if (ab ? v.currentTime >= ab[1] : v.duration && v.duration - v.currentTime < .8) tick(); }, true);
+  // why a song didn't start: YouTube wants to know you're not a robot (said in the player's own answer). Only noticed here, answering it is yours
+  const robot = () => { try { const s = mp()?.getPlayerResponse?.()?.playabilityStatus; return !!s && /LOGIN_REQUIRED|ERROR|UNPLAYABLE/.test(s.status) && /\bbot\b|robot|روبوت/i.test(JSON.stringify([s.reason, s.messages, s.errorScreen])); } catch { return false; } };
   const S = window.__sbMus = {
     hold(o) { cur = o; held = true; want = false; tick(); return true; },
     load(o) { if (!cur || cur.id !== o.id) ab = null; held = false; cur = o; if (fade) mult = .15; rose = 0; at = Number(o.at) || 0; want = true; over = false; since = Date.now(); if (hooked) go(); for (const n of [90, 220, 380]) setTimeout(tick, n); if (ms && !o.still) try { ms.metadata = new MediaMetadata({ title: o.t, artist: o.a, album: o.al || '', artwork: o.th ? [{ src: o.th }] : [] }); } catch {} return true; },

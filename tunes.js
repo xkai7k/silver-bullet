@@ -70,6 +70,21 @@
     w.addEventListener('did-fail-load', (e) => { if (!e.isMainFrame || e.errorCode === -3) return; if (w === nxt) return void dropNext(); if (wv === w) { stopEngine(); st.on = st.wait = false; paint(); toast('ما قدرت أشغّل، تأكد من النت'); } });
     to.appendChild(w); return w;
   }
+  // the song in your real Brave, inside the app (browserpage.js): your own account and its own shield
+  const braveUrl = (c) => (/^[\w-]{11}$/.test(c?.v || '') ? `https://music.youtube.com/watch?v=${c.v}` : /^https:/.test(c?.u || '') ? c.u : ''), braveCan = () => !window.SOLO && inElectron && !!window.Browser && !!braveUrl(cur());
+  function toBrave() { const u = braveUrl(cur()); if (!u) return; if (st.on) toggle(false); closePanel(true); inBrave(u); }
+  // YouTube asks whether you're a robot: answered by you, on its own page, as it is. Then the song goes on from its second
+  let robotAt = 0; function robotAsk() {
+    st.on = st.wait = false; paint(); tellApp(); if (Date.now() - robotAt < 5000) return; robotAt = Date.now(); const d = document.createElement('dialog'), b = braveCan(); d.className = 'trk-ask';
+    d.innerHTML = `<h2>يوتيوب يبي يتأكد إنك مو روبوت</h2><p class="hint">افتح صفحته وسجّل دخولك أو حل السؤال مرة وحدة، وتكمل الأغنية من مكانها.</p><div class="actions">${b ? '<button type="button" class="btn ghost" data-b>شغّلها في Brave</button>' : ''}<button type="button" class="btn primary" data-go>افتح الصفحة</button></div>`;
+    d.querySelector('[data-go]').onclick = () => { d.close(); robotPage(); }; if (b) d.querySelector('[data-b]').onclick = () => { d.close(); toBrave(); }; d.addEventListener('close', () => d.remove()); here().appendChild(d); d.showModal(); d.querySelector('[data-go]').focus();
+  }
+  function robotPage() {
+    if (document.getElementById('tnSp')) return; closePanel(true); const el = document.createElement('div'), c = cur(), at = resumeAt; el.id = 'tnSp'; el.dir = rtl() ? 'rtl' : 'ltr';
+    el.innerHTML = `<header><div><b>يوتيوب يبي يتأكد إنك مو روبوت</b><small>سجّل دخولك أو حل السؤال هنا، وبعدها اضغط "خلصت"</small></div><button class="btn primary" data-ok>خلصت</button><button class="btn ghost" data-x>إغلاق</button></header><webview partition="persist:songs" allowpopups src="${esc((window.SB_TUNES_PAGE || 'https://music.youtube.com/watch?v=') + (c?.v || ''))}"></webview>`;
+    document.body.appendChild(el); const w = el.querySelector('webview'); w.addEventListener('dom-ready', () => { try { pv.songsSite(w.getWebContentsId()); w.setAudioMuted(true); } catch {} }); const end = (go) => { el.remove(); if (go && cur()) start(at || 0); };
+    el.querySelector('[data-ok]').onclick = () => end(true); el.querySelector('[data-x]').onclick = () => end(false);
+  }
   const up = () => { musTell(); js(`vol(${D().vol / 100})`); if (voice.talk) js(`duck(${duckNow()})`); sendFx(); sendMore(); send(); if (clip && !bg) js('clip(true, false)'); };
   const dropNext = () => { nxt?.remove(); nxt = null; };
   // the song you just left stays open, silent, for a little while: going back to it (or forward again) is at once
@@ -152,6 +167,7 @@
     }
     if (m.e === 'end') return ended();
     if ((m.e === 'bad' || m.e === 'noplayer') && scReal(m.v)) { scOff = Date.now() + 30 * 60e3; const at = st.pos; stopEngine(); toast(m.code === -2 ? 'ساوند كلاود يبيك تسجّل دخولك من جديد عشان تنحسب. أشغّلها من هنا' : 'موقع ساوند كلاود ما رد، أشغّلها من هنا', 5000); return start(at); }
+    if (m.e === 'bad' && m.bot) { pv.log('songs: YouTube asks whether you are a robot'); const at = st.pos; stopEngine(); resumeAt = at; return robotAsk(); }
     if (m.e === 'bad') { if (m.v !== c.v) { c.clip = ''; toast('الكليب ما اشتغل، رجعت للأغنية'); return start(st.pos); } return failed('ما اشتغلت'); }
     if (m.e === 'noplayer') { stopEngine(); return failed('ما قدرت أفتح'); }
   }
@@ -755,7 +771,7 @@
     menu: (e) => showCtx(e, [{ sec: 'قوائمك' }, { label: 'قائمة جديدة…', run: () => importLink() }, { ic: '🔀', label: 'اخلط قوائمي…', run: () => blend() }, { ic: '📊', label: 'ملخص أسبوعك', run: () => go({ k: 'week' }) }, ...(SEASON() ? [{ label: 'سنتي في سبوتيفاي', run: () => go({ k: 'year' }) }] : []),
       { sec: 'الصوت' }, { label: 'جودة الصوت…', run: soundBox }, { ic: '🎛️', label: 'السرعة والتكرار والمؤقت…', run: tools }, { ic: '🔉', label: 'خفض الصوت وقت الكلام…', run: duckBox },
       { sec: 'الشكل' }, { label: 'شكل الصفحة…', run: skinBox }, { ic: '🖌️', label: 'الألوان والخط والخلفية…', run: () => window.Look.open('songs') }, { ic: '💬', label: D().line === false ? 'أظهر سطر الكلمات' : 'أخفِ سطر الكلمات', run: () => { D().line = D().line === false; save(); lineNow(); } },
-      { sec: 'التحكم والحسابات' }, { ic: '⌨️', label: 'اختصارات الكيبورد…', run: () => window.SongKeys.open() }, { ic: '🪟', label: 'اختصار نافذة الأغنية…', run: () => (window.SOLO ? pv.soloTell('songkey') : window.SongKey.ask()) }, { ic: '📈', label: 'احسب السماع في حسابي…', run: realBox }, { ic: '🎵', label: 'غيّر مصدر الأغاني…', run: () => { if (window.SOLO) return pv.soloTell('pick'); closePanel(true); musWant = 'pick'; goPage('music'); musWant = 'pick'; renderPage(); } }]),
+      { sec: 'التحكم والحسابات' }, { ic: '⌨️', label: 'اختصارات الكيبورد…', run: () => window.SongKeys.open() }, { ic: '🪟', label: 'اختصار نافذة الأغنية…', run: () => (window.SOLO ? pv.soloTell('songkey') : window.SongKey.ask()) }, ...(braveCan() ? [{ ic: '🛡️', label: 'شغّل هالأغنية في Brave', run: toBrave }] : []), { ic: '📈', label: 'احسب السماع في حسابي…', run: realBox }, { ic: '🎵', label: 'غيّر مصدر الأغاني…', run: () => { if (window.SOLO) return pv.soloTell('pick'); closePanel(true); musWant = 'pick'; goPage('music'); musWant = 'pick'; renderPage(); } }]),
   };
   // the song on its own, large, with its words beside it
   function setBig(v) { if (v && (!cur() || root.parentElement === panel)) return; root.classList.toggle('big', v); if (v) { setBig.was = nowTab; tab('lyr'); } else if (setBig.was === 'q') tab('q'); $$('[data-act="big"]').classList.toggle('on', v); root.animate?.([{ opacity: .35 }, { opacity: 1 }], { duration: 180, easing: 'ease-out' }); musPlace(); setTimeout(musPlace, 220); }

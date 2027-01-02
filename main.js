@@ -4500,7 +4500,7 @@ const looksPlayer = (u) => { try { const x = new URL(u); return /^https?:$/.test
 // "Verify you're human" pages (Cloudflare, hCaptcha, reCAPTCHA…). They refuse a browser whose page was changed, and the app's own
 // fixes (full screen, ad layers, smoothness) changed them too, so the check never passed however often you pressed it. On these pages the
 // app touches nothing: only the real services by name, or a page Cloudflare itself marks as a check. An ad dressed up as one gets nothing.
-const CHECK_URL = /^https:\/\/(challenges\.cloudflare\.com\/|([\w-]+\.)*hcaptcha\.com\/|(www\.)?(google\.com|recaptcha\.net|gstatic\.com)\/recaptcha\/|([\w-]+\.)*(arkoselabs|funcaptcha|captcha-delivery)\.com\/|[\w.-]+\/cdn-cgi\/challenge-platform\/)/i;
+const CHECK_URL = /^https:\/\/(challenges\.cloudflare\.com\/|([\w-]+\.)*hcaptcha\.com\/|(www\.)?(google\.com|recaptcha\.net|gstatic\.com)\/recaptcha\/|(www|ipv4|ipv6)\.google\.[a-z.]{2,6}\/sorry\/|([\w-]+\.)*(arkoselabs|funcaptcha|captcha-delivery|geetest|geevisit|awswaf|friendlycaptcha|mtcaptcha|px-captcha)\.com\/|([\w-]+\.)*(px-cdn|px-cloud|perimeterx)\.net\/|[\w.-]+\/cdn-cgi\/challenge-platform\/)/i;
 const checkPages = new Set(), pageOf = (u) => String(u || '').split(/[?#]/)[0]; // pages that answered with a check, until they answer with themselves
 const isCheck = (u) => CHECK_URL.test(u || '') || checkPages.has(pageOf(u));
 const inCheck = (f) => { try { for (let i = 0; f && i < 6; i++, f = f.parent) { if (isCheck(f.url)) return true; if (/^https?:/.test(f.url)) return false; } } catch {} return false; }; // (a blank frame belongs to the one it's in)
@@ -4571,6 +4571,9 @@ app.on('web-contents-created', (_e, contents) => {
   contents.on('did-frame-navigate', (_e2, _u, _c, _s, _main, pid, rid) => { try { prep(require('electron').webFrameMain.fromId(pid, rid)); } catch {} });
   contents.on('dom-ready', () => { try { for (const f of contents.mainFrame.framesInSubtree) prep(f); } catch {} });
   contents.on('did-navigate', () => fillOn.delete(tabId));
+  // a page that only asks whether you're a robot: the app says so, with a way on in Brave (app.js). Answering it is yours
+  let asked = false; const robot = (u) => { if (contents.session !== session.fromPartition('persist:preview') || isMusic(tabId)) return; const now = isCheck(u); if (now === asked) return; asked = now; try { const w = contents.hostWebContents || mainWin?.webContents; w?.send('web:check', now ? contents.getURL() || u : '', tabId); } catch {} if (now) log('web: asks whether you are a robot', hostName(u)); };
+  contents.on('did-navigate', (_e2, u) => robot(u));
   // the site says it won't work without its ads and tracking: you're asked (main screen), and only if it's really the site saying so
   let wallT = []; contents.on('did-start-navigation', (e) => { if (e.isMainFrame && !e.isSameDocument) { wallT.forEach(clearTimeout); wallT = []; } }); contents.once('destroyed', () => wallT.forEach(clearTimeout));
   contents.on('did-finish-load', () => {
@@ -4844,7 +4847,7 @@ function watchSnapRequests() {
           for (const f of MAIN_FILES) { try { fs.copyFileSync(path.join(SRC_DIR, f), path.join(__dirname, f)); } catch {} }
         }
         app.relaunch(fs.existsSync(INSTALLED_EXE) ? { execPath: INSTALLED_EXE, args: [] } : undefined); app.exit(0); return; }
-      if (/^log\b/.test(cmd)) { fs.copyFileSync(LOG_FILE, path.join(SRC_DIR, 'preview-log.txt')); return; }
+      if (/^log\b/.test(cmd)) { fs.copyFileSync(LOG_FILE, path.join(SRC_DIR, 'preview-log.txt')); try { const o = fs.readFileSync(LOG_FILE + '.old', 'utf8').split('\n').filter((l) => /songs|an ad|ad blocker|verification|robot/i.test(l)); fs.appendFileSync(path.join(SRC_DIR, 'preview-log.txt'), '\n--- before (songs and ads only)\n' + o.slice(-400).join('\n')); } catch {} return; }
       if (/^adstats\b/.test(cmd)) { log('adstats', JSON.stringify(global.__adStats?.() || null)); cmd = ''; }
       if (/^wvfix\b/.test(cmd)) { (async () => { const out = []; for (const w of webContents.getAllWebContents()) { if (w.getType() !== 'webview') continue; for (const f of w.mainFrame.framesInSubtree) { if (f === w.mainFrame) continue; try { const r = await f.executeJavaScript(`JSON.stringify({ fix: window.__sbPlayerFix || null, vids: document.querySelectorAll('video').length, layers: [...document.querySelectorAll('iframe')].map((x) => x.getAttribute('data-sb-hid') ? 'hid' : (getComputedStyle(x).display + ' ' + Math.round(x.getBoundingClientRect().width))) })`, false); out.push((f.url || '').slice(0, 45) + ' ' + r); } catch (e) { out.push((f.url || '').slice(0, 45) + ' err ' + e.message.slice(0, 50)); } } } log('wvfix ' + out.join(' || ')); })(); cmd = ''; }
       if (/^bwtest\b/.test(cmd)) { (async () => { // (diagnostics) the same player in a plain window: smooth there = the embedded <webview> is the slow part
@@ -5023,6 +5026,7 @@ app.whenReady().then(async () => {
       cb({});
     });
     // what they left before this: cookies of the companies on the lists, once a day
+    setTimeout(() => { for (const f of [path.join(app.getPath('userData'), 'brave-songs'), path.join(SRC_DIR, 'bravesongs.js'), path.join(__dirname, 'bravesongs.js')]) try { fs.rmSync(f, { recursive: true, force: true }); } catch {} }, 40000); // (left over from a try on 2 January)
     const sweep = async () => { try { let n = 0; for (const c of await wses.cookies.get({})) { const h = String(c.domain).replace(/^\./, ''); if (!isAd(h)) continue; await wses.cookies.remove(`http${c.secure ? 's' : ''}://${h}${c.path || '/'}`, c.name).then(() => n++).catch(() => {}); } if (n) log('tracking:', n, 'old cookies taken out'); } catch {} }; setTimeout(sweep, 90000); setInterval(sweep, 24 * 3600e3);
     setInterval(() => { if (trackN) { log('tracking: stopped', trackN, 'in the last 10 min'); trackN = 0; } }, 600000);
     setInterval(() => { if (blockedN) { log('ad blocker: stopped', blockedN, 'ad requests in the last 10 min', JSON.stringify(seenTypes)); blockedN = 0; seenTypes = {}; } }, 600000);
@@ -5035,13 +5039,13 @@ app.whenReady().then(async () => {
     const pre = (s) => { const f = path.join(__dirname, 'adpre.js'); if (s.registerPreloadScript) s.registerPreloadScript({ type: 'frame', id: 'sb-ads', filePath: f }); else s.setPreloads([...s.getPreloads(), f]); }; pre(wses);
     // the songs' player stays as it was until YouTube really puts an ad in it: from then on its page gets the lists' fixes too (only those: no request of its is stopped).
     // If a song then stands still around its first minute, that's YouTube holding it back, and they're taken away again for good
-    const SF = path.join(app.getPath('userData'), 'songs-ads.json'), sf = readJson(SF) || {}, sses = session.fromPartition('persist:songs'); let sfOn = false; const songsOn = () => { if (!sfOn) { sfOn = true; pre(sses); } }; if (sf.on) songsOn();
+    const SF = path.join(app.getPath('userData'), 'songs-ads-2.json'), sf = readJson(SF) || {}, sses = session.fromPartition('persist:songs'); let sfOn = false; const songsOn = () => { if (!sfOn) { sfOn = true; pre(sses); } }; if (sf.on) songsOn();
     ipcMain.on('songs:ad', (_e, what, v) => { if (what === 'ad' && !sf.on && !sf.no) { sf.on = Date.now(); writeJson(SF, sf); songsOn(); log("songs: an ad got in, the player gets Brave's fixes from the next song"); } if (what === 'stuck' && sf.on && v > 50 && v < 66) { sf.on = 0; sf.no = Date.now(); writeJson(SF, sf); log('songs: stopped at', Math.round(v), 's, the fixes are taken away'); } });
     ipcMain.on('adblock:page', (e) => { let o = null; try { const u = e.senderFrame?.url || e.sender.getURL(), s = e.sender.session === sses; o = s && (!sf.on || !/^https:\/\/music\.youtube\.com\//.test(u)) ? null : adb.page(u); if (o && s) o = { js: o.js, css: '', only: true }; } catch {} e.returnValue = o; });
     ipcMain.handle('adblock:names', (e, _u, n) => (e.sender.session === wses ? adb.names(e.senderFrame?.url, n) : ''));
     ipcMain.handle('adblock:off', (_e, u, flip) => (flip ? adb.toggle(u) : { off: adb.isOff(u) }));
     // SoundCloud asks for its ads at one address: that question isn't sent. (Only SoundCloud's own requests are looked at, so YouTube's page in the songs' session stays as it is)
-    for (const s of [wses, sses]) s.webRequest.onBeforeSendHeaders({ urls: ['*://*.soundcloud.com/*', ...(s === wses ? ['*://*/*vast*', '*://*/*vmap*', '*://*/*preroll*', '*://*/*/ads?*', '*://*/*/ads/*', '*://*/*audio-ad*', '*://*.doubleclick.net/*', '*://*.googlesyndication.com/*'] : [])] }, (d, cb) => { const u = new URL(d.url); if (s === wses && d.resourceType === 'xhr' && !offHere(d.webContents) && adb.ask(d, pageUrl(d))) { blockedN++; return cb({ cancel: true }); } if (/^\/audio-ads?\b/.test(u.pathname) || u.hostname === 'promoted.soundcloud.com') { log('ad blocker: SoundCloud ad stopped'); return cb({ cancel: true }); } cb({ requestHeaders: d.requestHeaders }); });
+    for (const s of [wses, sses]) s.webRequest.onBeforeSendHeaders({ urls: ['*://*.soundcloud.com/*', ...(s === wses ? ['*://*/*vast*', '*://*/*vmap*', '*://*/*preroll*', '*://*/*/ads?*', '*://*/*/ads/*', '*://*/*audio-ad*', '*://*.doubleclick.net/*', '*://*.googlesyndication.com/*'] : [])] }, (d, cb) => { if (CHECK_URL.test(d.url)) return cb({ requestHeaders: d.requestHeaders }); const u = new URL(d.url); if (s === wses && d.resourceType === 'xhr' && !offHere(d.webContents) && adb.ask(d, pageUrl(d))) { blockedN++; return cb({ cancel: true }); } if (/^\/audio-ads?\b/.test(u.pathname) || u.hostname === 'promoted.soundcloud.com') { log('ad blocker: SoundCloud ad stopped'); return cb({ cancel: true }); } cb({ requestHeaders: d.requestHeaders }); });
     // sites see a normal Chrome browser: some video servers refuse to play inside anything that says "Electron"
     const ua = wses.getUserAgent().replace(/\s+(Electron|silver-bullet|Silver Bullet|preview)\/[^\s]+/gi, '');
     wses.setUserAgent(ua);
